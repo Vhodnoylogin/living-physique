@@ -1,22 +1,22 @@
 {
   "schema": 1,
   "id": "bhunp",
-  "description": "BHUNP 3.34 targeted muscle profile. Names verified in local OSP and existing NeverNude output TRI; back coverage is upper trapezius. Signed tuning is provisional and visually uncalibrated.",
+  "description": "BHUNP 3.34 regional muscle mass and restrained detail, calibrated on the existing NeverNude high-weight output in Morphbench. Broad Arms, Thighs, Legs and CalfSize are excluded for seam motion; no inverse RectusOuterDetail. Back covers upper trapezius. Game and outfit qualification remain separate.",
   "supported": true,
   "morphs": [
-    { "name": "Biceps", "below": { "arms": -0.08 }, "above": { "arms": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "Triceps", "below": { "arms": -0.08 }, "above": { "arms": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "Brachioradialis", "below": { "arms": -0.05 }, "above": { "arms": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "Deltoid", "below": { "shoulders": -0.08 }, "above": { "shoulders": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "ShoulderWidth", "below": { "shoulders": -0.02 }, "above": { "shoulders": 0.035 }, "minimum": -0.06, "maximum": 0.06 },
-    { "name": "MusclePecs", "below": { "chest": -0.10 }, "above": { "chest": 0.16 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "RectusAbdominis", "below": { "core": -0.08 }, "above": { "core": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "RectusOuterDetail", "below": { "core": -0.05 }, "above": { "core": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "BackTrapezius", "below": { "back": -0.08 }, "above": { "back": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "RectusFemoris", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "VastusLateralis", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "VastusMedialis", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "Hamstrings", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "Soleus", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 }
+    {"name": "Biceps", "below": {"arms": -0.18}, "above": {"arms": 0.33}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "Triceps", "below": {"arms": -0.16}, "above": {"arms": 0.3}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "Brachioradialis", "below": {"arms": -0.03}, "above": {"arms": 0.13}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "ForearmSize", "below": {"arms": -0.1}, "above": {"arms": 0.15}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "Deltoid", "below": {"shoulders": -0.08}, "above": {"shoulders": 0.28}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "MusclePecs", "below": {"chest": -0.055}, "above": {"chest": 0.22}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "RectusAbdominis", "below": {"core": -0.03}, "above": {"core": 0.22}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "RectusOuterDetail", "below": {"core": 0}, "above": {"core": 0.08}, "minimum": 0, "maximum": 0.12},
+    {"name": "BackTrapezius", "below": {"back": -0.06}, "above": {"back": 0.24}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "RectusFemoris", "below": {"legs": -0.1}, "above": {"legs": 0.2}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "VastusLateralis", "below": {"legs": -0.1}, "above": {"legs": 0.18}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "VastusMedialis", "below": {"legs": -0.1}, "above": {"legs": 0.18}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "Hamstrings", "below": {"legs": -0.1}, "above": {"legs": 0.2}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "Soleus", "below": {"legs": -0.1}, "above": {"legs": 0.2}, "minimum": -0.6, "maximum": 0.6}
   ]
 }

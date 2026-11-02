@@ -1,13 +1,16 @@
 {
   "schema": 1,
   "id": "cbbe",
-  "description": "CBBE 2.0.3 basic muscle profile using names present in the inspected bundled body TRI. Back is unmapped; extended OSP-only sliders are excluded. Tuning is provisional and visually uncalibrated.",
+  "description": "CBBE 2.0.3 regional limb mass and restrained muscle detail. Arms has inverse polarity (negative adds mass); no shoulder-frame scaling. Basic body TRI has no dedicated back muscle target. Static high-weight Morphbench calibration; game and outfit qualification remain separate.",
   "supported": true,
   "morphs": [
-    { "name": "MuscleArms", "below": { "arms": -0.12 }, "above": { "arms": 0.20 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "ShoulderWidth", "below": { "shoulders": -0.025 }, "above": { "shoulders": 0.04 }, "minimum": -0.06, "maximum": 0.06 },
-    { "name": "MusclePecs", "below": { "chest": -0.10 }, "above": { "chest": 0.16 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "MuscleAbs", "below": { "core": -0.12 }, "above": { "core": 0.20 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "MuscleLegs", "below": { "legs": -0.12 }, "above": { "legs": 0.20 }, "minimum": -0.35, "maximum": 0.35 }
+    {"name": "Arms", "below": {"arms": 0.18}, "above": {"arms": -0.3}, "minimum": -0.4, "maximum": 0.25},
+    {"name": "ForearmSize", "below": {"arms": -0.12}, "above": {"arms": 0.2}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "MuscleArms", "below": {"arms": -0.055, "shoulders": -0.015}, "above": {"arms": 0.35, "shoulders": 0.1}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "MusclePecs", "below": {"chest": -0.055}, "above": {"chest": 0.22}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "MuscleAbs", "below": {"core": -0.025}, "above": {"core": 0.35}, "minimum": -0.05, "maximum": 0.4},
+    {"name": "Thighs", "below": {"legs": -0.15}, "above": {"legs": 0.25}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "CalfSize", "below": {"legs": -0.14}, "above": {"legs": 0.24}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "MuscleLegs", "below": {"legs": -0.06}, "above": {"legs": 0.32}, "minimum": -0.6, "maximum": 0.6}
   ]
 }

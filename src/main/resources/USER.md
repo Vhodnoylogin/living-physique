@@ -1,6 +1,7 @@
 # Living Physique — Activity-Driven Body Morphs
 
-Development candidate 0.1.0. No Skyrim runtime or visual acceptance yet.
+Development candidate 0.1.0. Initial static Morphbench calibration on four exact
+high-weight body fixtures; Skyrim runtime qualification remains outstanding.
 
 Install as a separate mod. Requires runtime-matched SKSE, Address Library (VR
 Address Library for VR), RaceMenu/SKEE and Microsoft Visual C++ x64 runtime.
@@ -11,7 +12,8 @@ bundled. Skyrim Legendary Edition is not supported.
 Edit SKSE/Plugins/LivingPhysique/settings.json before playing: maleProfile defaults
 to himbo, femaleProfile to 3ba. Alternatives are cbbe and bhunp. Plain UNP Renewal
 has no verified morph TRI and is explicitly unavailable. Profiles contain
-provisional coefficients; actual equipped meshes and first-person meshes vary.
+authored coefficients for restrained muscle mass and definition; actual equipped
+presets, weight interpolation, outfits and first-person meshes still need checks.
 
 Walking, running, sprinting, sneaking and swimming train regional condition from
 observed movement. Successful melee/archery hits and blocked incoming hits add

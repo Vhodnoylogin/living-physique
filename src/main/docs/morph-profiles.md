@@ -1,17 +1,22 @@
 # Morph profiles
 
-The shipped JSON files map six condition regions to structural muscle morphs.
+The shipped JSON files map six condition regions to muscle mass and restrained
+definition morphs.
 Identifiers were read from installed BodySlide slider sets and independently
 confirmed in the indicated packed body TRI files on 2026-11-02. No third-party
 body assets are included in this repository. This source inspection establishes
 identifier availability in those files; it does not establish game compatibility,
-visual quality, deformation direction, outfit coverage, or appropriate tuning.
+outfit coverage or runtime compatibility. The four supported profiles received
+an initial static Morphbench calibration on these exact high-weight fixtures on
+2026-11-02. This does not qualify other presets, weight endpoints, outfits,
+textures, animation, physics or RaceMenu's combined contributions.
 
-Every coefficient is provisional authored tuning. Positive contributions are
-intended to express training and negative contributions to express detraining;
-the extrapolated negative shapes require visual qualification. A profile marked
-`supported: true` means its mapped identifiers have source evidence, not that a
-particular user's body and outfits have been tested.
+Coefficients are authored tuning, not anatomical measurements or a percentage of
+body volume. Training and detraining use independently selected signed targets;
+a positive slider is not necessarily growth. In CBBE and 3BA, `Arms` has inverse
+polarity: negative adds upper-arm mass and positive reduces it. A profile marked
+`supported: true` means its identifiers have source evidence, not that a particular
+user's body and outfits have been tested.
 
 ## Mapping and limits
 
@@ -23,18 +28,39 @@ result is clamped to each rule's `minimum` and `maximum`. The names `arms`,
 
 | Profile | Arms | Shoulders | Chest | Core | Back | Legs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `himbo` | `ArmsBiceps`, `ArmsFore` | `ArmsDelts`, `ArmsShoulders` | `PecsMass` | `TorsoVLine`, `TorsoBackObliques` | `TorsoBackDefinition` | `LegsThigh`, `LegsCalfSize` |
-| `cbbe` | `MuscleArms` | `ShoulderWidth` | `MusclePecs` | `MuscleAbs` | Unmapped | `MuscleLegs` |
-| `3ba` | `MuscleArms` | `ShoulderWidth` | `MusclePecs` | `MuscleAbs` | `MuscleBack_v2` | `MuscleLegs` |
-| `bhunp` | `Biceps`, `Triceps`, `Brachioradialis` | `Deltoid`, `ShoulderWidth` | `MusclePecs` | `RectusAbdominis`, `RectusOuterDetail` | `BackTrapezius` | `RectusFemoris`, `VastusLateralis`, `VastusMedialis`, `Hamstrings`, `Soleus` |
+| `himbo` | `ArmsBiceps`, `ArmsBicepsBack`, `ArmsFore` | `ArmsDelts` | `PecsMass` | `TorsoVLine`, `TorsoBackObliques` | `TorsoBackSize`, `TorsoBackDefinition` | `LegsThigh`, `LegsCalfSize` |
+| `cbbe` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs` | `MuscleAbs` | Unmapped | `Thighs`, `CalfSize`, `MuscleLegs` |
+| `3ba` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs` | `MuscleAbs` | `MuscleBack_v2` | `Thighs`, `CalfSize`, `MuscleLegs` |
+| `bhunp` | `Biceps`, `Triceps`, `Brachioradialis`, `ForearmSize` | `Deltoid` | `MusclePecs` | `RectusAbdominis`, `RectusOuterDetail` | `BackTrapezius` | `RectusFemoris`, `VastusLateralis`, `VastusMedialis`, `Hamstrings`, `Soleus` |
 | `unp` | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported |
 
-Definition and muscle rules use finite bounds of -0.35 to +0.35. The largest
-authored positive coefficient is 0.20 and the largest negative magnitude is 0.12.
-`ShoulderWidth` uses bounds of -0.06 to +0.06 and authored coefficients no larger
-than +0.04/-0.025. HIMBO's `ArmsShoulders` uses bounds of -0.10 to +0.10 and
-coefficients of +0.06/-0.03. These are per-morph bounds; overlapping morphs can
-combine geometrically, so the bounds are not a guarantee against clipping.
+Training adds moderate limb mass, with smaller reverse contributions for loss
+of form. `ShoulderWidth` and HIMBO `ArmsShoulders` were removed to avoid changing
+the shoulder frame as a substitute for muscle growth. CBBE/3BA share their broad
+`MuscleArms` target between arms and shoulders; these regions cannot be perfectly
+isolated by that body family. The largest combined authored contribution is 0.45
+(`MuscleArms` at fully trained arms and shoulders). Individual rules have explicit
+finite bounds; overlapping targets can still combine geometrically.
+
+HIMBO `TorsoVLine` and BHUNP `RectusOuterDetail` have zero `below`: reversing these
+carving targets is not used to simulate atrophy. Original HIMBO muscle definition
+remains visible even after mass loss; this mod does not change its normal maps.
+3BA `MuscleBack_v2` retains an upper limit of 0.20. A trial at 0.35 opposed a small
+upper-back triangle's rest normal; isolation against the actual browser geometry
+identified this target, and the stronger trial was rejected.
+
+BHUNP deliberately excludes the broad `Arms`, `Thighs`, `Legs` and `CalfSize`
+targets. In the inspected NeverNude output they move a wrist or ankle cut ring,
+or separate originally coincident internal pelvic vertices. Individual arm and
+leg muscles give useful volume without that broad-target mismatch. This is a
+profile correction; the third-party mesh/TRI assets are not modified.
+
+The external calibration evidence retains original and trial configurations,
+actual front/side/back renders, shared-C++ generated states, camera/lighting data,
+and geometry diagnostics. The plugin's `src/test/browser/calibration-capture.cjs`
+and `calibration-gallery.cjs` reproduce the comparison on a private Morphbench
+host. Diagnostics can reveal local folds or coincident-vertex separation; visual
+inspection still decides whether the restrained silhouette looks appropriate.
 
 The profiles do not map whole-body weight/fat sliders, ActorBase weight, breast
 sliders, or buttock sliders. The inspected CBBE OSP lists extended `MuscleMore*`
@@ -95,6 +121,8 @@ and pectoral names, but not these mapped core, back, or leg names. Basic CBBE's
 3BA's also confirms mapped `MusclePecs` and `MuscleBack_v2`. BHUNP first-person
 coverage was not independently verified. The actual visible geometry also
 depends on the equipped first-person/VR mesh and any body-rendering mod.
+These prior name checks are not a complete inventory of the calibrated profile:
+the added volume targets have not received a first-person/VR visual fixture check.
 
 RaceMenu's `HasBodyMorphName` checks stored actor contributions, not the
 identifiers available in an equipped mesh. It must not be used as a mesh-support

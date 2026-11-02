@@ -1,18 +1,19 @@
 {
   "schema": 1,
   "id": "himbo",
-  "description": "HIMBO 5.8 targeted muscle profile. Names verified in local OSP and body TRI; conservative signed tuning is provisional and visually uncalibrated.",
+  "description": "HIMBO 5.8 regional muscle mass and restrained definition. Static Morphbench calibration on the source-accounted high-weight body; no shoulder-frame scaling or inverse V-line carving. Game and outfit qualification remain separate.",
   "supported": true,
   "morphs": [
-    { "name": "ArmsBiceps", "below": { "arms": -0.10 }, "above": { "arms": 0.18 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "ArmsFore", "below": { "arms": -0.06 }, "above": { "arms": 0.10 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "ArmsDelts", "below": { "shoulders": -0.08 }, "above": { "shoulders": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "ArmsShoulders", "below": { "shoulders": -0.03 }, "above": { "shoulders": 0.06 }, "minimum": -0.10, "maximum": 0.10 },
-    { "name": "PecsMass", "below": { "chest": -0.08 }, "above": { "chest": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "TorsoVLine", "below": { "core": -0.05 }, "above": { "core": 0.10 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "TorsoBackObliques", "below": { "core": -0.05 }, "above": { "core": 0.10 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "TorsoBackDefinition", "below": { "back": -0.08 }, "above": { "back": 0.16 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "LegsThigh", "below": { "legs": -0.08 }, "above": { "legs": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
-    { "name": "LegsCalfSize", "below": { "legs": -0.06 }, "above": { "legs": 0.10 }, "minimum": -0.35, "maximum": 0.35 }
+    {"name": "ArmsBiceps", "below": {"arms": -0.2}, "above": {"arms": 0.4}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "ArmsBicepsBack", "below": {"arms": -0.08}, "above": {"arms": 0.14}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "ArmsFore", "below": {"arms": -0.14}, "above": {"arms": 0.25}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "ArmsDelts", "below": {"shoulders": -0.15}, "above": {"shoulders": 0.3}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "PecsMass", "below": {"chest": -0.18}, "above": {"chest": 0.35}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "TorsoVLine", "below": {"core": 0}, "above": {"core": 0.1}, "minimum": -0.1, "maximum": 0.15},
+    {"name": "TorsoBackObliques", "below": {"core": -0.04}, "above": {"core": 0.12}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "TorsoBackSize", "below": {"back": -0.12}, "above": {"back": 0.25}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "TorsoBackDefinition", "below": {"back": -0.06}, "above": {"back": 0.16}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "LegsThigh", "below": {"legs": -0.17}, "above": {"legs": 0.32}, "minimum": -0.6, "maximum": 0.6},
+    {"name": "LegsCalfSize", "below": {"legs": -0.14}, "above": {"legs": 0.28}, "minimum": -0.6, "maximum": 0.6}
   ]
 }

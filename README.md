@@ -5,8 +5,9 @@ inactivity gradually reduces condition and may take it below the starting form.
 RaceMenu/SKEE supplies morph application and remains a separate dependency.
 
 This is unreleased development source. Native build coverage and actual game
-qualification are separate; no game compatibility or visual quality is implied
-by a successful compilation.
+qualification are separate. The four supported profiles have initial static
+Morphbench calibration on source-accounted high-weight bodies; a successful
+compilation does not qualify other presets, outfits or game compatibility.
 
 Production code, resources, packaging and documentation live in `src/main/`.
 Offline tests and inspection scenarios live in `src/test/`. Generated files are
