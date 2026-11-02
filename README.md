@@ -1,0 +1,23 @@
+# Living Physique — Activity-Driven Body Morphs
+
+An independent, player-only Skyrim SKSE plugin. Activities train six body regions;
+inactivity gradually reduces condition and may take it below the starting form.
+RaceMenu/SKEE supplies morph application and remains a separate dependency.
+
+This is unreleased development source. Native build coverage and actual game
+qualification are separate; no game compatibility or visual quality is implied
+by a successful compilation.
+
+Production code, resources, packaging and documentation live in `src/main/`.
+Offline tests and inspection scenarios live in `src/test/`. Generated files are
+kept in ignored `target/` or an explicit external build directory. No dependencies
+or original third-party mod assets are redistributed with this source.
+
+See `src/main/docs/architecture.md` and `src/main/docs/build.md` for the contract
+and build instructions. The initial configuration is intentionally editable JSON.
+
+The independent `../living-physique-morphbench-plugin` workbench compiles this
+repository's portable C++ into WebAssembly. Its dependency lock pins the actual
+simulation, parser, activity classifiers, codec and body profiles. The JSONL
+comparison executable and protocol are documented in `src/main/docs/workbench.md`.
+

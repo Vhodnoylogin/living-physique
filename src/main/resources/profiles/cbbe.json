@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "cbbe",
+  "description": "CBBE 2.0.3 basic muscle profile using names present in the inspected bundled body TRI. Back is unmapped; extended OSP-only sliders are excluded. Tuning is provisional and visually uncalibrated.",
+  "supported": true,
+  "morphs": [
+    { "name": "MuscleArms", "below": { "arms": -0.12 }, "above": { "arms": 0.20 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "ShoulderWidth", "below": { "shoulders": -0.025 }, "above": { "shoulders": 0.04 }, "minimum": -0.06, "maximum": 0.06 },
+    { "name": "MusclePecs", "below": { "chest": -0.10 }, "above": { "chest": 0.16 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "MuscleAbs", "below": { "core": -0.12 }, "above": { "core": 0.20 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "MuscleLegs", "below": { "legs": -0.12 }, "above": { "legs": 0.20 }, "minimum": -0.35, "maximum": 0.35 }
+  ]
+}

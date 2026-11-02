@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "bhunp",
+  "description": "BHUNP 3.34 targeted muscle profile. Names verified in local OSP and existing NeverNude output TRI; back coverage is upper trapezius. Signed tuning is provisional and visually uncalibrated.",
+  "supported": true,
+  "morphs": [
+    { "name": "Biceps", "below": { "arms": -0.08 }, "above": { "arms": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "Triceps", "below": { "arms": -0.08 }, "above": { "arms": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "Brachioradialis", "below": { "arms": -0.05 }, "above": { "arms": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "Deltoid", "below": { "shoulders": -0.08 }, "above": { "shoulders": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "ShoulderWidth", "below": { "shoulders": -0.02 }, "above": { "shoulders": 0.035 }, "minimum": -0.06, "maximum": 0.06 },
+    { "name": "MusclePecs", "below": { "chest": -0.10 }, "above": { "chest": 0.16 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "RectusAbdominis", "below": { "core": -0.08 }, "above": { "core": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "RectusOuterDetail", "below": { "core": -0.05 }, "above": { "core": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "BackTrapezius", "below": { "back": -0.08 }, "above": { "back": 0.14 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "RectusFemoris", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "VastusLateralis", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "VastusMedialis", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "Hamstrings", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 },
+    { "name": "Soleus", "below": { "legs": -0.05 }, "above": { "legs": 0.08 }, "minimum": -0.35, "maximum": 0.35 }
+  ]
+}

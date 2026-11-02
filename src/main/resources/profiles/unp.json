@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "unp",
+  "description": "Unsupported: inspected UNP Female Body Renewal 4.6 has no verified BodySlide slider set or body morph TRI. A compatible morph-equipped conversion and separately verified profile are required; BHUNP names are not assumed to work on plain UNP.",
+  "supported": false,
+  "morphs": []
+}

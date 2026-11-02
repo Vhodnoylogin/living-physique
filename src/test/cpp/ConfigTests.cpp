@@ -1,0 +1,105 @@
+#include "living_physique/Activity.hpp"
+#include "living_physique/Config.hpp"
+#include <nlohmann/json.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace {
+void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+struct Fixture {
+    std::filesystem::path path;
+    Fixture() {
+        path = std::filesystem::current_path() / ("lp-config-test-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        check(std::filesystem::create_directory(path), "Fresh test directory");
+        const auto source = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() /
+            "src/main/resources";
+        std::filesystem::copy_file(source / "settings.json", path / "settings.json");
+        std::filesystem::copy(source / "profiles", path / "profiles", std::filesystem::copy_options::recursive);
+    }
+    ~Fixture() {
+        std::error_code error;
+        if (path.parent_path() == std::filesystem::current_path() && path.filename().string().starts_with("lp-config-test-"))
+            std::filesystem::remove_all(path, error);
+    }
+    void edit(const auto& change) {
+        nlohmann::json data;
+        { std::ifstream file(path / "settings.json"); file >> data; }
+        change(data);
+        std::ofstream file(path / "settings.json"); file << data;
+    }
+};
+void rejected(const auto& change) {
+    Fixture f;
+    f.edit(change);
+    bool failed = false;
+    try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
+    check(failed, "Invalid config must be rejected");
+}
+}
+int main() {
+    try {
+        {
+            Fixture f;
+            const auto config = lp::loadConfiguration(f.path);
+            check(config.profiles.size() == 5, "All five profiles parsed");
+            check(config.profiles.at("himbo").supported, "HIMBO available");
+            check(!config.profiles.at("unp").supported, "Plain UNP not falsely advertised");
+            for (const auto& [id, profile] : config.profiles) {
+                check(lp::valid(profile), "Every distributed profile is valid");
+                auto baseline = lp::initialState(1);
+                for (const auto& [name, value] : lp::evaluate(baseline, profile))
+                    check(value == 0, "Initial form has zero owned contribution");
+            }
+        }
+        rejected([](auto& j) { j["femaleProfile"] = "unp"; });
+        rejected([](auto& j) { j["maleProfile"] = "missing"; });
+        rejected([](auto& j) { j["rules"]["gain"]["armz"] = 1; });
+        rejected([](auto& j) { j["activities"]["run"]["regions"]["legs"] = -1; });
+        rejected([](auto& j) { j["activities"]["run"]["scale"] = 0; });
+        rejected([](auto& j) { j["tickSeconds"] = 0; });
+        rejected([](auto& j) { j["morphIntervalSeconds"] = 0.1; });
+        rejected([](auto& j) { j["schema"] = 2; });
+        rejected([](auto& j) { j["rules"]["dailyLimit"] = -1; });
+        rejected([](auto& j) { j["enabled"] = "true"; });
+        {
+            Fixture f;
+            std::filesystem::copy_file(f.path / "profiles/himbo.json", f.path / "profiles/duplicate.json");
+            bool failed = false;
+            try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
+            check(failed, "Duplicate profile IDs rejected");
+        }
+        lp::MovementSample sample{1, 100, true, false, false, false, false, false, true, true};
+        check(lp::movementActivity(sample, 1) == "run", "Running sample");
+        sample.locomoting = false;
+        check(lp::movementActivity(sample, 1).empty(), "Forced move without locomotion excluded");
+        sample.locomoting = true;
+        sample.sprinting = true;
+        check(lp::movementActivity(sample, 1) == "sprint", "Sprint precedence");
+        sample.swimming = true;
+        check(lp::movementActivity(sample, 1) == "swim", "Swimming precedence");
+        sample.mounted = true;
+        check(lp::movementActivity(sample, 1).empty(), "Mounted travel excluded");
+        sample.mounted = false; sample.paused = true;
+        check(lp::movementActivity(sample, 1).empty(), "Paused motion excluded");
+        sample.paused = false; sample.sameSpace = false;
+        check(lp::movementActivity(sample, 1).empty(), "Cell transition excluded");
+        sample.sameSpace = true; sample.distance = 10000;
+        check(lp::movementActivity(sample, 1).empty(), "Teleport excluded");
+        sample.distance = 100; sample.seconds = 10;
+        check(lp::movementActivity(sample, 1).empty(), "Loading stall excluded");
+        sample.seconds = 1; sample.distance = std::numeric_limits<double>::quiet_NaN();
+        check(lp::movementActivity(sample, 1).empty(), "Nonfinite motion excluded");
+        check(lp::combatActivity(true, false, false, false, true) == "melee", "Bow bash is melee");
+        check(lp::combatActivity(true, false, false, false, false) == "archery", "Bow hit is archery");
+        check(lp::combatActivity(false, true, false, true, false) == "powerAttack", "Power melee hit");
+        check(lp::combatActivity(false, false, true, false, false) == "melee", "Unarmed hit");
+        check(lp::combatActivity(false, false, false, false, false).empty(), "Spell hits excluded");
+        std::cout << "Configuration, distributed profiles and movement-admission checks passed\n";
+        return 0;
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

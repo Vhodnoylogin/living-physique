@@ -1,0 +1,20 @@
+Living Physique — Activity-Driven Body Morphs, development candidate 0.1.0
+
+The authored morph profiles contain identifiers and original provisional
+coefficients. No body meshes, TRI files, textures, RaceMenu binaries or other
+third-party mod assets are included. The names of third-party mods identify
+external compatibility targets, not endorsement.
+
+CommonLibSSE-NG: externally built dependency, GPL version 3 with the upstream
+Modding Exception and GPL-3.0 Linking Exception (with Corresponding Source).
+https://github.com/CharmedBaryon/CommonLibSSE-NG
+This candidate uses source revision 0c95630c29ff98f64caeea83c29ca373cf93e58b
+(parent a898f469851c464d05137bb74b069dd234897643), retained in the local source
+closure. Exact licence and exception texts accompany this candidate. This local
+development build has not been published as a public release.
+
+fmt, spdlog, DirectXTK, OpenVR and nlohmann/json are external build dependencies.
+Their notices accompany this package. The public SKEE
+API header is used externally; RaceMenu remains a separate installation.
+
+No licence grant for the new product's own source is selected by this notice.

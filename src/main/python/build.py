@@ -1,0 +1,128 @@
+"""Configure, build and check Living Physique without installing or running Skyrim."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def local_path(value: str) -> Path:
+    path = Path(value).expanduser()
+    return (ROOT / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+def output_path(value: str) -> Path:
+    path = local_path(value)
+    if path == ROOT or (path.is_relative_to(ROOT) and not path.is_relative_to(ROOT / "target")):
+        raise ValueError("Generated output must be under target/ or outside the repository")
+    if any(part.casefold() in {"data", "mods", "overwrite", "downloads"} for part in path.parts):
+        raise ValueError("Generated output cannot be a game, mod, overwrite or downloads directory")
+    return path
+
+
+def run(arguments: list[str], *, cwd: Path = ROOT) -> None:
+    subprocess.run(arguments, cwd=cwd, check=True)
+
+
+def build_papyrus(settings: dict) -> None:
+    if not settings.get("papyrusCompiler") or not settings.get("papyrusFlags"):
+        raise ValueError("Set papyrusCompiler and papyrusFlags in ignored build.local.json")
+    compiler = local_path(settings["papyrusCompiler"])
+    flags = local_path(settings["papyrusFlags"])
+    source = ROOT / "src/main/papyrus"
+    for path in (compiler, flags, source / "LivingPhysique.psc"):
+        if not path.is_file():
+            raise ValueError(f"Required Papyrus input is missing: {path}")
+    destination = output_path("target/papyrus")
+    destination.mkdir(parents=True, exist_ok=True)
+    compiled = destination / "LivingPhysique.pex"
+    previous_write = compiled.stat().st_mtime_ns if compiled.exists() else None
+    run([str(compiler), "LivingPhysique.psc", f"-f={flags}",
+         f"-i={source}", f"-o={destination}"], cwd=source)
+    if not compiled.is_file():
+        raise ValueError(f"Papyrus compiler did not produce {compiled}")
+    if compiled.stat().st_mtime_ns == previous_write:
+        raise ValueError("Papyrus compiler did not refresh the existing API output")
+    data = compiled.read_bytes()
+    if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde":
+        raise ValueError("Papyrus compiler output is not a compiled Skyrim PEX")
+    print(f"Compiled Papyrus API into {destination}; no game files were installed.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("configure", "build", "test", "papyrus", "package", "all"), nargs="?", default="all")
+    parser.add_argument("--build-dir", default="target/native")
+    parser.add_argument("--config", default="Release", choices=("Release", "RelWithDebInfo", "MinSizeRel", "Debug"))
+    parser.add_argument("--generator", help="CMake generator; otherwise use build.local.json or CMake's default")
+    parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
+    parser.add_argument("--core-only", action="store_true", help="Build and test without Skyrim/CommonLib/RaceMenu")
+    parser.add_argument("--source-sdk", action="store_true", help="Build the pinned SDK source even if commonlibLibrary is configured")
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    build_dir = output_path(args.build_dir)
+    if args.command == "package":
+        if args.core_only:
+            raise ValueError("Packaging requires the built SKSE plugin")
+        run([sys.executable, str(ROOT / "src/main/python/package.py"),
+             "--build-dir", str(build_dir), "--config", args.config])
+        return 0
+    config_file = ROOT / "build.local.json"
+    settings = json.loads(config_file.read_text(encoding="utf-8")) if config_file.is_file() else {}
+    if not isinstance(settings, dict):
+        raise ValueError("build.local.json must contain a JSON object")
+    if args.command == "papyrus":
+        build_papyrus(settings)
+        return 0
+    cmake_value = settings.get("cmake") or shutil.which("cmake")
+    if not cmake_value:
+        raise ValueError("Set cmake in ignored build.local.json or add CMake to PATH")
+    cmake = str(local_path(cmake_value))
+    generator = args.generator or settings.get("generator")
+    if args.command in {"configure", "all"}:
+        command = [cmake, "-S", str(ROOT), "-B", str(build_dir),
+                   f"-DCMAKE_BUILD_TYPE={args.config}", "-DLP_BUILD_TESTS=ON",
+                   f"-DLP_BUILD_PLUGIN={'OFF' if args.core_only else 'ON'}"]
+        if generator:
+            command += ["-G", generator]
+        if os.name == "nt" and (not generator or generator.startswith("Visual Studio")):
+            command += ["-A", "x64"]
+        if settings.get("prefix"):
+            command += [f"-DCMAKE_PREFIX_PATH={local_path(settings['prefix'])}"]
+        if not args.core_only:
+            for key, variable in (("commonlib", "LP_COMMONLIB_DIR"), ("skeeHeader", "LP_SKEE_HEADER")):
+                if not settings.get(key):
+                    raise ValueError(f"Set {key} in ignored build.local.json")
+                command += [f"-D{variable}={local_path(settings[key])}"]
+            library = "" if args.source_sdk else settings.get("commonlibLibrary", "")
+            command += [f"-DLP_COMMONLIB_LIBRARY={local_path(library) if library else ''}"]
+            if library and args.config == "Debug":
+                raise ValueError("Use --source-sdk for a Debug build")
+            if settings.get("commonlibLibrarySha256"):
+                command += [f"-DLP_COMMONLIB_LIBRARY_SHA256={settings['commonlibLibrarySha256']}"]
+        run(command)
+    if args.command in {"build", "all"}:
+        run([cmake, "--build", str(build_dir), "--config", args.config, "--parallel", str(args.jobs)])
+    if args.command in {"test", "all"}:
+        ctest = Path(cmake).with_name("ctest.exe" if os.name == "nt" else "ctest")
+        run([str(ctest), "--test-dir", str(build_dir), "-C", args.config,
+             "--output-on-failure", "--no-tests=error"])
+    if args.command == "all" and not args.core_only and settings.get("papyrusCompiler"):
+        build_papyrus(settings)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        print(f"Build failed: {error}", file=sys.stderr)
+        raise SystemExit(1)

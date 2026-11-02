@@ -1,0 +1,5 @@
+/target/
+/build.local.json
+/.vs/
+*.user
+__pycache__/

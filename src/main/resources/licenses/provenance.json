@@ -1,0 +1,134 @@
+{
+  "purpose": "Exact notice text bytes from the source producers of the local qualified SDK/dependency prefix; no new product licence grant.",
+  "sourceClosure": "claw-release-20261031/nexus-0.7.0.0-v2/source-extracted",
+  "sdkClosure": "claw-release-20261031/commonlib-source-closure-v2",
+  "dependencyPrefix": "claw-release-20261031/dependency-closure-v2/prefix",
+  "sdkLibrarySha256": "7c66d088b907afaed5786ac11922dd5d721d452d1a66dac657a7bfa568368d5a",
+  "excludedOptionalComponents": "REX INI/JSON/TOML, Xbyak and hde64 patch safety are disabled in the pinned SDK; their independent notices are not copied as active dependencies.",
+  "files": [
+    {
+      "file": "CommonLibSSE-NG-COPYING.txt",
+      "dependency": "CommonLibSSE-NG",
+      "versionOrRevision": "9.1.0 / 0c95630c29ff98f64caeea83c29ca373cf93e58b",
+      "repository": "https://github.com/Vhodnoylogin/CommonLibSSE-NG",
+      "upstreamFile": "COPYING.txt",
+      "sha256": "72d2f09334f8b87dded94a833ba7da05e5280e77a037ca23b251f96eae4cf719"
+    },
+    {
+      "file": "CommonLibSSE-NG-EXCEPTIONS.md",
+      "dependency": "CommonLibSSE-NG",
+      "versionOrRevision": "9.1.0 / 0c95630c29ff98f64caeea83c29ca373cf93e58b",
+      "repository": "https://github.com/Vhodnoylogin/CommonLibSSE-NG",
+      "upstreamFile": "EXCEPTIONS.md",
+      "sha256": "d3a3ec90e21ae118d3653d0834a2f6d1e6d32b773cc185023824992ad4bdcfce"
+    },
+    {
+      "file": "CommonLibSSE-NG-Legacy-MIT.txt",
+      "dependency": "CommonLibSSE-NG legacy attribution",
+      "versionOrRevision": "9.1.0 / 0c95630c29ff98f64caeea83c29ca373cf93e58b",
+      "repository": "https://github.com/Vhodnoylogin/CommonLibSSE-NG",
+      "upstreamFile": "licenses/LICENSE-MIT.txt",
+      "sha256": "253d41f9a66509071e71deeafaad01d9cd5e1d0e235f38d988f33d4f54cb0fe2"
+    },
+    {
+      "file": "CommonLibSSE-NG-license-context.md",
+      "dependency": "CommonLibSSE-NG legacy attribution context",
+      "versionOrRevision": "9.1.0 / 0c95630c29ff98f64caeea83c29ca373cf93e58b",
+      "repository": "https://github.com/Vhodnoylogin/CommonLibSSE-NG",
+      "upstreamFile": "licenses/README.md",
+      "sha256": "7c96926dd8593f2f857dfee0a803a3fa27bbb8d7060396929db0f0d9af856e4e"
+    },
+    {
+      "file": "fmt-LICENSE.txt",
+      "dependency": "fmt",
+      "versionOrRevision": "12.2.0",
+      "repository": "https://github.com/fmtlib/fmt",
+      "upstreamFile": "LICENSE",
+      "sha256": "a65fcc5a1095fc33cc37e4fff69366e49d7e92f613558a2b95ed1b70e33758b4",
+      "installedHeaderIdentity": {
+        "upstreamFile": "include/fmt/base.h",
+        "prefixFile": "include/fmt/base.h",
+        "sha256": "888315df369b34360880a89998ce24191e7c1b2b0606666ec8fddb31f0cae2fb",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "spdlog-LICENSE.txt",
+      "dependency": "spdlog",
+      "versionOrRevision": "1.17.0",
+      "repository": "https://github.com/gabime/spdlog",
+      "upstreamFile": "LICENSE",
+      "sha256": "d678c20826e1392578508e1c78649a1e3c31bda05ef4388d967dbd654461b140",
+      "installedHeaderIdentity": {
+        "upstreamFile": "include/spdlog/version.h",
+        "prefixFile": "include/spdlog/version.h",
+        "sha256": "a0c15d9295eba580732dada20940a443c53ddb47d8565c730d7af1ee5f3bd712",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "DirectXTK-LICENSE.txt",
+      "dependency": "DirectXTK",
+      "versionOrRevision": "1.9.4 (source package 2026-05-07#1)",
+      "repository": "https://github.com/microsoft/DirectXTK",
+      "upstreamFile": "LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "installedHeaderIdentity": {
+        "upstreamFile": "Inc/SimpleMath.h",
+        "prefixFile": "include/directxtk/SimpleMath.h",
+        "sha256": "89f3f180b7eafaf77db62616e969163e44366e4c412a7222e95db1f627965d65",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "DirectXMath-LICENSE.txt",
+      "dependency": "DirectXMath",
+      "versionOrRevision": "3.21 (source package 2026-06-12)",
+      "repository": "https://github.com/microsoft/DirectXMath",
+      "upstreamFile": "LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "installedHeaderIdentity": {
+        "upstreamFile": "Inc/DirectXMath.h",
+        "prefixFile": "include/DirectXMath.h",
+        "sha256": "72bb679d4074b12b151f131ba2b984dd66306a8a74ea48eb0a4d9df8666f8b7d",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "rapidcsv-LICENSE.txt",
+      "dependency": "rapidcsv",
+      "versionOrRevision": "8.99",
+      "repository": "https://github.com/d99kris/rapidcsv",
+      "upstreamFile": "LICENSE",
+      "sha256": "8e60b029b7a16c4087af1e8dc695e4412f36f46819aa2fe1ef445e7776e40594",
+      "installedHeaderIdentity": {
+        "upstreamFile": "src/rapidcsv.h",
+        "prefixFile": "include/rapidcsv.h",
+        "sha256": "ae468fd646ce43a181db9d3c1fd6b5356a0513e2f2306331b164a619ff3e014e",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "nlohmann-json-LICENSE.MIT.txt",
+      "dependency": "nlohmann/json",
+      "versionOrRevision": "3.12.0",
+      "repository": "https://github.com/nlohmann/json",
+      "upstreamFile": "LICENSE.MIT",
+      "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+      "installedHeaderIdentity": {
+        "upstreamFile": "include/nlohmann/json.hpp",
+        "prefixFile": "include/nlohmann/json.hpp",
+        "sha256": "88d7eb42b19599cab48856576dd4ea52538df72ad7c57200c50de98bda246458",
+        "equalBytes": true
+      }
+    },
+    {
+      "file": "OpenVR-LICENSE.txt",
+      "dependency": "OpenVR",
+      "versionOrRevision": "60eb187801956ad277f1cae6680e3a410ee0873b",
+      "repository": "https://github.com/ValveSoftware/openvr",
+      "upstreamFile": "LICENSE",
+      "sha256": "f56ff606104d4ef18e617921a75c73ad73b5a1a1d70c69590c29de16919e04ad"
+    }
+  ]
+}

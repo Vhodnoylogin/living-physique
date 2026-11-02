@@ -1,0 +1,309 @@
+#include "living_physique/Core.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace lp {
+namespace {
+constexpr double maximumDayExclusive = 9223372036854775808.0; // 2^63
+constexpr std::uint32_t schema = 1;
+constexpr std::uint32_t payloadSize = 16 + regionCount * 24;
+constexpr std::size_t encodedSize = 12 + payloadSize + 4;
+static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+
+bool validDay(double day) noexcept
+{
+    // The exclusive upper bound makes floor(day) -> int64_t well-defined.
+    return std::isfinite(day) && day >= 0.0 && day < maximumDayExclusive;
+}
+
+bool nonnegativeFinite(double value) noexcept
+{
+    return std::isfinite(value) && value >= 0.0;
+}
+
+double attenuation(double rate, double interval) noexcept
+{
+    if (rate == 0.0 || interval == 0.0) {
+        return 1.0;
+    }
+    if (interval > 1.0 && rate > std::numeric_limits<double>::max() / interval) {
+        return 0.0;
+    }
+    return std::exp(-rate * interval);
+}
+
+void require(bool condition, const char* message)
+{
+    if (!condition) {
+        throw std::invalid_argument(message);
+    }
+}
+
+void append32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+    }
+}
+
+void append64(std::vector<std::uint8_t>& bytes, std::uint64_t value)
+{
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+    }
+}
+
+std::uint32_t read32(std::span<const std::uint8_t> bytes, std::size_t offset) noexcept
+{
+    std::uint32_t value = 0;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        value |= static_cast<std::uint32_t>(bytes[offset++]) << shift;
+    }
+    return value;
+}
+
+std::uint64_t read64(std::span<const std::uint8_t> bytes, std::size_t offset) noexcept
+{
+    std::uint64_t value = 0;
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+        value |= static_cast<std::uint64_t>(bytes[offset++]) << shift;
+    }
+    return value;
+}
+
+std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
+{
+    // FNV-1a detects accidental corruption; it is not an authentication code.
+    std::uint32_t hash = 2166136261u;
+    for (const auto byte : bytes) {
+        hash = (hash ^ byte) * 16777619u;
+    }
+    return hash;
+}
+
+double morphValue(const State& state, const MorphRule& rule) noexcept
+{
+    Regions terms{};
+    double scale = 0.0;
+    for (std::size_t i = 0; i < regionCount; ++i) {
+        const double condition = state.regions[i].condition;
+        terms[i] = condition < 0.0 ? rule.below[i] * -condition : rule.above[i] * condition;
+        scale = std::max(scale, std::abs(terms[i]));
+    }
+    if (scale == 0.0) {
+        return std::clamp(0.0, rule.minimum, rule.maximum);
+    }
+
+    // Sum normalized terms with compensation. Finite coefficients may be very
+    // large or oppose each other; do not overflow before applying morph limits.
+    double sum = 0.0;
+    double compensation = 0.0;
+    for (const double term : terms) {
+        const double normalized = term / scale;
+        const double next = sum + normalized;
+        compensation += std::abs(sum) >= std::abs(normalized)
+                            ? (sum - next) + normalized
+                            : (normalized - next) + sum;
+        sum = next;
+    }
+    sum += compensation;
+    if (sum <= rule.minimum / scale) {
+        return rule.minimum;
+    }
+    if (sum >= rule.maximum / scale) {
+        return rule.maximum;
+    }
+    return std::clamp(sum * scale, rule.minimum, rule.maximum);
+}
+} // namespace
+
+bool valid(const Rules& rules) noexcept
+{
+    if (!nonnegativeFinite(rules.graceDays) || !nonnegativeFinite(rules.dailyLimit)) {
+        return false;
+    }
+    for (std::size_t i = 0; i < regionCount; ++i) {
+        if (!nonnegativeFinite(rules.gain[i]) || !nonnegativeFinite(rules.decay[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid(const State& state) noexcept
+{
+    if (!validDay(state.day) || state.quotaDay != static_cast<std::int64_t>(std::floor(state.day))) {
+        return false;
+    }
+    for (const auto& region : state.regions) {
+        if (!std::isfinite(region.condition) || region.condition < -1.0 || region.condition > 1.0 ||
+            !nonnegativeFinite(region.lastActiveDay) || region.lastActiveDay > state.day ||
+            !nonnegativeFinite(region.dailyLoad)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+State initialState(double day)
+{
+    require(validDay(day), "initial day must be finite, nonnegative, and below 2^63");
+    State state{};
+    state.day = day;
+    state.quotaDay = static_cast<std::int64_t>(std::floor(day));
+    for (auto& region : state.regions) {
+        region.lastActiveDay = day;
+    }
+    return state;
+}
+
+State advance(const State& state, double day, const Rules& rules)
+{
+    require(valid(state), "invalid simulation state");
+    require(valid(rules), "invalid simulation rules");
+    require(validDay(day) && day >= state.day, "simulation clock must be finite and monotonic");
+
+    State next = state;
+    next.day = day;
+    next.quotaDay = static_cast<std::int64_t>(std::floor(day));
+    for (std::size_t i = 0; i < regionCount; ++i) {
+        auto& region = next.regions[i];
+        const double decayStart = std::max(state.day, region.lastActiveDay + rules.graceDays);
+        if (day > decayStart) {
+            region.condition = std::clamp(
+                -1.0 + (region.condition + 1.0) * attenuation(rules.decay[i], day - decayStart),
+                -1.0, 1.0);
+        }
+        if (next.quotaDay != state.quotaDay) {
+            region.dailyLoad = 0.0;
+        }
+    }
+    return next;
+}
+
+State train(const State& state, double day, double units,
+            const Regions& weights, const Rules& rules)
+{
+    require(nonnegativeFinite(units), "activity units must be finite and nonnegative");
+    for (const double weight : weights) {
+        require(nonnegativeFinite(weight), "activity weights must be finite and nonnegative");
+    }
+    State next = advance(state, day, rules);
+    for (std::size_t i = 0; i < regionCount; ++i) {
+        if (units == 0.0 || weights[i] == 0.0) {
+            continue;
+        }
+        auto& region = next.regions[i];
+        const double remaining = std::max(0.0, rules.dailyLimit - region.dailyLoad);
+        // Cap before multiplying so finite but huge activity cannot overflow.
+        const double accepted = units >= remaining / weights[i]
+                                    ? remaining
+                                    : units * weights[i];
+        if (accepted > 0.0) {
+            region.dailyLoad = std::min(rules.dailyLimit, region.dailyLoad + accepted);
+            region.condition = std::clamp(
+                1.0 - (1.0 - region.condition) * attenuation(rules.gain[i], accepted),
+                -1.0, 1.0);
+        }
+        // Positive activity preserves the grace period even after today's cap.
+        region.lastActiveDay = day;
+    }
+    return next;
+}
+
+bool valid(const Profile& profile) noexcept
+{
+    if (profile.id.empty() || profile.id.find('\0') != std::string::npos ||
+        (!profile.supported && !profile.morphs.empty())) {
+        return false;
+    }
+    constexpr double floatLimit = static_cast<double>(std::numeric_limits<float>::max());
+    for (std::size_t index = 0; index < profile.morphs.size(); ++index) {
+        const auto& morph = profile.morphs[index];
+        if (morph.name.empty() || morph.name.find('\0') != std::string::npos ||
+            !std::isfinite(morph.minimum) || !std::isfinite(morph.maximum) ||
+            morph.minimum > 0.0 || morph.maximum < 0.0 ||
+            morph.minimum > morph.maximum || morph.minimum < -floatLimit || morph.maximum > floatLimit) {
+            return false;
+        }
+        for (std::size_t previous = 0; previous < index; ++previous) {
+            if (profile.morphs[previous].name == morph.name) {
+                return false;
+            }
+        }
+        for (std::size_t i = 0; i < regionCount; ++i) {
+            if (!std::isfinite(morph.below[i]) || !std::isfinite(morph.above[i])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+MorphValues evaluate(const State& state, const Profile& profile)
+{
+    require(valid(state), "invalid simulation state");
+    require(valid(profile), "invalid morph profile");
+    MorphValues values;
+    if (!profile.supported) {
+        return values;
+    }
+    for (const auto& morph : profile.morphs) {
+        values.emplace(morph.name, static_cast<float>(morphValue(state, morph)));
+    }
+    return values;
+}
+
+std::vector<std::uint8_t> encode(const State& state)
+{
+    require(valid(state), "cannot encode invalid simulation state");
+    // Schema 1, exactly 176 bytes, all integers and IEEE-754 doubles little endian:
+    // [0..3] "LPST", [4..7] u32 schema, [8..11] u32 payload size (160),
+    // [12..19] day f64, [20..27] quotaDay i64, then six regions in enum order,
+    // each condition f64, lastActiveDay f64, dailyLoad f64 (24 bytes).
+    // The final u32 is FNV-1a over every preceding byte, including the header.
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(encodedSize);
+    bytes.insert(bytes.end(), {'L', 'P', 'S', 'T'});
+    append32(bytes, schema);
+    append32(bytes, payloadSize);
+    append64(bytes, std::bit_cast<std::uint64_t>(state.day));
+    append64(bytes, std::bit_cast<std::uint64_t>(state.quotaDay));
+    for (const auto& region : state.regions) {
+        append64(bytes, std::bit_cast<std::uint64_t>(region.condition));
+        append64(bytes, std::bit_cast<std::uint64_t>(region.lastActiveDay));
+        append64(bytes, std::bit_cast<std::uint64_t>(region.dailyLoad));
+    }
+    append32(bytes, checksum(bytes));
+    return bytes;
+}
+
+bool decode(std::span<const std::uint8_t> bytes, State& result) noexcept
+{
+    if (bytes.size() != encodedSize || bytes[0] != 'L' || bytes[1] != 'P' ||
+        bytes[2] != 'S' || bytes[3] != 'T' || read32(bytes, 4) != schema ||
+        read32(bytes, 8) != payloadSize ||
+        read32(bytes, encodedSize - 4) != checksum(bytes.first(encodedSize - 4))) {
+        return false;
+    }
+    State candidate{};
+    candidate.day = std::bit_cast<double>(read64(bytes, 12));
+    candidate.quotaDay = std::bit_cast<std::int64_t>(read64(bytes, 20));
+    std::size_t offset = 28;
+    for (auto& region : candidate.regions) {
+        region.condition = std::bit_cast<double>(read64(bytes, offset));
+        region.lastActiveDay = std::bit_cast<double>(read64(bytes, offset + 8));
+        region.dailyLoad = std::bit_cast<double>(read64(bytes, offset + 16));
+        offset += 24;
+    }
+    if (!valid(candidate)) {
+        return false;
+    }
+    result = candidate;
+    return true;
+}
+} // namespace lp
