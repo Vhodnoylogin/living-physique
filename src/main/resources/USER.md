@@ -21,6 +21,19 @@ training. Daily regional caps limit repetitive actions. After a grace period,
 inactivity gradually reduces form below its starting level. This is condition,
 not chronological aging. No NPC, diet or gameplay-stat penalties are applied.
 
+Movement is counted in real seconds; combat is counted in admitted hit/block
+events. Skill levels, carried weight and armour weight do not modify training.
+The default daily load cap is 1 per region. Positive regional activity preserves
+form for one game day; further inactivity gradually reduces that region's form.
+Sleep, waiting and travel advance Skyrim's calendar without granting exercise.
+Growth and loss rates are editable balancing values, not physiological data.
+
+The Morphbench companion uses manual virtual game days: submitting activity
+adds workload at the current day, while its day/rest/repeat controls advance
+time. Waiting with the page open does not change the body. The full source
+contract, including both matrices and worked examples, is
+[activity-matrix.md](../docs/activity-matrix.md) in the source checkout.
+
 The mod owns only the LivingPhysique.esp morph key; no ESP is required. It does
 not change ActorBase weight. RaceMenu's morph aggregation mode affects how keys
 combine with your preset and other mods. Set enabled=false and reload the save

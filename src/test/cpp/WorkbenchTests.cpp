@@ -2,6 +2,7 @@
 #include "living_physique/Config.hpp"
 #include <nlohmann/json.hpp>
 #include <filesystem>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -37,6 +38,20 @@ int main() {
                 "Filesystem and memory adapters have identical profile results");
         }
         Json request{{"schema", 1}, {"op", "initial"}, {"day", 2.5}, {"profile", "himbo"}, {"config", catalog}};
+        auto descriptionRequest = request;
+        descriptionRequest["op"] = "describe";
+        descriptionRequest.erase("day");
+        const auto description = call(descriptionRequest);
+        check(description.at("ok") && description.at("regionOrder").size() == 6 &&
+              !description.contains("state"), "Matrix description requires no fabricated state or time");
+        check(description.at("activityMatrix").at("rows").size() == disk.settings.activities.size(),
+              "Description includes configured integration activities");
+        descriptionRequest["profile"] = "cbbe";
+        const auto cbbeDescription = call(descriptionRequest);
+        bool inverseArms = false;
+        for (const auto& row : cbbeDescription.at("morphMatrix").at("rows"))
+            if (row.at("name") == "Arms") inverseArms = row.at("above")[0] < 0 && row.at("below")[0] > 0;
+        check(inverseArms, "Signed body matrix preserves inverse CBBE muscle polarity");
         const auto initial = call(request);
         check(initial.at("ok") && initial.at("state").size() == 176, "Initial operation returns actual LPST encoding");
         request["op"] = "activity";
@@ -50,16 +65,39 @@ int main() {
             disk.settings.activities.at("run").weights, disk.settings.rules);
         check(trained.at("state").get<std::vector<std::uint8_t>>() == lp::encode(direct),
             "Workbench activity uses exact native training state");
+        const auto& legEffect = trained.at("effects").at("regions").at("legs");
+        check(trained.at("effects").at("elapsedDays") == 0 &&
+              std::abs(legEffect.at("acceptedLoad").get<double>() - 0.3) < 1e-15 &&
+              legEffect.at("decayDelta") == 0, "Activity seconds are workload, not an implicit clock advance");
+        request["units"] = 10000;
+        request["state"] = trained.at("state");
+        const auto capped = call(request);
+        check(std::abs(capped.at("effects").at("regions").at("legs").at("acceptedLoad").get<double>() - 0.7) < 1e-15,
+              "Diagnostics report remaining accepted load, not uncapped matrix demand");
+        request["state"] = capped.at("state");
+        const auto exhausted = call(request);
+        check(exhausted.at("effects").at("regions").at("legs").at("acceptedLoad") == 0 &&
+              exhausted.at("effects").at("regions").at("legs").at("cappedLoad") > 0,
+              "Exhausted daily quota remains visible without fabricated growth");
+        request["day"] = 3;
+        const auto midnight = call(request);
+        check(midnight.at("effects").at("regions").at("legs").at("acceptedLoad") == 1,
+              "Acceptance diagnostic correctly accounts for a midnight quota reset");
         request["state"] = trained.at("state");
         request["op"] = "advance";
         request["day"] = 60;
         const auto decayed = call(request);
         check(decayed.at("ok") && decayed.at("regions").at("legs").at("condition") < 0,
             "Inactivity crosses initial condition");
+        check(decayed.at("effects").at("regions").at("legs").at("trainingDelta") == 0 &&
+              decayed.at("effects").at("regions").at("legs").at("decayDelta") < 0,
+              "Elapsed-time loss is distinguished from activity growth");
         request["state"] = decayed.at("state");
         for (const char* op : {"evaluate", "encode", "decode"}) {
             request["op"] = op;
-            check(call(request) == decayed, "Inspection round-trip does not mutate simulation state");
+            auto expected = decayed;
+            expected["effects"] = nullptr;
+            check(call(request) == expected, "Inspection round-trip does not mutate simulation state");
         }
         request["state"][40] = request["state"][40].get<unsigned>() ^ 1u;
         check(!call(request).at("ok"), "Corrupt stable state rejected");

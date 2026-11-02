@@ -32,7 +32,28 @@ bytes. `initial` uses `day` without incoming state; `advance` uses state and day
 `activity` uses state/day/name/units and the configured load scale; `evaluate`,
 `encode` and `decode` inspect validated state without advancing it. All successful
 simulation responses contain `schema`, `ok`, `state`, `day`, `profile`, `regions`
-(condition/lastActiveDay/dailyLoad for each region) and evaluated `morphs`.
+(condition/lastActiveDay/dailyLoad for each region), evaluated `morphs`, and
+`effects`. For `activity` and `advance`, the latter describes the actual transition:
+`fromDay`, `toDay`, `elapsedDays`, activity/units (null for time alone), and each
+region's before/after condition, `decayDelta`, `trainingDelta`, `requestedLoad`,
+`acceptedLoad`, `cappedLoad`, and `remainingDailyLoad`. Acceptance is measured
+after any midnight quota reset; it never treats a reset as negative training.
+Inspection, codec and initial responses set `effects` to null. Effects are
+diagnostics, not part of the 176-byte persisted state. A client can request an
+activity without adopting its returned state to preview the same real calculation.
+
+`describe` accepts only config and profile (no state/day), returning an ordered
+`regionOrder`, `activityMatrix.rows` (activity, unit, scale, weights and effective
+perUnit vector), `morphMatrix.rows` (name, signed above/below vectors, individual
+minimum/maximum), `rules` and the explicit workbench `clock` contract. All data
+comes from the validated native configuration; JavaScript does not reconstruct
+the simulation. See [activity-matrix.md](activity-matrix.md) for matrix semantics,
+admission rules and the distinct units of workload and game time.
+
+All workbench time is explicit absolute game days, including fractions. Submitting
+600 real seconds of locomotion describes workload only; it does not advance that
+clock. `advance` provides the requested clock change. An idle browser does not
+decay the body. The engine instead obtains absolute time from Skyrim's calendar.
 Errors return `{schema:1,ok:false,error:string}` and never mutate caller state.
 The input limit is 1 MiB, encoded state must contain exactly 176 integer bytes,
 and activity quantities follow the native integration API's >0..10000 limit.

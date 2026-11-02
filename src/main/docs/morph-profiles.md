@@ -34,20 +34,30 @@ result is clamped to each rule's `minimum` and `maximum`. The names `arms`,
 | `bhunp` | `Biceps`, `Triceps`, `Brachioradialis`, `ForearmSize` | `Deltoid` | `MusclePecs` | `RectusAbdominis`, `RectusOuterDetail` | `BackTrapezius` | `RectusFemoris`, `VastusLateralis`, `VastusMedialis`, `Hamstrings`, `Soleus` |
 | `unp` | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported |
 
-Training adds moderate limb mass, with smaller reverse contributions for loss
-of form. `ShoulderWidth` and HIMBO `ArmsShoulders` were removed to avoid changing
+The second calibration increases limb and chest mass contributions visibly,
+with independently enlarged reverse contributions for loss of form. It preserves
+the body frame and limb lengths; restrained abdominal detail avoids replacing
+volume changes with sharp carved ridges. `ShoulderWidth` and HIMBO `ArmsShoulders` were removed to avoid changing
 the shoulder frame as a substitute for muscle growth. CBBE/3BA share their broad
 `MuscleArms` target between arms and shoulders; these regions cannot be perfectly
-isolated by that body family. The largest combined authored contribution is 0.45
-(`MuscleArms` at fully trained arms and shoulders). Individual rules have explicit
-finite bounds; overlapping targets can still combine geometrically.
+isolated by that body family. The largest absolute authored contribution is 1.30
+(CBBE/3BA `Arms`, with inverse polarity); `MuscleArms` combines to 1.00 when both
+arms and shoulders are fully trained. Individual rules have explicit finite
+bounds; overlapping targets can still combine geometrically. These coefficients
+are slider contributions, not percentages of muscle size.
 
 HIMBO `TorsoVLine` and BHUNP `RectusOuterDetail` have zero `below`: reversing these
 carving targets is not used to simulate atrophy. Original HIMBO muscle definition
 remains visible even after mass loss; this mod does not change its normal maps.
 3BA `MuscleBack_v2` retains an upper limit of 0.20. A trial at 0.35 opposed a small
 upper-back triangle's rest normal; isolation against the actual browser geometry
-identified this target, and the stronger trial was rejected.
+identified this target, and the stronger trial was rejected. HIMBO `ArmsBiceps`
+is capped at 0.50: the stronger 1.10 trial reversed upper-arm triangles, and
+range isolation showed reversals starting around 0.65. HIMBO uses larger
+`ArmsBicepsBack`, forearm and deltoid contributions to retain visible arm growth.
+CBBE `Thighs` is capped at 0.75 after a 1.00 trial folded local triangles; 3BA
+uses 0.50 because its internal shape showed reversals in the 0.80 trial. These
+are family-specific geometry constraints, not a universal safe slider range.
 
 BHUNP deliberately excludes the broad `Arms`, `Thighs`, `Legs` and `CalfSize`
 targets. In the inspected NeverNude output they move a wrist or ankle cut ring,
@@ -60,7 +70,16 @@ actual front/side/back renders, shared-C++ generated states, camera/lighting dat
 and geometry diagnostics. The plugin's `src/test/browser/calibration-capture.cjs`
 and `calibration-gallery.cjs` reproduce the comparison on a private Morphbench
 host. Diagnostics can reveal local folds or coincident-vertex separation; visual
-inspection still decides whether the restrained silhouette looks appropriate.
+inspection still decides whether the silhouette looks appropriate. The stronger
+calibration has actual shared-C++ scenario renders and an additional static
+coefficient-corner probe: all 64 combinations of six regional positive/negative
+endpoints per family have no newly degenerate triangles or normals opposed to
+the rest surface. The diagnostic reconstruction matches captured public-SDK
+vertices exactly on the tested source fixtures; it is not a second temporal
+simulation. Exact coincident-vertex diagnostics still show small source-delta
+differences for CBBE/3BA (below 0.0007 game units in these probes), so this does not certify seamless outfits or
+attached hands/feet. No animation, self-intersection or physiology proof is
+implied by the triangle checks.
 
 The profiles do not map whole-body weight/fat sliders, ActorBase weight, breast
 sliders, or buttock sliders. The inspected CBBE OSP lists extended `MuscleMore*`

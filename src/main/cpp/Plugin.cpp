@@ -245,7 +245,7 @@ private:
         if (it == config_->settings.activities.end()) return;
         const auto day = std::max(dayLocked(), state_->day);
         try {
-            state_ = lp::train(*state_, day, units * it->second.scale, it->second.weights, config_->settings.rules);
+            state_ = lp::trainActivity(*state_, day, units, it->second, config_->settings.rules);
         } catch (const std::exception& e) { SKSE::log::error("Training rejected: {}", e.what()); }
     }
     void tick(std::uint64_t generation) {

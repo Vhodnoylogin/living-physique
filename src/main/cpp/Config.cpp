@@ -108,6 +108,18 @@ Configuration configuration(const Json& settingsData, const Json& profiles) {
 }
 } // namespace
 
+State trainActivity(const State& state, double day, double units,
+                    const Activity& activity, const Rules& rules) {
+    return train(state, day, units * activity.scale, activity.weights, rules);
+}
+
+Regions activityCoefficients(const Activity& activity) noexcept {
+    Regions result{};
+    for (std::size_t i = 0; i < regionCount; ++i)
+        result[i] = activity.scale * activity.weights[i];
+    return result;
+}
+
 Configuration parseConfiguration(std::string_view json) {
     require(json.size() <= 1024 * 1024, "Configuration exceeds 1 MiB");
     const auto data = Json::parse(json);

@@ -2,6 +2,7 @@
 #include "living_physique/Activity.hpp"
 #include "living_physique/Config.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -48,12 +49,53 @@ Json detector(const Json& request, const std::string& operation) {
     }
     return {{"schema", 1}, {"ok", true}, {"activity", activity}};
 }
+Json describe(const Configuration& config, const Profile& profile) {
+    auto activities = Json::array();
+    for (const auto& [name, activity] : config.settings.activities) {
+        const bool seconds = name == "walk" || name == "run" || name == "sprint" ||
+                             name == "swim" || name == "sneak";
+        const bool event = name == "melee" || name == "powerAttack" || name == "archery" || name == "block";
+        activities.push_back({{"activity", name},
+            {"unit", seconds ? "realSeconds" : event ? "events" : "integrationEvents"},
+            {"scale", activity.scale}, {"weights", activity.weights},
+            {"perUnit", activityCoefficients(activity)}});
+    }
+    auto morphs = Json::array();
+    for (const auto& morph : profile.morphs)
+        morphs.push_back({{"name", morph.name}, {"above", morph.above}, {"below", morph.below},
+                         {"minimum", morph.minimum}, {"maximum", morph.maximum}});
+    const auto& rules = config.settings.rules;
+    return {{"schema", 1}, {"ok", true}, {"profile", profile.id}, {"regionOrder", regionNames},
+        {"activityMatrix", {{"rows", std::move(activities)}}},
+        {"morphMatrix", {{"rows", std::move(morphs)}}},
+        {"rules", {{"gain", rules.gain}, {"decay", rules.decay},
+                   {"graceDays", rules.graceDays}, {"dailyLimit", rules.dailyLimit}}},
+        {"clock", {{"unit", "gameDays"}, {"mode", "explicit"}, {"activityAdvancesTime", false}}}};
+}
+Json effects(const State& before, const State& advanced, const State& after,
+             const Rules& rules, const std::string& activity, double units, const Regions& requested = {}) {
+    auto regions = Json::object();
+    for (std::size_t i = 0; i < regionCount; ++i) {
+        const auto& b = before.regions[i];
+        const auto& a = advanced.regions[i];
+        const auto& r = after.regions[i];
+        regions[regionNames[i]] = {{"before", b.condition}, {"after", r.condition},
+            {"decayDelta", a.condition - b.condition}, {"trainingDelta", r.condition - a.condition},
+            {"requestedLoad", requested[i]},
+            {"acceptedLoad", r.dailyLoad - a.dailyLoad},
+            {"cappedLoad", std::max(0.0, requested[i] - (r.dailyLoad - a.dailyLoad))},
+            {"remainingDailyLoad", std::max(0.0, rules.dailyLimit - r.dailyLoad)}};
+    }
+    return {{"fromDay", before.day}, {"toDay", after.day}, {"elapsedDays", after.day - before.day},
+        {"activity", activity.empty() ? Json(nullptr) : Json(activity)},
+        {"units", activity.empty() ? Json(nullptr) : Json(units)}, {"regions", std::move(regions)}};
+}
 Json dispatch(const Json& request) {
     require(request.is_object() && request.at("schema").is_number_integer() && request.at("schema") == 1,
             "Expected request schema 1");
     const auto operation = request.at("op").get<std::string>();
     if (operation == "movement" || operation == "combat") return detector(request, operation);
-    require(operation == "initial" || operation == "advance" || operation == "activity" ||
+    require(operation == "describe" || operation == "initial" || operation == "advance" || operation == "activity" ||
         operation == "evaluate" || operation == "encode" || operation == "decode", "Unknown workbench operation");
     const auto config = parseConfiguration(request.at("config").dump());
     require(config.settings.enabled, "Simulation configuration is disabled");
@@ -61,17 +103,26 @@ Json dispatch(const Json& request) {
     const auto selected = config.profiles.find(id);
     require(selected != config.profiles.end(), "Selected workbench profile is missing");
     require(selected->second.supported, "Selected workbench profile has no verified morphs");
+    if (operation == "describe") return describe(config, selected->second);
     auto state = operation == "initial" ? initialState(number(request.at("day"))) : readState(request.at("state"));
+    Json changes = nullptr;
     if (operation == "advance") {
-        state = advance(state, number(request.at("day")), config.settings.rules);
+        const auto next = advance(state, number(request.at("day")), config.settings.rules);
+        changes = effects(state, next, next, config.settings.rules, {}, 0.0);
+        state = next;
     } else if (operation == "activity") {
         const auto name = request.at("activity").get<std::string>();
         const auto activity = config.settings.activities.find(name);
         require(activity != config.settings.activities.end(), "Unknown activity");
         const auto units = number(request.at("units"));
         require(units > 0 && units <= 10000, "Activity units must be >0..10000");
-        state = train(state, number(request.at("day")), units * activity->second.scale,
-            activity->second.weights, config.settings.rules);
+        const auto day = number(request.at("day"));
+        const auto advanced = advance(state, day, config.settings.rules);
+        const auto next = trainActivity(state, day, units, activity->second, config.settings.rules);
+        auto requested = activityCoefficients(activity->second);
+        for (auto& load : requested) load *= units;
+        changes = effects(state, advanced, next, config.settings.rules, name, units, requested);
+        state = next;
     }
     Json regions = Json::object();
     for (std::size_t i = 0; i < regionCount; ++i) {
@@ -79,7 +130,8 @@ Json dispatch(const Json& request) {
         regions[regionNames[i]] = {{"condition", r.condition}, {"lastActiveDay", r.lastActiveDay}, {"dailyLoad", r.dailyLoad}};
     }
     return {{"schema", 1}, {"ok", true}, {"state", encode(state)}, {"day", state.day},
-        {"regions", std::move(regions)}, {"morphs", evaluate(state, selected->second)}, {"profile", id}};
+        {"regions", std::move(regions)}, {"morphs", evaluate(state, selected->second)}, {"profile", id},
+        {"effects", std::move(changes)}};
 }
 } // namespace
 

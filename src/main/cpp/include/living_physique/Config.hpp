@@ -7,6 +7,11 @@ struct Activity {
     Regions weights{};
     double scale{1.0};
 };
+// Pure activity-matrix adapter shared by the engine and workbench. Keep the
+// multiplication order identical to the original native training contract.
+State trainActivity(const State& state, double day, double units,
+                    const Activity& activity, const Rules& rules);
+Regions activityCoefficients(const Activity& activity) noexcept;
 struct Settings {
     bool enabled{true};
     Rules rules;

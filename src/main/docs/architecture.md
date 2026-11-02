@@ -15,10 +15,13 @@ stat penalties and ActorBase weight changes are outside this implementation.
 flowchart LR
     events["Skyrim events and locomotion"] --> activity["Validated activity units"]
     api["Papyrus integrations"] --> activity
-    activity --> core["Pure regional simulation"]
-    config["Validated JSON rules"] --> core
+    activity --> loads["Activity-to-region matrix"]
+    loads --> core["Pure regional simulation: time, grace and quotas"]
+    config["Validated JSON rules"] --> loads
+    config --> core
     core <--> save["Versioned SKSE co-save"]
-    core --> profiles["Body-specific morph projection"]
+    core --> profiles["Body-specific signed region-to-morph matrix"]
+    config --> profiles
     profiles --> skee["Owned-key SKEE adapter"]
     skee --> body["Player body and equipped morph-enabled clothing"]
 ```
@@ -35,6 +38,10 @@ load. Zero condition produces zero owned morph contribution. There is no random
 growth, hidden change to the user's baseline, or dependency on skill levels.
 
 An activity distributes `units * scale * regionWeight` to its configured regions.
+These coefficients form the activity-to-region matrix; the body's `above` and
+`below` coefficients form a second, signed matrix after the stateful simulation.
+Missing matrix cells contribute zero. The matrices, admitted activities and
+clock/quota examples are specified in [activity-matrix.md](activity-matrix.md).
 Accepted load is bounded by the remaining regional quota for floor(gameDay).
 Training moves condition toward +1 with diminishing returns:
 
@@ -145,8 +152,15 @@ and applies evaluated morphs through the host's public scoped-preview SDK. The
 same configuration validators serve filesystem and in-memory JSON consumers.
 `Workbench.cpp` and its native JSONL CLI expose simulation/classifier/codec
 operations for native/WASM comparison; see [workbench.md](workbench.md).
+The `describe` operation exposes both matrices and time rules from C++; activity
+and time operations also return regional decay/training deltas and accepted
+load. The game and workbench adapters share activity scaling rather than
+maintaining separate formulas. CLAW's existing matrix kernel clamps to a
+different, nonnegative output range and cannot replace this signed evaluator
+unchanged; the reuse decision is recorded in the matrix contract above.
 
 The first implementation has editable JSON and an integration API. A graphical
-MCM, authored exercise animations, automatic craft detectors, a morph-equipped
-plain-UNP asset set, and visual calibration are subsequent work, not present
-features.
+MCM, authored exercise animations, automatic craft detectors and a morph-equipped
+plain-UNP asset set are subsequent work. The four supported profiles have static
+Morphbench calibration; other presets, outfits, animation and game appearance
+remain separate verification work.
