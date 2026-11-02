@@ -6,6 +6,7 @@ namespace lp {
 struct Activity {
     Regions weights{};
     double scale{1.0};
+    double energyPerUnit{}; // abstract food portions per admitted activity unit
 };
 // Pure activity-matrix adapter shared by the engine and workbench. Keep the
 // multiplication order identical to the original native training contract.
@@ -15,6 +16,7 @@ Regions activityCoefficients(const Activity& activity) noexcept;
 struct Settings {
     bool enabled{true};
     Rules rules;
+    NutritionRules nutrition;
     std::string maleProfile{"himbo"};
     std::string femaleProfile{"3ba"};
     double tickSeconds{1.0};

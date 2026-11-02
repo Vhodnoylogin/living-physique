@@ -20,7 +20,8 @@ double number(const Json& value) {
     return result;
 }
 State readState(const Json& value) {
-    require(value.is_array() && value.size() == 176, "State must contain exactly 176 LPST bytes");
+    require(value.is_array() && (value.size() == 176 || value.size() == 192),
+        "State must contain 176 legacy or 192 current LPST bytes");
     std::vector<std::uint8_t> bytes;
     bytes.reserve(value.size());
     for (const auto& byte : value) {
@@ -57,19 +58,24 @@ Json describe(const Configuration& config, const Profile& profile) {
         const bool event = name == "melee" || name == "powerAttack" || name == "archery" || name == "block";
         activities.push_back({{"activity", name},
             {"unit", seconds ? "realSeconds" : event ? "events" : "integrationEvents"},
-            {"scale", activity.scale}, {"weights", activity.weights},
+            {"scale", activity.scale}, {"weights", activity.weights}, {"energyPerUnit", activity.energyPerUnit},
             {"perUnit", activityCoefficients(activity)}});
     }
     auto morphs = Json::array();
     for (const auto& morph : profile.morphs)
         morphs.push_back({{"name", morph.name}, {"above", morph.above}, {"below", morph.below},
+                         {"nutritionAbove", morph.nutritionAbove}, {"nutritionBelow", morph.nutritionBelow},
                          {"minimum", morph.minimum}, {"maximum", morph.maximum}});
     const auto& rules = config.settings.rules;
+    const auto& nutrition = config.settings.nutrition;
     return {{"schema", 1}, {"ok", true}, {"profile", profile.id}, {"regionOrder", regionNames},
         {"activityMatrix", {{"rows", std::move(activities)}}},
         {"morphMatrix", {{"rows", std::move(morphs)}}},
         {"rules", {{"gain", rules.gain}, {"decay", rules.decay},
                    {"graceDays", rules.graceDays}, {"dailyLimit", rules.dailyLimit}}},
+        {"nutrition", {{"mode", nutritionModeName(nutrition.mode)}, {"basalPerDay", nutrition.basalPerDay},
+            {"reserveDays", nutrition.reserveDays}, {"foodPortion", nutrition.foodPortion}, {"maxMeal", nutrition.maxMeal}}},
+        {"stateCodec", {{"schema", 2}, {"bytes", 192}, {"legacySchemas", {1}}}},
         {"clock", {{"unit", "gameDays"}, {"mode", "explicit"}, {"activityAdvancesTime", false}}}};
 }
 Json effects(const State& before, const State& advanced, const State& after,
@@ -96,7 +102,7 @@ Json dispatch(const Json& request) {
     const auto operation = request.at("op").get<std::string>();
     if (operation == "movement" || operation == "combat") return detector(request, operation);
     require(operation == "describe" || operation == "initial" || operation == "advance" || operation == "activity" ||
-        operation == "evaluate" || operation == "encode" || operation == "decode", "Unknown workbench operation");
+        operation == "evaluate" || operation == "encode" || operation == "decode" || operation == "feed", "Unknown workbench operation");
     const auto config = parseConfiguration(request.at("config").dump());
     require(config.settings.enabled, "Simulation configuration is disabled");
     const auto id = request.at("profile").get<std::string>();
@@ -104,7 +110,19 @@ Json dispatch(const Json& request) {
     require(selected != config.profiles.end(), "Selected workbench profile is missing");
     require(selected->second.supported, "Selected workbench profile has no verified morphs");
     if (operation == "describe") return describe(config, selected->second);
+    SurvivalSample survival;
+    if (request.contains("survival")) {
+        const auto& sample = request.at("survival");
+        survival.available = sample.at("available").get<bool>();
+        survival.enabled = sample.at("enabled").get<bool>();
+        survival.hunger = number(sample.at("hunger"));
+        if (sample.contains("modeKnown")) survival.modeKnown = sample.at("modeKnown").get<bool>();
+        if (sample.contains("wellFedThreshold")) survival.wellFedThreshold = number(sample.at("wellFedThreshold"));
+    }
+    const auto source = nutritionSource(config.settings.nutrition, survival);
     auto state = operation == "initial" ? initialState(number(request.at("day"))) : readState(request.at("state"));
+    const auto before = state;
+    double energyPortions{};
     Json changes = nullptr;
     if (operation == "advance") {
         const auto next = advance(state, number(request.at("day")), config.settings.rules);
@@ -123,6 +141,21 @@ Json dispatch(const Json& request) {
         for (auto& load : requested) load *= units;
         changes = effects(state, advanced, next, config.settings.rules, name, units, requested);
         state = next;
+        energyPortions = units * activity->second.energyPerUnit;
+    } else if (operation == "feed") {
+        const auto day = number(request.at("day"));
+        const auto next = advance(state, day, config.settings.rules);
+        changes = effects(state, next, next, config.settings.rules, {}, 0.0);
+        state = next;
+    }
+    if (operation == "advance" || operation == "activity" || operation == "feed") {
+        state.nutrition = operation == "feed"
+            ? feedNutrition(before.nutrition, state.day, number(request.at("portions")), config.settings.nutrition, survival)
+            : advanceNutrition(before.nutrition, state.day, config.settings.nutrition, survival);
+        if (operation == "activity") state.nutrition = expendNutrition(state.nutrition, state.day,
+            energyPortions, config.settings.nutrition, survival);
+        changes["nutrition"] = {{"before", before.nutrition.reserve}, {"after", state.nutrition.reserve},
+            {"delta", state.nutrition.reserve - before.nutrition.reserve}, {"energyPortions", energyPortions}};
     }
     Json regions = Json::object();
     for (std::size_t i = 0; i < regionCount; ++i) {
@@ -130,7 +163,10 @@ Json dispatch(const Json& request) {
         regions[regionNames[i]] = {{"condition", r.condition}, {"lastActiveDay", r.lastActiveDay}, {"dailyLoad", r.dailyLoad}};
     }
     return {{"schema", 1}, {"ok", true}, {"state", encode(state)}, {"day", state.day},
-        {"regions", std::move(regions)}, {"morphs", evaluate(state, selected->second)}, {"profile", id},
+        {"regions", std::move(regions)}, {"morphs", evaluate(state, selected->second,
+            source == NutritionSource::standalone || source == NutritionSource::survival)}, {"profile", id},
+        {"nutrition", {{"reserve", state.nutrition.reserve}, {"day", state.nutrition.day},
+            {"source", nutritionSourceName(source)}}},
         {"effects", std::move(changes)}};
 }
 } // namespace

@@ -1,7 +1,7 @@
 # Morph profiles
 
-The shipped JSON files map six condition regions to muscle mass and restrained
-definition morphs.
+The shipped JSON files map six condition regions to whole-body muscle mass and
+restrained definition, with independent reserve-fat and emaciation contributions.
 Identifiers were read from installed BodySlide slider sets and independently
 confirmed in the indicated packed body TRI files on 2026-11-02. No third-party
 body assets are included in this repository. This source inspection establishes
@@ -25,16 +25,31 @@ negative condition; `above` is the contribution at condition +1. Zero condition
 produces zero contribution. Only the profile's named regions contribute, and the
 result is clamped to each rule's `minimum` and `maximum`. The names `arms`,
 `shoulders`, `chest`, `core`, `back`, and `legs` match `Core.hpp` exactly.
+`nutritionAbove` is the signed contribution at nutritional reserve +1;
+`nutritionBelow` is the signed contribution at reserve -1, scaled by its absolute
+value. Missing nutrition coefficients mean zero. These scalar columns share the
+same final per-morph limits as the regional columns. Food reserve is independent
+of muscle condition: surplus can soften a trained body, and prolonged underfeeding
+can thin an inactive body without changing its skeleton or ActorBase weight.
 
 | Profile | Arms | Shoulders | Chest | Core | Back | Legs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `himbo` | `ArmsBiceps`, `ArmsBicepsBack`, `ArmsFore` | `ArmsDelts` | `PecsMass` | `TorsoVLine`, `TorsoBackObliques` | `TorsoBackSize`, `TorsoBackDefinition` | `LegsThigh`, `LegsCalfSize` |
-| `cbbe` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs` | `MuscleAbs` | Unmapped | `Thighs`, `CalfSize`, `MuscleLegs` |
-| `3ba` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs` | `MuscleAbs` | `MuscleBack_v2` | `Thighs`, `CalfSize`, `MuscleLegs` |
-| `bhunp` | `Biceps`, `Triceps`, `Brachioradialis`, `ForearmSize` | `Deltoid` | `MusclePecs` | `RectusAbdominis`, `RectusOuterDetail` | `BackTrapezius` | `RectusFemoris`, `VastusLateralis`, `VastusMedialis`, `Hamstrings`, `Soleus` |
+| `himbo` | `ArmsBiceps`, `ArmsBicepsBack`, `ArmsFore` | `ArmsDelts` | `PecsMass`, shared `TorsoMass` | `TorsoVLine`, `TorsoBackObliques`, shared `TorsoMass` | `TorsoBackSize`, `TorsoBackDefinition`, shared `TorsoMass` | `LegsThigh`, `LegsCalfSize`, `LegsGlutes` (also core) |
+| `cbbe` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs`, shared `BigTorso` | `MuscleAbs`, shared `BigTorso`, shared `MuscleButt` | `Back` thickness, shared `BigTorso` | `Thighs`, `CalfSize`, `MuscleLegs`, `MuscleButt`, `Butt` |
+| `3ba` | `Arms`, `ForearmSize`, `MuscleArms` | Shared `MuscleArms` | `MusclePecs`, shared `BigTorso` | `MuscleAbs`, shared `BigTorso`, shared `MuscleButt` | `MuscleBack_v2`, `BackWing_v2`, shared `BigTorso` | `Thighs`, `CalfSize`, `MuscleLegs`, `MuscleButt`, `Butt` |
+| `bhunp` | `Biceps`, `Triceps`, `Brachioradialis`, `ForearmSize` | `Deltoid` | `MusclePecs`, shared `BigTorso` | `RectusAbdominis`, `RectusOuterDetail`, shared `BigTorso`, shared `MuscleButt` | `BackTrapezius`, `BackWing`, shared `BigTorso` | `RectusFemoris`, `VastusLateralis`, `VastusMedialis`, `Hamstrings`, `Soleus`, `MuscleButt`, `Butt` |
 | `unp` | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported |
 
-The second calibration increases limb and chest mass contributions visibly,
+The whole-body revision adds explicit glute muscle/mass, torso thickness and
+back coverage to the previously calibrated limbs and pectorals. `TorsoMass` and
+`BigTorso` are shared chest/core/back volume targets: they are modest broad shape
+approximations, not an anatomically isolated muscle. CBBE `Back` changes back
+thickness without using `BackArch` to force posture. 3BA/BHUNP wing targets expand
+back volume while keeping the existing muscle-detail limits. `LegsGlutes`,
+`MuscleButt` and conservative `Butt` contributions supply glute development and
+loss in proportion to the thighs; no breast, genital or posture slider is added.
+
+The preceding calibration increased limb and chest mass contributions visibly,
 with independently enlarged reverse contributions for loss of form. It preserves
 the body frame and limb lengths; restrained abdominal detail avoids replacing
 volume changes with sharp carved ridges. `ShoulderWidth` and HIMBO `ArmsShoulders` were removed to avoid changing
@@ -52,10 +67,13 @@ remains visible even after mass loss; this mod does not change its normal maps.
 3BA `MuscleBack_v2` retains an upper limit of 0.20. A trial at 0.35 opposed a small
 upper-back triangle's rest normal; isolation against the actual browser geometry
 identified this target, and the stronger trial was rejected. HIMBO `ArmsBiceps`
-is capped at 0.50: the stronger 1.10 trial reversed upper-arm triangles, and
+was capped at 0.50: the stronger 1.10 trial reversed upper-arm triangles, and
 range isolation showed reversals starting around 0.65. HIMBO uses larger
 `ArmsBicepsBack`, forearm and deltoid contributions to retain visible arm growth.
-CBBE `Thighs` is capped at 0.75 after a 1.00 trial folded local triangles; 3BA
+The combined torso/fat revision reduces this single biceps target further to
+0.20 because its overlap with torso volume and fat could reverse armpit triangles.
+CBBE `Thighs` was capped at 0.75 after a 1.00 trial folded local triangles; its
+combined fat/muscle limit is now 0.60. 3BA
 uses 0.50 because its internal shape showed reversals in the 0.80 trial. These
 are family-specific geometry constraints, not a universal safe slider range.
 
@@ -65,6 +83,36 @@ or separate originally coincident internal pelvic vertices. Individual arm and
 leg muscles give useful volume without that broad-target mismatch. This is a
 profile correction; the third-party mesh/TRI assets are not modified.
 
+## Nutritional reserve appearance
+
+| Family | Surplus reserve | Negative reserve |
+| --- | --- | --- |
+| HIMBO | Restrained `Chubby`, regional `TorsoBellyChub`, `TorsoWaistSize`, `LegsChubby`, `TorsoMassSmooth`, `BellySmooth` | `Lean` |
+| CBBE / 3BA | `ChubbyArms`, bounded `ChubbyLegs`, `ChubbyWaist`, `ChubbyButt`, `Belly`, restrained `BigTorso` | Reverse regional fat, `LegsThin`, restrained `RibsProminance`, calf and torso reduction |
+| BHUNP | `ChubbyArms`, `ChubbyWaist`, `Belly`, restrained `BigTorso`, `ThighThicker`, `Butt` | Reverse regional fat/volume, `LegsThin`, restrained `RibsProminance`, soleus and torso reduction |
+
+Nutritional coefficients are body-shape tuning rather than a calorie or medical
+model. They change soft volume and definition, not limb length, skeletal width,
+breast shape controls or chronological age. The original high-weight bodies and
+their normal maps remain the base; an emaciated HIMBO can retain authored muscle
+definition. Maximum reserve is a visible, bounded softening and belly/waist gain,
+not an obesity preset. Maximal loss remains recognisably the same body.
+
+Positive waist coefficients are family-specific: CBBE 0.80, 3BA 0.55 and BHUNP
+0.65. Larger waist/torso/abdominal combinations folded a few body or BHUNP
+accessory triangles and were rejected. HIMBO's global `Chubby` is limited to
+0.10, with most extra reserve assigned to belly/waist softness and thigh fat;
+larger global fat overlapped the upper arm. `LegsChubby` is capped at 0.30 after
+an isolated 0.60 trial reversed triangles. CBBE/3BA reserve leg-fat limits are
+0.15/0.10 to retain room for trained thighs.
+
+BHUNP additionally excludes `ChubbyLegs`: at +0.50 it separates 52 exactly
+coincident internal pelvic groups by up to 0.02210 game units. `ChubbyButt` also
+separates those source groups, though much less. The verified `ThighThicker` and
+`Butt` alternatives retain exact coincidence in the final probes. They supply
+general soft volume, rather than using unsafe broad leg sliders. No source asset
+is patched to hide these differences.
+
 The external calibration evidence retains original and trial configurations,
 actual front/side/back renders, shared-C++ generated states, camera/lighting data,
 and geometry diagnostics. The plugin's `src/test/browser/calibration-capture.cjs`
@@ -72,22 +120,27 @@ and `calibration-gallery.cjs` reproduce the comparison on a private Morphbench
 host. Diagnostics can reveal local folds or coincident-vertex separation; visual
 inspection still decides whether the silhouette looks appropriate. The stronger
 calibration has actual shared-C++ scenario renders and an additional static
-coefficient-corner probe: all 64 combinations of six regional positive/negative
-endpoints per family have no newly degenerate triangles or normals opposed to
-the rest surface. The diagnostic reconstruction matches captured public-SDK
+coefficient-corner probe. The whole-body/nutrition revision extends this to all
+64 combinations of six regional positive/negative endpoints, each at reserve
+-1, 0 and +1, for 192 cases per family and 768 in total. The final static probes
+have no newly degenerate triangles or normals opposed to the rest surface.
+The diagnostic reconstruction matches captured public-SDK
 vertices exactly on the tested source fixtures; it is not a second temporal
 simulation. Exact coincident-vertex diagnostics still show small source-delta
-differences for CBBE/3BA (below 0.0007 game units in these probes), so this does not certify seamless outfits or
+differences for CBBE/3BA (maxima 0.0006861 and 0.00004474 game units respectively;
+HIMBO/BHUNP zero), so this does not certify seamless outfits or
 attached hands/feet. No animation, self-intersection or physiology proof is
 implied by the triangle checks.
 
-The profiles do not map whole-body weight/fat sliders, ActorBase weight, breast
-sliders, or buttock sliders. The inspected CBBE OSP lists extended `MuscleMore*`
+The profiles do not change ActorBase weight or map breast or genital controls.
+Reserve-fat and conservative glute mass are explicit columns of the profile,
+rather than substitutions for the regional training state. The inspected CBBE OSP lists extended `MuscleMore*`
 and `MuscleBack_v2` sliders, but its bundled TRI has only 97 morphs and lacks
 those extended identifiers. The basic CBBE profile therefore uses only verified
-basic names and leaves back unmapped; the verified `Back`/`BackArch` shape sliders
-are not substitutes for a dedicated muscle definition. BHUNP back coverage is
-limited to the upper trapezius rather than the complete back.
+basic names. Its verified `Back` and shared torso volume now provide limited
+back-shape coverage; they do not supply the missing dedicated back muscle detail.
+BHUNP uses back-wing volume alongside the upper trapezius, rather than treating
+the trapezius as complete back coverage.
 
 Plain UNP Female Body Renewal 4.6 supplies meshes and textures but no verified
 BodySlide slider set or body morph TRI in the inspected package. Its profile is

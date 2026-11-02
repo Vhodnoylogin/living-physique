@@ -1,6 +1,6 @@
 # Living Physique — Activity-Driven Body Morphs
 
-Development candidate 0.1.0. Initial static Morphbench calibration on four exact
+Development candidate 0.2.0. Initial static Morphbench calibration on four exact
 high-weight body fixtures; Skyrim runtime qualification remains outstanding.
 
 Install as a separate mod. Requires runtime-matched SKSE, Address Library (VR
@@ -12,14 +12,26 @@ bundled. Skyrim Legendary Edition is not supported.
 Edit SKSE/Plugins/LivingPhysique/settings.json before playing: maleProfile defaults
 to himbo, femaleProfile to 3ba. Alternatives are cbbe and bhunp. Plain UNP Renewal
 has no verified morph TRI and is explicitly unavailable. Profiles contain
-authored coefficients for restrained muscle mass and definition; actual equipped
+authored coefficients for whole-body mass, definition and optional reserve changes; actual equipped
 presets, weight interpolation, outfits and first-person meshes still need checks.
 
 Walking, running, sprinting, sneaking and swimming train regional condition from
 observed movement. Successful melee/archery hits and blocked incoming hits add
 training. Daily regional caps limit repetitive actions. After a grace period,
 inactivity gradually reduces form below its starting level. This is condition,
-not chronological aging. No NPC, diet or gameplay-stat penalties are applied.
+not chronological aging. No NPC or gameplay-stat penalties are applied.
+
+Optional nutrition is off by default. In settings.json set nutrition.mode to
+standalone (own food balance), survival (read Bethesda Survival Mode) or auto
+(Survival when available/enabled, otherwise standalone). Normal consumed food
+adds configurable abstract portions; elapsed game days consume reserves, and
+activity has a separate energyPerUnit cost even after its muscle-growth quota.
+Negative reserve causes visual depletion, positive reserve adds fat. Survival
+hunger is read only; it replaces standalone basal hunger, with an approximate
+low-hunger gate for surplus food. An enabled but unreadable Survival provider
+suspends nutrition. This build uses equal configurable portions per food event,
+not nutritional values per individual item. No calories or physiological accuracy
+are claimed. See nutrition.md in the source for exact behavior and limitations.
 
 Movement is counted in real seconds; combat is counted in admitted hit/block
 events. Skill levels, carried weight and armour weight do not modify training.
@@ -30,7 +42,11 @@ Growth and loss rates are editable balancing values, not physiological data.
 
 The Morphbench companion uses manual virtual game days: submitting activity
 adds workload at the current day, while its day/rest/repeat controls advance
-time. Waiting with the page open does not change the body. The full source
+time. Waiting with the page open does not change the body. Both matrices,
+regional speeds and nutrition rules can be edited with a live scenario preview.
+Export settings.json and each edited profile JSON to their named locations under
+SKSE/Plugins/LivingPhysique, then use ReloadConfiguration or reload the game.
+The report JSON is a workbench snapshot, not a replacement for settings.json. The full source
 contract, including both matrices and worked examples, is
 [activity-matrix.md](../docs/activity-matrix.md) in the source checkout.
 
@@ -46,5 +62,7 @@ LivingPhysique.SubmitActivity("smithing", 1.0) per actual craft, or define anoth
 activity in settings. Smithing has no automatic detector in this version.
 ReloadConfiguration() re-reads validated JSON; consult LivingPhysique.log for
 errors. GetCondition(region) returns -1..1 for the six regions in the order arms,
-shoulders, chest, core, back, legs. IsReady() indicates an initialized session.
+shoulders, chest, core, back, legs. GetNutritionReserve() returns -1..1 and
+GetNutritionSource() reports the selected source. IsReady() indicates an
+initialized session.
 

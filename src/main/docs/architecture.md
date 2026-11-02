@@ -8,8 +8,11 @@ through regional morphs. Initial form lies inside the possible range: losing
 condition can take the character below the appearance they began with.
 
 RaceMenu/SKEE remains an external provider. This product does not patch, rebuild
-or bundle RaceMenu. NPC simulation, chronological age, food, diseases, imposed
+or bundle RaceMenu. NPC simulation, chronological age, diseases, imposed
 stat penalties and ActorBase weight changes are outside this implementation.
+Optional nutrition is a separate bounded visual state. It is disabled by default;
+standalone food events or read-only Bethesda Survival samples feed the same pure
+core used by the native DLL and WASM. See [nutrition.md](nutrition.md).
 
 ```mermaid
 flowchart LR
@@ -21,6 +24,10 @@ flowchart LR
     config --> core
     core <--> save["Versioned SKSE co-save"]
     core --> profiles["Body-specific signed region-to-morph matrix"]
+    food["Food consumption / optional Survival globals"] --> nutrition["Pure optional nutrition reserve"]
+    config --> nutrition
+    nutrition --> profiles
+    nutrition <--> save
     config --> profiles
     profiles --> skee["Owned-key SKEE adapter"]
     skee --> body["Player body and equipped morph-enabled clothing"]
@@ -76,7 +83,7 @@ from modifying the player.
 `LivingPhysique.psc` defines a compiled optional integration API. SubmitActivity
 queues a validated request; its return value means queued, not uncapped load
 accepted. `smithing` is an API-defined activity without an automatic crafting
-detector in 0.1.0. Integrations may add activity definitions in JSON. GetCondition
+detector in this version. Integrations may add activity definitions in JSON. GetCondition
 reads a synchronized snapshot; ReloadConfiguration validates a complete new
 catalogue before replacement. No ESP or start-game-enabled quest is needed.
 
@@ -92,7 +99,8 @@ Confirmed candidate families are HIMBO, basic CBBE, 3BA and BHUNP. Plain UNP
 Renewal has no inspected morph TRI; its explicit unsupported descriptor cannot
 be selected as working support. A morph-equipped UNP conversion would need a
 separate verified profile. CBBE's basic TRI has no verified dedicated back-muscle
-morph; that region remains in the model but is unmapped in its default profile.
+morph; its profile uses bounded torso/back volume proxies, without claiming an
+isolated back muscle. The other families have their own verified targets.
 See morph-profiles.md for exact sources and mesh-specific limitations.
 
 The SKEE adapter uses the shared BodyMorph v4/v5 prefix and a private
@@ -117,9 +125,12 @@ another save invalidates old work. The worker polls at 200 ms; configured
 simulation sampling defaults to 1 s and morph reconciliation to 5 s.
 
 State is saved into a project-specific SKSE co-save record (no external per-player
-JSON). Schema 1 stores a stable 176-byte little-endian representation with magic,
+JSON). Schema 2 stores a stable 192-byte little-endian representation with magic,
 version, payload length and checksum. Decode requires exact length, finite and
 consistent fields, and a valid checksum; output is replaced only on success.
+The 176-byte schema-1 reader migrates muscle state without inventing a food
+history: nutrition starts at zero on the saved game day. Schema 2 adds the
+reserve and its clock as two binary64 fields.
 Actor pointers, game handles, provider interfaces and cached mesh tokens are not
 serialized. Loading a valid saved state preserves current condition and daily
 quota. Missing state initializes at the current game day. Backwards game clocks
@@ -159,7 +170,11 @@ maintaining separate formulas. CLAW's existing matrix kernel clamps to a
 different, nonnegative output range and cannot replace this signed evaluator
 unchanged; the reuse decision is recorded in the matrix contract above.
 
-The first implementation has editable JSON and an integration API. A graphical
+The implementation has editable JSON, a Morphbench matrix/rate editor with
+native-file exports, and an integration API. The concrete proposal for sharing
+CLAW's matrix evaluator is [shared-matrix-proposal.md](shared-matrix-proposal.md);
+it preserves both products' numeric contracts and has not changed CLAW.
+A graphical
 MCM, authored exercise animations, automatic craft detectors and a morph-equipped
 plain-UNP asset set are subsequent work. The four supported profiles have static
 Morphbench calibration; other presets, outfits, animation and game appearance

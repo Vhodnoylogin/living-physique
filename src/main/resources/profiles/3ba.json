@@ -1,17 +1,28 @@
 {
   "schema": 1,
   "id": "3ba",
-  "description": "CBBE 3BA 2.48 pronounced regional limb mass and restrained muscle detail. Arms has inverse polarity. MuscleBack_v2 is capped at 0.20 and Thighs at 0.50 after body/internal-shape triangle checks. Static high-weight Morphbench calibration; game and outfits remain unqualified.",
+  "description": "CBBE 3BA 2.48 whole-body regional mass, back wings and glute tone with independent fat/lean reserve morphs. Arms has inverse polarity; MuscleBack_v2 is capped at 0.20, Thighs at 0.50 and fat waist at 0.55 after combined-body checks. Static high-weight Morphbench calibration; game and outfits remain unqualified.",
   "supported": true,
   "morphs": [
     {"name": "Arms", "below": {"arms": 0.75}, "above": {"arms": -1.3}, "minimum": -1.3, "maximum": 0.75},
     {"name": "ForearmSize", "below": {"arms": -0.55}, "above": {"arms": 0.85}, "minimum": -0.55, "maximum": 0.85},
-    {"name": "MuscleArms", "below": {"arms": -0.14, "shoulders": -0.04}, "above": {"arms": 0.75, "shoulders": 0.25}, "minimum": -0.18000000000000002, "maximum": 1.0},
+    {"name": "MuscleArms", "below": {"arms": -0.14, "shoulders": -0.04}, "above": {"arms": 0.75, "shoulders": 0.25}, "minimum": -0.18, "maximum": 1.0},
     {"name": "MusclePecs", "below": {"chest": -0.12}, "above": {"chest": 0.45}, "minimum": -0.12, "maximum": 0.45},
     {"name": "MuscleAbs", "below": {"core": -0.035}, "above": {"core": 0.45}, "minimum": -0.035, "maximum": 0.45},
     {"name": "Thighs", "below": {"legs": -0.6}, "above": {"legs": 0.5}, "minimum": -0.6, "maximum": 0.5},
-    {"name": "CalfSize", "below": {"legs": -0.55}, "above": {"legs": 0.95}, "minimum": -0.55, "maximum": 0.95},
+    {"name": "CalfSize", "below": {"legs": -0.55}, "above": {"legs": 0.95}, "minimum": -0.75, "maximum": 0.95, "nutritionBelow": -0.2},
     {"name": "MuscleLegs", "below": {"legs": -0.16}, "above": {"legs": 0.85}, "minimum": -0.16, "maximum": 0.85},
-    {"name": "MuscleBack_v2", "below": {"back": -0.06}, "above": {"back": 0.2}, "minimum": -0.06, "maximum": 0.2}
+    {"name": "MuscleBack_v2", "below": {"back": -0.06}, "above": {"back": 0.2}, "minimum": -0.06, "maximum": 0.2},
+    {"name": "BigTorso", "above": {"chest": 0.15, "core": 0.18, "back": 0.18}, "below": {"chest": -0.1, "core": -0.1, "back": -0.1}, "nutritionAbove": 0.1, "nutritionBelow": -0.22, "minimum": -0.52, "maximum": 0.61},
+    {"name": "MuscleButt", "above": {"legs": 0.8, "core": 0.2}, "below": {"legs": -0.2, "core": -0.05}, "minimum": -0.25, "maximum": 1.0},
+    {"name": "Butt", "above": {"legs": 0.3}, "below": {"legs": -0.2}, "minimum": -0.2, "maximum": 0.3},
+    {"name": "BackWing_v2", "above": {"back": 0.65}, "below": {"back": -0.25}, "minimum": -0.25, "maximum": 0.65},
+    {"name": "ChubbyArms", "above": {}, "below": {}, "nutritionAbove": 0.55, "nutritionBelow": -0.45, "minimum": -0.45, "maximum": 0.55},
+    {"name": "ChubbyLegs", "above": {}, "below": {}, "nutritionAbove": 0.1, "nutritionBelow": -0.2, "minimum": -0.2, "maximum": 0.1},
+    {"name": "ChubbyWaist", "above": {}, "below": {}, "nutritionAbove": 0.55, "nutritionBelow": -0.45, "minimum": -0.45, "maximum": 0.55},
+    {"name": "ChubbyButt", "above": {}, "below": {}, "nutritionAbove": 0.5, "nutritionBelow": -0.35, "minimum": -0.35, "maximum": 0.5},
+    {"name": "Belly", "above": {}, "below": {}, "nutritionAbove": 0.75, "nutritionBelow": -0.35, "minimum": -0.35, "maximum": 0.75},
+    {"name": "LegsThin", "above": {}, "below": {}, "nutritionBelow": 0.45, "minimum": 0, "maximum": 0.45},
+    {"name": "RibsProminance", "above": {}, "below": {}, "nutritionBelow": 0.4, "minimum": 0, "maximum": 0.4}
   ]
 }

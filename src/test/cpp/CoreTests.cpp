@@ -50,7 +50,8 @@ void rejects(Function&& function)
 
 bool same(const lp::State& a, const lp::State& b)
 {
-    if (a.day != b.day || a.quotaDay != b.quotaDay) {
+    if (a.day != b.day || a.quotaDay != b.quotaDay ||
+        a.nutrition.reserve != b.nutrition.reserve || a.nutrition.day != b.nutrition.day) {
         return false;
     }
     for (std::size_t i = 0; i < lp::regionCount; ++i) {
@@ -488,12 +489,12 @@ void serializationRoundTripAndStableLayout()
 {
     const auto state = serializableState();
     const auto bytes = lp::encode(state);
-    check(bytes.size() == 176, "unexpected schema 1 byte count");
+    check(bytes.size() == 192, "unexpected schema 2 byte count");
     check(bytes[0] == 'L' && bytes[1] == 'P' && bytes[2] == 'S' && bytes[3] == 'T',
           "wire magic changed");
-    check(bytes[4] == 1 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0,
+    check(bytes[4] == 2 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0,
           "schema not little endian");
-    check(bytes[8] == 160 && bytes[9] == 0 && bytes[10] == 0 && bytes[11] == 0,
+    check(bytes[8] == 176 && bytes[9] == 0 && bytes[10] == 0 && bytes[11] == 0,
           "payload size not explicit little endian");
     check(bytes[20] == 123 && bytes[21] == 0 && bytes[27] == 0,
           "quota day encoding changed");
@@ -546,7 +547,7 @@ void serializationValidatesPayloadEvenWithValidChecksum()
     changed[0] = 'X';
     mustReject(changed);
     changed = bytes;
-    write32(changed, 4, 2);
+    write32(changed, 4, 3);
     mustReject(changed);
     changed = bytes;
     write32(changed, 8, 159);
@@ -570,6 +571,123 @@ void serializationValidatesPayloadEvenWithValidChecksum()
     changed = bytes;
     write64(changed, 44, std::bit_cast<std::uint64_t>(-0.1));
     mustReject(changed);
+    for (const double invalidReserve : {nan, infinity, -1.01, 1.01}) {
+        changed = bytes;
+        write64(changed, 172, std::bit_cast<std::uint64_t>(invalidReserve));
+        mustReject(changed);
+    }
+    for (const double invalidClock : {nan, infinity, -1.0, 124.0}) {
+        changed = bytes;
+        write64(changed, 180, std::bit_cast<std::uint64_t>(invalidClock));
+        mustReject(changed);
+    }
+}
+
+void nutritionStandaloneAndDisabled()
+{
+    lp::NutritionRules rules;
+    const lp::NutritionState initial{0, 2};
+    auto next = lp::feedNutrition(initial, 50, 1, rules);
+    near(next.reserve, 0);
+    near(next.day, 50);
+    rules.mode = lp::NutritionMode::standalone;
+    next = lp::advanceNutrition(initial, 9, rules);
+    near(next.reserve, -0.5);
+    near(lp::advanceNutrition(initial, 100000, rules).reserve, -1);
+    auto split = initial;
+    for (unsigned i = 1; i <= 28; ++i) split = lp::advanceNutrition(split, 2 + i * 0.25, rules);
+    near(split.reserve, next.reserve);
+    auto fed = initial;
+    for (unsigned i = 0; i < 100; ++i) fed = lp::feedNutrition(fed, 2, rules.maxMeal, rules);
+    near(fed.reserve, 1);
+    const auto meal = lp::feedNutrition(initial, 2, 3, rules);
+    auto mealSplit = lp::feedNutrition(initial, 2, 1, rules);
+    mealSplit = lp::feedNutrition(mealSplit, 2, 2, rules);
+    near(meal.reserve, mealSplit.reserve);
+    near(lp::advanceNutrition(meal, 3, rules).reserve, 0);
+    near(lp::expendNutrition(meal, 2, 3, rules).reserve, initial.reserve);
+    near(lp::expendNutrition(meal, 2, std::numeric_limits<double>::max(), rules).reserve, -1);
+    rejects([&] { (void)lp::expendNutrition(meal, 2, -1, rules); });
+    rules.mode = lp::NutritionMode::off;
+    near(lp::advanceNutrition(fed, 1000000, rules).reserve, 1);
+    near(lp::expendNutrition(fed, 2, 1000, rules).reserve, 1);
+    rejects([&] { (void)lp::advanceNutrition(initial, 1, rules); });
+    rejects([&] { (void)lp::feedNutrition(initial, 2, nan, rules); });
+    rejects([&] { (void)lp::feedNutrition(initial, 2, 9, rules); });
+    rules.reserveDays = 0;
+    check(!lp::valid(rules), "zero nutrition timescale accepted");
+}
+
+void nutritionSurvivalAndIndependence()
+{
+    lp::NutritionRules rules;
+    rules.mode = lp::NutritionMode::survival;
+    const lp::NutritionState initial{0.25, 0};
+    check(lp::nutritionSource(rules) == lp::NutritionSource::unavailable, "missing Survival falsely linked");
+    near(lp::advanceNutrition(initial, 100, rules).reserve, 0.25);
+    near(lp::feedNutrition(initial, 100, 8, rules).reserve, 0.25);
+    const lp::SurvivalSample hungry{true, true, 1, 0.08};
+    near(lp::advanceNutrition(initial, 7, rules, hungry).reserve, -0.25);
+    auto split = lp::advanceNutrition(initial, 3, rules, hungry);
+    split = lp::advanceNutrition(split, 7, rules, hungry);
+    near(split.reserve, -0.25);
+    near(lp::feedNutrition(initial, 0, 3, rules, hungry).reserve, initial.reserve);
+    const lp::SurvivalSample threshold{true, true, 0.08, 0.08};
+    near(lp::feedNutrition(initial, 0, 3, rules, threshold).reserve, initial.reserve);
+    const lp::SurvivalSample fed{true, true, 0, 0.08};
+    near(lp::advanceNutrition(initial, 100, rules, fed).reserve, initial.reserve);
+    check(lp::feedNutrition(initial, 0, 3, rules, fed).reserve > initial.reserve, "well-fed surplus never credited");
+    const auto afterMeal = lp::feedNutrition(initial, 0, 3, rules, fed);
+    near(lp::expendNutrition(afterMeal, 0, 3, rules, fed).reserve, initial.reserve);
+    near(lp::expendNutrition(initial, 0, 3, rules).reserve, initial.reserve);
+    rules.mode = lp::NutritionMode::automatic;
+    check(lp::nutritionSource(rules) == lp::NutritionSource::standalone, "auto lacks standalone fallback");
+    check(lp::nutritionSource(rules, {false, false, 0, 0.08, false}) == lp::NutritionSource::unavailable,
+        "loaded provider with unknown enabled mode silently uses standalone");
+    check(lp::nutritionSource(rules, {false, false, 0, 0.08, true}) == lp::NutritionSource::standalone,
+        "known disabled or absent provider cannot fall back to standalone");
+    check(lp::nutritionSource(rules, hungry) == lp::NutritionSource::survival, "auto misses enabled Survival");
+    check(lp::nutritionSource(rules, {false, true, 0}) == lp::NutritionSource::unavailable,
+        "broken enabled Survival silently uses standalone");
+    auto invalid = hungry; invalid.hunger = nan;
+    rejects([&] { (void)lp::advanceNutrition(initial, 7, rules, invalid); });
+    auto state = lp::initialState(0);
+    state.nutrition.reserve = 0.5;
+    auto trained = lp::train(state, 1, 1, allRegions, noDecay());
+    near(trained.nutrition.reserve, 0.5);
+    trained.nutrition = lp::feedNutrition(trained.nutrition, trained.day, 3, rules, fed);
+    const auto expected = lp::train(state, 1, 1, allRegions, noDecay());
+    for (std::size_t i = 0; i < lp::regionCount; ++i) near(trained.regions[i].condition, expected.regions[i].condition);
+    auto profile = exampleProfile();
+    profile.morphs[0].nutritionAbove = 0.7;
+    profile.morphs[0].nutritionBelow = -0.6;
+    near(lp::evaluate(state, profile).at("Muscle"), 0);
+    near(lp::evaluate(state, profile, true).at("Muscle"), 0.35, 1e-6);
+    state.nutrition.reserve = -0.5;
+    near(lp::evaluate(state, profile, true).at("Muscle"), -0.3, 1e-6);
+    profile.morphs[0].nutritionAbove = nan;
+    check(!lp::valid(profile), "nonfinite nutrition coefficient accepted");
+}
+
+void serializationLegacyNutritionMigration()
+{
+    const auto original = serializableState();
+    auto bytes = lp::encode(original);
+    // Exact historical schema-1 payload: unchanged first 160 payload bytes.
+    bytes.erase(bytes.begin() + 172, bytes.begin() + 188);
+    write32(bytes, 4, 1);
+    write32(bytes, 8, 160);
+    repairChecksum(bytes);
+    check(bytes.size() == 176, "legacy fixture layout");
+    auto restored = lp::initialState(0);
+    check(lp::decode(bytes, restored), "legacy schema no longer loads");
+    check(same(original, restored), "legacy muscle/quota migration lost data");
+    near(restored.nutrition.reserve, 0);
+    near(restored.nutrition.day, restored.day);
+    check(lp::encode(restored).size() == 192, "legacy state was not upgraded on write");
+    const auto sentinel = restored;
+    bytes[28] ^= 1;
+    check(!lp::decode(bytes, restored) && same(sentinel, restored), "corrupt legacy decode not atomic");
 }
 } // namespace
 
@@ -599,6 +717,9 @@ int main()
         {"serialization round trip and layout", serializationRoundTripAndStableLayout},
         {"serialization truncation corruption atomicity", serializationRejectsTruncationTrailingAndCorruptionAtomically},
         {"serialization payload validation", serializationValidatesPayloadEvenWithValidChecksum},
+        {"nutrition standalone disabled and partition invariance", nutritionStandaloneAndDisabled},
+        {"nutrition Survival source and fitness independence", nutritionSurvivalAndIndependence},
+        {"legacy state migration retains regions and quotas", serializationLegacyNutritionMigration},
     };
     unsigned failed = 0;
     for (const auto& test : tests) {

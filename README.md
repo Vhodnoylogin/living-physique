@@ -3,6 +3,8 @@
 An independent, player-only Skyrim SKSE plugin. Activities train six body regions;
 inactivity gradually reduces condition and may take it below the starting form.
 RaceMenu/SKEE supplies morph application and remains a separate dependency.
+Optional nutrition tracks visual depletion and fat independently of muscle
+condition. It can run alone or read Bethesda Survival Mode; it is off by default.
 
 This is unreleased development source. Native build coverage and actual game
 qualification are separate. The four supported profiles have initial static
@@ -21,4 +23,6 @@ The independent `../living-physique-morphbench-plugin` workbench compiles this
 repository's portable C++ into WebAssembly. Its dependency lock pins the actual
 simulation, parser, activity classifiers, codec and body profiles. The JSONL
 comparison executable and protocol are documented in `src/main/docs/workbench.md`.
+The workbench edits both matrices and regional growth/decline rates, replays an
+explicit preview scenario, and exports native settings/profile JSON files.
 

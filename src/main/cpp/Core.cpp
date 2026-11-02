@@ -9,8 +9,9 @@
 namespace lp {
 namespace {
 constexpr double maximumDayExclusive = 9223372036854775808.0; // 2^63
-constexpr std::uint32_t schema = 1;
-constexpr std::uint32_t payloadSize = 16 + regionCount * 24;
+constexpr std::uint32_t schema = 2;
+constexpr std::uint32_t legacyPayloadSize = 16 + regionCount * 24;
+constexpr std::uint32_t payloadSize = legacyPayloadSize + 16;
 constexpr std::size_t encodedSize = 12 + payloadSize + 4;
 static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
 
@@ -85,14 +86,19 @@ std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
     return hash;
 }
 
-double morphValue(const State& state, const MorphRule& rule) noexcept
+double morphValue(const State& state, const MorphRule& rule, bool includeNutrition) noexcept
 {
-    Regions terms{};
+    std::array<double, regionCount + 1> terms{};
     double scale = 0.0;
     for (std::size_t i = 0; i < regionCount; ++i) {
         const double condition = state.regions[i].condition;
         terms[i] = condition < 0.0 ? rule.below[i] * -condition : rule.above[i] * condition;
         scale = std::max(scale, std::abs(terms[i]));
+    }
+    if (includeNutrition) {
+        const auto reserve = state.nutrition.reserve;
+        terms[regionCount] = reserve < 0 ? rule.nutritionBelow * -reserve : rule.nutritionAbove * reserve;
+        scale = std::max(scale, std::abs(terms[regionCount]));
     }
     if (scale == 0.0) {
         return std::clamp(0.0, rule.minimum, rule.maximum);
@@ -134,9 +140,117 @@ bool valid(const Rules& rules) noexcept
     return true;
 }
 
+bool valid(const NutritionRules& rules) noexcept
+{
+    return rules.mode >= NutritionMode::off && rules.mode <= NutritionMode::automatic &&
+        std::isfinite(rules.basalPerDay) && rules.basalPerDay >= 0.001 && rules.basalPerDay <= 1000 &&
+        std::isfinite(rules.reserveDays) && rules.reserveDays >= 0.01 && rules.reserveDays <= 10000 &&
+        std::isfinite(rules.maxMeal) && rules.maxMeal > 0 && rules.maxMeal <= 1000 &&
+        std::isfinite(rules.foodPortion) && rules.foodPortion > 0 && rules.foodPortion <= rules.maxMeal;
+}
+bool valid(const NutritionState& state) noexcept
+{
+    return validDay(state.day) && std::isfinite(state.reserve) && state.reserve >= -1 && state.reserve <= 1;
+}
+bool valid(const SurvivalSample& sample) noexcept
+{
+    return (!sample.available || sample.modeKnown) && std::isfinite(sample.hunger) &&
+        sample.hunger >= 0 && sample.hunger <= 1 && std::isfinite(sample.wellFedThreshold) &&
+        sample.wellFedThreshold >= 0 && sample.wellFedThreshold < 1;
+}
+std::string_view nutritionModeName(NutritionMode mode) noexcept
+{
+    switch (mode) {
+    case NutritionMode::off: return "off";
+    case NutritionMode::standalone: return "standalone";
+    case NutritionMode::survival: return "survival";
+    case NutritionMode::automatic: return "auto";
+    }
+    return "invalid";
+}
+std::string_view nutritionSourceName(NutritionSource source) noexcept
+{
+    switch (source) {
+    case NutritionSource::off: return "off";
+    case NutritionSource::standalone: return "standalone";
+    case NutritionSource::survival: return "survival";
+    case NutritionSource::unavailable: return "unavailable";
+    }
+    return "invalid";
+}
+NutritionSource nutritionSource(const NutritionRules& rules, const SurvivalSample& sample)
+{
+    require(valid(rules), "invalid nutrition rules");
+    require(valid(sample), "invalid survival sample");
+    switch (rules.mode) {
+    case NutritionMode::off: return NutritionSource::off;
+    case NutritionMode::standalone: return NutritionSource::standalone;
+    case NutritionMode::survival:
+        return sample.available && sample.enabled ? NutritionSource::survival : NutritionSource::unavailable;
+    case NutritionMode::automatic:
+        if (!sample.modeKnown) return NutritionSource::unavailable;
+        return sample.enabled ? (sample.available ? NutritionSource::survival : NutritionSource::unavailable)
+            : NutritionSource::standalone;
+    }
+    throw std::invalid_argument("invalid nutrition mode");
+}
+NutritionState advanceNutrition(const NutritionState& state, double day,
+    const NutritionRules& rules, const SurvivalSample& sample)
+{
+    require(valid(state), "invalid nutrition state");
+    require(validDay(day) && day >= state.day, "nutrition clock must be finite and monotonic");
+    const auto source = nutritionSource(rules, sample);
+    NutritionState next{state.reserve, day};
+    const auto elapsed = day - state.day;
+    if (source == NutritionSource::standalone) {
+        next.reserve = std::clamp(state.reserve - elapsed / rules.reserveDays, -1.0, 1.0);
+    } else if (source == NutritionSource::survival) {
+        // Survival owns hunger. Its observed hunger replaces standalone basal
+        // demand, rather than applying a second hunger simulation. One sample
+        // is held over this interval; missing history is not reconstructed.
+        const auto deprivation = std::max(0.0, sample.hunger - sample.wellFedThreshold) /
+            (1.0 - sample.wellFedThreshold);
+        next.reserve = std::clamp(state.reserve - deprivation * (elapsed / rules.reserveDays), -1.0, 1.0);
+    }
+    return next;
+}
+NutritionState feedNutrition(const NutritionState& state, double day, double portions,
+    const NutritionRules& rules, const SurvivalSample& sample)
+{
+    require(valid(rules), "invalid nutrition rules");
+    require(std::isfinite(portions) && portions > 0 && portions <= rules.maxMeal,
+        "food portions must be finite, positive, and at most maxMeal");
+    auto next = advanceNutrition(state, day, rules, sample);
+    const auto source = nutritionSource(rules, sample);
+    if (source == NutritionSource::standalone ||
+        (source == NutritionSource::survival && sample.hunger < sample.wellFedThreshold)) {
+        // In Survival, ordinary hunger relief is entirely owned by Bethesda.
+        // Only food observed below the stage-1 boundary adds body reserve.
+        // This low-hunger gate does not inspect Bethesda's private hasBonus.
+        next.reserve = std::clamp(next.reserve + portions / rules.basalPerDay / rules.reserveDays, -1.0, 1.0);
+    }
+    return next;
+}
+NutritionState expendNutrition(const NutritionState& state, double day, double portions,
+    const NutritionRules& rules, const SurvivalSample& sample)
+{
+    require(std::isfinite(portions) && portions >= 0, "activity energy must be finite and nonnegative");
+    auto next = advanceNutrition(state, day, rules, sample);
+    const auto source = nutritionSource(rules, sample);
+    if (source == NutritionSource::standalone || source == NutritionSource::survival) {
+        // Divide before multiplying and clamp against remaining reserve first,
+        // so even a finite extreme integration demand cannot overflow.
+        const auto remainingPortions = (next.reserve + 1.0) * rules.basalPerDay * rules.reserveDays;
+        next.reserve = portions >= remainingPortions ? -1.0 :
+            std::clamp(next.reserve - portions / rules.basalPerDay / rules.reserveDays, -1.0, 1.0);
+    }
+    return next;
+}
+
 bool valid(const State& state) noexcept
 {
-    if (!validDay(state.day) || state.quotaDay != static_cast<std::int64_t>(std::floor(state.day))) {
+    if (!validDay(state.day) || state.quotaDay != static_cast<std::int64_t>(std::floor(state.day)) ||
+        !valid(state.nutrition) || state.nutrition.day > state.day) {
         return false;
     }
     for (const auto& region : state.regions) {
@@ -155,6 +269,7 @@ State initialState(double day)
     State state{};
     state.day = day;
     state.quotaDay = static_cast<std::int64_t>(std::floor(day));
+    state.nutrition.day = day;
     for (auto& region : state.regions) {
         region.lastActiveDay = day;
     }
@@ -227,7 +342,8 @@ bool valid(const Profile& profile) noexcept
         if (morph.name.empty() || morph.name.find('\0') != std::string::npos ||
             !std::isfinite(morph.minimum) || !std::isfinite(morph.maximum) ||
             morph.minimum > 0.0 || morph.maximum < 0.0 ||
-            morph.minimum > morph.maximum || morph.minimum < -floatLimit || morph.maximum > floatLimit) {
+            morph.minimum > morph.maximum || morph.minimum < -floatLimit || morph.maximum > floatLimit ||
+            !std::isfinite(morph.nutritionBelow) || !std::isfinite(morph.nutritionAbove)) {
             return false;
         }
         for (std::size_t previous = 0; previous < index; ++previous) {
@@ -244,7 +360,7 @@ bool valid(const Profile& profile) noexcept
     return true;
 }
 
-MorphValues evaluate(const State& state, const Profile& profile)
+MorphValues evaluate(const State& state, const Profile& profile, bool includeNutrition)
 {
     require(valid(state), "invalid simulation state");
     require(valid(profile), "invalid morph profile");
@@ -253,7 +369,7 @@ MorphValues evaluate(const State& state, const Profile& profile)
         return values;
     }
     for (const auto& morph : profile.morphs) {
-        values.emplace(morph.name, static_cast<float>(morphValue(state, morph)));
+        values.emplace(morph.name, static_cast<float>(morphValue(state, morph, includeNutrition)));
     }
     return values;
 }
@@ -261,11 +377,12 @@ MorphValues evaluate(const State& state, const Profile& profile)
 std::vector<std::uint8_t> encode(const State& state)
 {
     require(valid(state), "cannot encode invalid simulation state");
-    // Schema 1, exactly 176 bytes, all integers and IEEE-754 doubles little endian:
-    // [0..3] "LPST", [4..7] u32 schema, [8..11] u32 payload size (160),
+    // Schema 2, exactly 192 bytes, all integers and IEEE-754 doubles little endian:
+    // [0..3] "LPST", [4..7] u32 schema, [8..11] u32 payload size (176),
     // [12..19] day f64, [20..27] quotaDay i64, then six regions in enum order,
     // each condition f64, lastActiveDay f64, dailyLoad f64 (24 bytes).
-    // The final u32 is FNV-1a over every preceding byte, including the header.
+    // Nutrition reserve/day f64 follow at offsets 172/180. The final u32 is
+    // FNV-1a over every preceding byte, including the header.
     std::vector<std::uint8_t> bytes;
     bytes.reserve(encodedSize);
     bytes.insert(bytes.end(), {'L', 'P', 'S', 'T'});
@@ -278,16 +395,22 @@ std::vector<std::uint8_t> encode(const State& state)
         append64(bytes, std::bit_cast<std::uint64_t>(region.lastActiveDay));
         append64(bytes, std::bit_cast<std::uint64_t>(region.dailyLoad));
     }
+    append64(bytes, std::bit_cast<std::uint64_t>(state.nutrition.reserve));
+    append64(bytes, std::bit_cast<std::uint64_t>(state.nutrition.day));
     append32(bytes, checksum(bytes));
     return bytes;
 }
 
 bool decode(std::span<const std::uint8_t> bytes, State& result) noexcept
 {
-    if (bytes.size() != encodedSize || bytes[0] != 'L' || bytes[1] != 'P' ||
-        bytes[2] != 'S' || bytes[3] != 'T' || read32(bytes, 4) != schema ||
-        read32(bytes, 8) != payloadSize ||
-        read32(bytes, encodedSize - 4) != checksum(bytes.first(encodedSize - 4))) {
+    if (bytes.size() < 16 || bytes[0] != 'L' || bytes[1] != 'P' ||
+        bytes[2] != 'S' || bytes[3] != 'T') return false;
+    const auto version = read32(bytes, 4);
+    const bool legacy = version == 1;
+    const auto expectedPayload = legacy ? legacyPayloadSize : payloadSize;
+    if ((!legacy && version != schema) || bytes.size() != 16 + expectedPayload ||
+        read32(bytes, 8) != expectedPayload ||
+        read32(bytes, bytes.size() - 4) != checksum(bytes.first(bytes.size() - 4))) {
         return false;
     }
     State candidate{};
@@ -300,6 +423,8 @@ bool decode(std::span<const std::uint8_t> bytes, State& result) noexcept
         region.dailyLoad = std::bit_cast<double>(read64(bytes, offset + 16));
         offset += 24;
     }
+    candidate.nutrition = legacy ? NutritionState{0.0, candidate.day} : NutritionState{
+        std::bit_cast<double>(read64(bytes, offset)), std::bit_cast<double>(read64(bytes, offset + 8))};
     if (!valid(candidate)) {
         return false;
     }

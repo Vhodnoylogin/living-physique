@@ -61,11 +61,24 @@ int main() {
         rejected([](auto& j) { j["rules"]["gain"]["armz"] = 1; });
         rejected([](auto& j) { j["activities"]["run"]["regions"]["legs"] = -1; });
         rejected([](auto& j) { j["activities"]["run"]["scale"] = 0; });
+        rejected([](auto& j) { j["activities"]["run"]["energyPerUnit"] = -1; });
+        rejected([](auto& j) { j["activities"]["run"]["energyPerUnit"] = 1001; });
         rejected([](auto& j) { j["tickSeconds"] = 0; });
         rejected([](auto& j) { j["morphIntervalSeconds"] = 0.1; });
         rejected([](auto& j) { j["schema"] = 2; });
         rejected([](auto& j) { j["rules"]["dailyLimit"] = -1; });
         rejected([](auto& j) { j["enabled"] = "true"; });
+        rejected([](auto& j) { j["nutrition"]["mode"] = "linked"; });
+        rejected([](auto& j) { j["nutrition"]["reserveDays"] = 0; });
+        rejected([](auto& j) { j["nutrition"]["basalPerDay"] = -1; });
+        rejected([](auto& j) { j["nutrition"]["foodPortion"] = 1001; });
+        rejected([](auto& j) { j["nutrition"]["calories"] = 1; });
+        {
+            Fixture f;
+            f.edit([](auto& j) { j.erase("nutrition"); });
+            check(lp::loadConfiguration(f.path).settings.nutrition.mode == lp::NutritionMode::off,
+                "legacy settings must keep nutrition disabled");
+        }
         {
             Fixture f;
             std::filesystem::copy_file(f.path / "profiles/himbo.json", f.path / "profiles/duplicate.json");

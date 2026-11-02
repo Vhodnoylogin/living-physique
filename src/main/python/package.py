@@ -59,7 +59,7 @@ def main() -> int:
                         help="Optional compiled Papyrus API, never a source PSC")
     parser.add_argument("--require-api", action="store_true",
                         help="Fail if the optional Papyrus API has not been compiled")
-    parser.add_argument("--output", default="target/package/LivingPhysique-0.1.0-dev.zip")
+    parser.add_argument("--output", default="target/package/LivingPhysique-0.2.0-dev.zip")
     args = parser.parse_args()
     build_dir = output_path(args.build_dir)
     output = output_path(args.output)
@@ -130,9 +130,9 @@ def main() -> int:
         api_status = "omitted: LivingPhysique.pex has not been compiled; Papyrus API unavailable"
     manifest = {
         "product": "Living Physique",
-        "version": "0.1.0-dev",
+        "version": "0.2.0-dev",
         "createdUtc": datetime.now(timezone.utc).isoformat(),
-        "qualification": "development build; runtime and visual behavior not tested",
+        "qualification": "development build; game qualification pending; offline evidence is recorded separately",
         "runtimes": ["SE", "AE", "VR"],
         "runtimeStatus": "compile targets only; no game acceptance claimed",
         "papyrusApi": api_status,
@@ -159,7 +159,7 @@ def main() -> int:
     print(f"Created {output}")
     print(f"SHA256 {digest(output.read_bytes())}")
     print(f"Papyrus API: {api_status}")
-    print("Runtime and visual behavior have not been tested. No files were installed.")
+    print("Game qualification is pending. Packaging does not execute visual tests or install files.")
     return 0
 
 

@@ -53,7 +53,7 @@ int main() {
             if (row.at("name") == "Arms") inverseArms = row.at("above")[0] < 0 && row.at("below")[0] > 0;
         check(inverseArms, "Signed body matrix preserves inverse CBBE muscle polarity");
         const auto initial = call(request);
-        check(initial.at("ok") && initial.at("state").size() == 176, "Initial operation returns actual LPST encoding");
+        check(initial.at("ok") && initial.at("state").size() == 192, "Initial operation returns actual LPST encoding");
         request["op"] = "activity";
         request["activity"] = "run";
         request["units"] = 100;
@@ -123,6 +123,58 @@ int main() {
         request["profile"] = "himbo";
         request["config"]["settings"]["enabled"] = false;
         check(!call(request).at("ok"), "Disabled configuration is not silently simulated");
+        request["config"] = catalog;
+        request["profile"] = "himbo";
+        request["op"] = "feed";
+        request["day"] = 2.5;
+        request["portions"] = 3;
+        request["state"] = initial.at("state");
+        auto nutritionCatalog = catalog;
+        nutritionCatalog["settings"]["nutrition"]["mode"] = "standalone";
+        request["config"] = nutritionCatalog;
+        const auto fed = call(request);
+        check(fed.at("ok") && fed.at("nutrition").at("source") == "standalone" &&
+            fed.at("nutrition").at("reserve") > 0, "Workbench feeding uses native nutrition");
+        check(fed.at("regions") == initial.at("regions"), "Same-day meal changes no muscle region");
+        request["state"] = capped.at("state");
+        request["op"] = "activity";
+        request["activity"] = "run";
+        request["units"] = 100;
+        request["config"]["settings"]["activities"]["run"]["energyPerUnit"] = 0.01;
+        const auto burn = call(request);
+        check(burn.at("ok") && burn.at("effects").at("regions").at("legs").at("acceptedLoad") == 0 &&
+            burn.at("nutrition").at("reserve") < 0 &&
+            burn.at("effects").at("nutrition").at("energyPortions") == 1,
+            "Exhausted muscle quota does not stop exercise expenditure");
+        auto offRequest = request;
+        offRequest["config"]["settings"]["nutrition"]["mode"] = "off";
+        const auto noBurn = call(offRequest);
+        check(noBurn.at("ok") && noBurn.at("nutrition").at("reserve") == 0,
+            "Optional disabled nutrition never burns reserves");
+        request["state"] = initial.at("state");
+        request["op"] = "advance";
+        request["day"] = 60;
+        const auto starved = call(request);
+        check(starved.at("ok") && starved.at("nutrition").at("reserve") == -1,
+            "Workbench elapsed days supply basal nutrition demand");
+        request["config"]["settings"]["nutrition"]["mode"] = "survival";
+        const auto missingSurvival = call(request);
+        check(missingSurvival.at("ok") && missingSurvival.at("nutrition").at("source") == "unavailable" &&
+            missingSurvival.at("nutrition").at("reserve") == 0,
+            "Explicit missing Survival does not simulate a false linkage");
+        request["survival"] = {{"available", true}, {"enabled", true}, {"hunger", 1}};
+        const auto survivalStarved = call(request);
+        check(survivalStarved.at("ok") && survivalStarved.at("nutrition").at("source") == "survival" &&
+            survivalStarved.at("nutrition").at("reserve") == -1, "Shared Survival sample feeds native deprivation");
+        request["survival"]["hunger"] = 2;
+        check(!call(request).at("ok"), "Malformed Survival evidence rejected");
+        request["config"]["settings"]["nutrition"]["mode"] = "auto";
+        request["survival"] = {{"available", false}, {"enabled", false}, {"hunger", 0}, {"modeKnown", false}};
+        const auto unknownMode = call(request);
+        check(unknownMode.at("ok") && unknownMode.at("nutrition").at("source") == "unavailable",
+            "Unknown mode in a loaded Survival provider never silently simulates standalone");
+        request.erase("survival");
+        request["op"] = "evaluate";
         request["config"] = catalog;
         request["config"]["profiles"].push_back(catalog.at("profiles")[0]);
         check(!call(request).at("ok"), "Duplicate profile IDs rejected through pure parser");

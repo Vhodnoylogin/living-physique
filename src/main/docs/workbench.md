@@ -20,7 +20,7 @@ same portable functions linked into the DLL.
   "op": "activity",
   "config": {"settings": "<actual settings.json object>", "profiles": ["<actual profile objects>"]},
   "profile": "himbo",
-  "state": ["<176 integer LPST bytes>"],
+  "state": ["<192 integer LPST bytes>"],
   "day": 10,
   "activity": "run",
   "units": 600
@@ -29,23 +29,32 @@ same portable functions linked into the DLL.
 
 The placeholder values above must be replaced with their actual JSON objects and
 bytes. `initial` uses `day` without incoming state; `advance` uses state and day;
-`activity` uses state/day/name/units and the configured load scale; `evaluate`,
+`activity` uses state/day/name/units and the configured load scale; `feed` uses
+state/day/portions (>0 and at most nutrition.maxMeal); `evaluate`,
 `encode` and `decode` inspect validated state without advancing it. All successful
 simulation responses contain `schema`, `ok`, `state`, `day`, `profile`, `regions`
-(condition/lastActiveDay/dailyLoad for each region), evaluated `morphs`, and
-`effects`. For `activity` and `advance`, the latter describes the actual transition:
+(condition/lastActiveDay/dailyLoad for each region), evaluated `morphs`,
+`nutrition` (reserve/day/source), and `effects`. For `activity`, `advance` and
+`feed`, the latter describes the actual transition:
 `fromDay`, `toDay`, `elapsedDays`, activity/units (null for time alone), and each
 region's before/after condition, `decayDelta`, `trainingDelta`, `requestedLoad`,
 `acceptedLoad`, `cappedLoad`, and `remainingDailyLoad`. Acceptance is measured
 after any midnight quota reset; it never treats a reset as negative training.
 Inspection, codec and initial responses set `effects` to null. Effects are
-diagnostics, not part of the 176-byte persisted state. A client can request an
+diagnostics, not part of the 192-byte persisted state. `effects.nutrition`
+contains before/after/delta reserve and `energyPortions` (units*energyPerUnit for
+activity; zero otherwise). The cost is the requested authored demand; the
+bounded reserve and effective source determine how much is applied. Muscle
+daily caps do not stop expenditure. A client can request an
 activity without adopting its returned state to preview the same real calculation.
 
 `describe` accepts only config and profile (no state/day), returning an ordered
-`regionOrder`, `activityMatrix.rows` (activity, unit, scale, weights and effective
-perUnit vector), `morphMatrix.rows` (name, signed above/below vectors, individual
-minimum/maximum), `rules` and the explicit workbench `clock` contract. All data
+`regionOrder`, `activityMatrix.rows` (activity, unit, scale, weights, effective
+perUnit vector and energyPerUnit), `morphMatrix.rows` (name, signed above/below
+vectors, scalar nutritionAbove/nutritionBelow, individual minimum/maximum),
+`rules`, `nutrition` (mode/basalPerDay/reserveDays/foodPortion/maxMeal),
+`stateCodec` (schema 2, bytes 192, legacySchemas [1]), and the explicit workbench
+`clock` contract. All data
 comes from the validated native configuration; JavaScript does not reconstruct
 the simulation. See [activity-matrix.md](activity-matrix.md) for matrix semantics,
 admission rules and the distinct units of workload and game time.
@@ -55,9 +64,25 @@ All workbench time is explicit absolute game days, including fractions. Submitti
 clock. `advance` provides the requested clock change. An idle browser does not
 decay the body. The engine instead obtains absolute time from Skyrim's calendar.
 Errors return `{schema:1,ok:false,error:string}` and never mutate caller state.
-The input limit is 1 MiB, encoded state must contain exactly 176 integer bytes,
+The input limit is 1 MiB, encoded state contains exactly 192 integer bytes,
+or an exact legacy schema-1 176-byte record that is migrated on decode,
 and activity quantities follow the native integration API's >0..10000 limit.
 Disabled configuration is rejected explicitly rather than silently simulated.
+
+Nutrition is separately optional and off by default. `advance` and `activity`
+advance its own clock; `feed` also advances regional time before adding a meal.
+Inspection operations do not advance either clock. A common optional `survival`
+sample contains `available`, `enabled`, `hunger` normalized 0..1 and optional
+`wellFedThreshold` (default 0.08, normalized stage-1 boundary).
+Optional `modeKnown` defaults to true; false means
+the provider exists but its enabled flag cannot be verified and auto must report
+unavailable. This differs from an absent provider with a known disabled flag.
+One sample is held over that requested interval. Source is `off`, `standalone`, `survival` or
+`unavailable`. Explicit Survival without valid enabled evidence is unavailable,
+preserving and hiding nutrition state rather than simulating a false link.
+Auto chooses standalone when Survival is absent/disabled; enabled but unavailable
+data stays unavailable. Read-only source verification, finite bounds, formulas,
+consumption timing limits and the legacy codec layout are in [nutrition.md](nutrition.md).
 
 Detector-only operations require no configuration: `movement` accepts a complete
 `MovementSample` object in `sample` plus `tickSeconds`; `combat` accepts the five

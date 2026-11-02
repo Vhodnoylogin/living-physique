@@ -117,7 +117,7 @@ recorded SHA256 before packaging. If authored `USER.md` exists, it
 is included as the brief user instructions. No sources, developer instructions,
 test files, external mod assets or build trees are copied into the payload.
 
-The default output is `target/package/LivingPhysique-0.1.0-dev.zip` containing:
+The default output is `target/package/LivingPhysique-0.2.0-dev.zip` containing:
 
 ```text
 SKSE/Plugins/LivingPhysique.dll

@@ -7,21 +7,130 @@
   "morphIntervalSeconds": 5.0,
   "morphEpsilon": 0.002,
   "rules": {
-    "gain": {"arms": 0.12, "shoulders": 0.12, "chest": 0.12, "core": 0.12, "back": 0.12, "legs": 0.12},
-    "decay": {"arms": 0.035, "shoulders": 0.035, "chest": 0.035, "core": 0.035, "back": 0.035, "legs": 0.035},
+    "gain": {
+      "arms": 0.12,
+      "shoulders": 0.12,
+      "chest": 0.12,
+      "core": 0.12,
+      "back": 0.12,
+      "legs": 0.12
+    },
+    "decay": {
+      "arms": 0.035,
+      "shoulders": 0.035,
+      "chest": 0.035,
+      "core": 0.035,
+      "back": 0.035,
+      "legs": 0.035
+    },
     "graceDays": 1.0,
     "dailyLimit": 1.0
   },
   "activities": {
-    "walk": {"scale": 0.001, "regions": {"legs": 0.5, "core": 0.1}},
-    "run": {"scale": 0.003, "regions": {"legs": 1.0, "core": 0.3, "back": 0.1}},
-    "sprint": {"scale": 0.006, "regions": {"legs": 1.0, "core": 0.5, "back": 0.2}},
-    "swim": {"scale": 0.004, "regions": {"arms": 0.7, "shoulders": 0.6, "chest": 0.5, "core": 0.4, "back": 0.7, "legs": 0.6}},
-    "sneak": {"scale": 0.002, "regions": {"legs": 0.7, "core": 0.5}},
-    "melee": {"scale": 0.01, "regions": {"arms": 0.8, "shoulders": 0.5, "chest": 0.3, "core": 0.3, "back": 0.3}},
-    "powerAttack": {"scale": 0.02, "regions": {"arms": 1.0, "shoulders": 0.7, "chest": 0.5, "core": 0.5, "back": 0.5}},
-    "archery": {"scale": 0.01, "regions": {"arms": 0.7, "shoulders": 0.8, "back": 1.0, "core": 0.2}},
-    "block": {"scale": 0.008, "regions": {"arms": 0.6, "shoulders": 0.6, "chest": 0.2, "core": 0.4}},
-    "smithing": {"scale": 0.01, "regions": {"arms": 0.8, "shoulders": 0.5, "back": 0.4, "core": 0.2}}
+    "walk": {
+      "scale": 0.001,
+      "regions": {
+        "legs": 0.5,
+        "core": 0.1
+      },
+      "energyPerUnit": 0.0001
+    },
+    "run": {
+      "scale": 0.003,
+      "regions": {
+        "legs": 1.0,
+        "core": 0.3,
+        "back": 0.1
+      },
+      "energyPerUnit": 0.0005
+    },
+    "sprint": {
+      "scale": 0.006,
+      "regions": {
+        "legs": 1.0,
+        "core": 0.5,
+        "back": 0.2
+      },
+      "energyPerUnit": 0.001
+    },
+    "swim": {
+      "scale": 0.004,
+      "regions": {
+        "arms": 0.7,
+        "shoulders": 0.6,
+        "chest": 0.5,
+        "core": 0.4,
+        "back": 0.7,
+        "legs": 0.6
+      },
+      "energyPerUnit": 0.0008
+    },
+    "sneak": {
+      "scale": 0.002,
+      "regions": {
+        "legs": 0.7,
+        "core": 0.5
+      },
+      "energyPerUnit": 0.00015
+    },
+    "melee": {
+      "scale": 0.01,
+      "regions": {
+        "arms": 0.8,
+        "shoulders": 0.5,
+        "chest": 0.3,
+        "core": 0.3,
+        "back": 0.3
+      },
+      "energyPerUnit": 0.003
+    },
+    "powerAttack": {
+      "scale": 0.02,
+      "regions": {
+        "arms": 1.0,
+        "shoulders": 0.7,
+        "chest": 0.5,
+        "core": 0.5,
+        "back": 0.5
+      },
+      "energyPerUnit": 0.006
+    },
+    "archery": {
+      "scale": 0.01,
+      "regions": {
+        "arms": 0.7,
+        "shoulders": 0.8,
+        "back": 1.0,
+        "core": 0.2
+      },
+      "energyPerUnit": 0.0015
+    },
+    "block": {
+      "scale": 0.008,
+      "regions": {
+        "arms": 0.6,
+        "shoulders": 0.6,
+        "chest": 0.2,
+        "core": 0.4
+      },
+      "energyPerUnit": 0.002
+    },
+    "smithing": {
+      "scale": 0.01,
+      "regions": {
+        "arms": 0.8,
+        "shoulders": 0.5,
+        "back": 0.4,
+        "core": 0.2
+      },
+      "energyPerUnit": 0.002
+    }
+  },
+  "nutrition": {
+    "mode": "off",
+    "basalPerDay": 3.0,
+    "reserveDays": 14.0,
+    "foodPortion": 1.0,
+    "maxMeal": 8.0
   }
 }

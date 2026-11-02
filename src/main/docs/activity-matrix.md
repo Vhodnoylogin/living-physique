@@ -66,9 +66,16 @@ be added to JSON; doing so does not create an engine detector for them.
 
 Only the eligible living player's loaded humanoid form is simulated. NPC
 activity does not train the player. Skill levels, carried inventory weight,
-armour weight, food, disease, chronological age and gameplay-stat penalties are
-not factors in this version. Sex selects the configured body profile; it does
+armour weight, disease, chronological age and gameplay-stat penalties are
+not muscle-training factors in this version. Food and activity expenditure can
+optionally change a separate body reserve; they do not alter regional muscle
+conditions. See [nutrition.md](nutrition.md). Sex selects the configured body profile; it does
 not change the default growth or decay rate.
+
+Each activity also has editable `energyPerUnit`, in abstract food portions per
+original admitted input unit. This is independent of `scale`, regional weights
+and the muscle-growth quota. Continued activity can expend fat after growth has
+reached its daily cap. Nutrition must be active for this cost to affect reserve.
 
 ## Regional condition, quotas and time
 

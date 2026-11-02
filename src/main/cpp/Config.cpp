@@ -48,6 +48,8 @@ Profile profile(const Json& data) {
         m.name = entry.at("name").get<std::string>();
         m.below = regions(entry.value("below", Json::object()));
         m.above = regions(entry.value("above", Json::object()));
+        if (entry.contains("nutritionBelow")) m.nutritionBelow = number(entry.at("nutritionBelow"));
+        if (entry.contains("nutritionAbove")) m.nutritionAbove = number(entry.at("nutritionAbove"));
         if (entry.contains("minimum")) m.minimum = number(entry.at("minimum"));
         if (entry.contains("maximum")) m.maximum = number(entry.at("maximum"));
         p.morphs.push_back(std::move(m));
@@ -75,6 +77,25 @@ Settings settings(const Json& data) {
     s.rules.graceDays = number(rules.at("graceDays"));
     s.rules.dailyLimit = number(rules.at("dailyLimit"));
     require(valid(s.rules), "Invalid simulation rules");
+    if (data.contains("nutrition")) {
+        const auto& nutrition = data.at("nutrition");
+        require(nutrition.is_object(), "nutrition must be an object");
+        for (const auto& [key, value] : nutrition.items()) {
+            if (key == "mode") {
+                const auto mode = value.get<std::string>();
+                if (mode == "off") s.nutrition.mode = NutritionMode::off;
+                else if (mode == "standalone") s.nutrition.mode = NutritionMode::standalone;
+                else if (mode == "survival") s.nutrition.mode = NutritionMode::survival;
+                else if (mode == "auto") s.nutrition.mode = NutritionMode::automatic;
+                else require(false, "Unknown nutrition mode: " + mode);
+            } else if (key == "basalPerDay") s.nutrition.basalPerDay = number(value);
+            else if (key == "reserveDays") s.nutrition.reserveDays = number(value);
+            else if (key == "foodPortion") s.nutrition.foodPortion = number(value);
+            else if (key == "maxMeal") s.nutrition.maxMeal = number(value);
+            else require(false, "Unknown nutrition setting: " + key);
+        }
+    }
+    require(valid(s.nutrition), "Invalid nutrition rules");
     const auto& activities = data.at("activities");
     require(activities.is_object() && activities.size() <= 128, "Invalid activity catalogue");
     for (const auto& [name, entry] : activities.items()) {
@@ -82,6 +103,8 @@ Settings settings(const Json& data) {
         Activity a;
         a.weights = regions(entry.at("regions"));
         a.scale = number(entry.at("scale"));
+        if (entry.contains("energyPerUnit")) a.energyPerUnit = number(entry.at("energyPerUnit"));
+        require(a.energyPerUnit >= 0 && a.energyPerUnit <= 1000, "Activity energyPerUnit must be 0..1000");
         require(a.scale > 0 && a.scale <= 100, "Activity scale must be >0..100");
         for (double w : a.weights) require(w >= 0 && w <= 1, "Activity weights must be 0..1");
         require(std::any_of(a.weights.begin(), a.weights.end(), [](double w) { return w > 0; }),

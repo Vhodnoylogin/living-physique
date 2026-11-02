@@ -7,6 +7,10 @@ used as the test oracle, so Release does not erase the checks.
 CoreTests covers exponential growth/decay, grace overlap, partition invariance,
 per-day regional caps and isolation, below-initial condition, invalid inputs,
 signed bounded morph projection, zero-preserving limits and stable serialization.
+It also checks optional standalone/Survival reserve, food/exercise balance,
+partitioned time, unavailable providers, independent muscle quotas and activity
+expenditure after a quota is exhausted. Schema-1 records migrate to neutral
+nutrition at their saved day; schema-2 nutrition corruption is rejected atomically.
 It checks all truncated prefixes, single-bit changes at every byte, and
 checksum-valid malformed payloads without partially overwriting decoded state.
 ConfigTests parses the actual shipped JSON profiles, rejects invalid catalogue
