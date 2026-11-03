@@ -3,6 +3,8 @@
 Status: concrete integration proposal, not an extracted dependency. Reviewed
 against CLAW's `src/main/cpp/shared/MatrixKernel.{h,cpp}` and
 `src/main/docs/matrix-contract.md` on 2026-11-02. CLAW is unchanged by this work.
+The 2026-11-03 [matrix/runtime design](matrix-runtime-design.md) adds actual
+profile sizes, matrix-vector complexity, compiled buffers and NPC scheduling.
 
 ## Why generalize
 

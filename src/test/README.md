@@ -16,6 +16,16 @@ checksum-valid malformed payloads without partially overwriting decoded state.
 ConfigTests parses the actual shipped JSON profiles, rejects invalid catalogue
 changes, and exercises locomotion exclusions and weapon-hit classification.
 
+## Deferred-state design examples
+
+`python src/test/python/matrix-state-cases.py --native <workbench-CLI.exe> --output <report.json>`
+drives the actual C++ JSONL CLI through four bounded cases: lifetime totals lose
+daily quota resets; daily totals plus last-activity time lose earlier grace
+refresh; meal/expenditure totals lose saturation order; lazy elapsed-time catch-up
+matches partitioned idle advancement within tolerance. The explicit probe
+activity and standalone nutrition override belong only to these examples.
+No Python simulation formulas, NPC runtime, worker or performance claim is added.
+
 ## In-game scenario to qualify separately
 
 No test order, profile installation or launch is performed by these sources.

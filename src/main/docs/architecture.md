@@ -10,6 +10,9 @@ condition can take the character below the appearance they began with.
 RaceMenu/SKEE remains an external provider. This product does not patch, rebuild
 or bundle RaceMenu. NPC simulation, chronological age, diseases, imposed
 stat penalties and ActorBase weight changes are outside this implementation.
+The requested foreground/deferred NPC architecture is specified separately in
+[matrix-runtime-design.md](matrix-runtime-design.md); the current binary and
+save format remain player-only.
 Optional nutrition is a separate bounded visual state. It is disabled by default;
 standalone food events or read-only Bethesda Survival samples feed the same pure
 core used by the native DLL and WASM. See [nutrition.md](nutrition.md).
@@ -166,9 +169,11 @@ operations for native/WASM comparison; see [workbench.md](workbench.md).
 The `describe` operation exposes both matrices and time rules from C++; activity
 and time operations also return regional decay/training deltas and accepted
 load. The game and workbench adapters share activity scaling rather than
-maintaining separate formulas. CLAW's existing matrix kernel clamps to a
-different, nonnegative output range and cannot replace this signed evaluator
-unchanged; the reuse decision is recorded in the matrix contract above.
+maintaining separate formulas. Both products perform source-to-target projection.
+A shared evaluator needs explicit numeric policies for their different rounding,
+reduction and clamp contracts; these differences do not prevent sharing the
+mechanism. Matrix-vector complexity, compiled-profile/result structures and
+deferred actor work are described in [matrix-runtime-design.md](matrix-runtime-design.md).
 
 The implementation has editable JSON, a Morphbench matrix/rate editor with
 native-file exports, and an integration API. The concrete proposal for sharing

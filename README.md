@@ -26,3 +26,7 @@ comparison executable and protocol are documented in `src/main/docs/workbench.md
 The workbench edits both matrices and regional growth/decline rates, replays an
 explicit preview scenario, and exports native settings/profile JSON files.
 
+The source-grounded [matrix and actor-scheduling design](src/main/docs/matrix-runtime-design.md)
+compares CLAW and Living Physique, specifies numeric result storage, and proposes
+deferred NPC updates. NPC simulation is not part of the current player-only binary.
+
