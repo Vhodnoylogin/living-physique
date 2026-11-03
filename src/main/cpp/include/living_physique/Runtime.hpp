@@ -1,0 +1,34 @@
+#pragma once
+#include <RE/Skyrim.h>
+#include <SKSE/SKSE.h>
+#include <memory>
+
+namespace lp {
+// Engine adapter. All observation/application runs in SKSE game tasks; the
+// numerical owner contains no engine objects and has its own worker lifetime.
+class Runtime final : public RE::BSTEventSink<RE::TESHitEvent>, public RE::BSTEventSink<RE::TESEquipEvent> {
+public:
+    static Runtime& get();
+    bool configure();
+    void connect();
+    void startTimer();
+    void suspend();
+    void beginSession(bool fresh = false);
+    void revert();
+    void save(SKSE::SerializationInterface* serial);
+    void load(SKSE::SerializationInterface* serial);
+    bool submit(std::string name, double units);
+    float condition(std::int32_t index);
+    float nutritionReserve();
+    std::string nutritionStatus();
+    bool isReady() const;
+    void queueReload();
+    RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent*, RE::BSTEventSource<RE::TESHitEvent>*) override;
+    RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent*, RE::BSTEventSource<RE::TESEquipEvent>*) override;
+private:
+    Runtime();
+    ~Runtime();
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace lp

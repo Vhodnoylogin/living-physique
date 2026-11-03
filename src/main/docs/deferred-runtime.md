@@ -1,0 +1,172 @@
+# Background actor runtime
+
+Status: implemented development candidate, 2026-11-03. Native compilation and
+offline correctness/load checks do not qualify Skyrim event delivery, reference
+lifetime, SKEE latency, outfits or SE/AE/VR behavior in a running game.
+
+```mermaid
+flowchart LR
+    engine["Game events / loaded actor observation"] --> inbox["Bounded scalar inbox"]
+    inbox --> capture["Game task: resolve identity, select, timestamp, classify"]
+    capture --> commands["Per-actor chronological resolved commands"]
+    commands --> worker["One below-normal-priority worker: physiology + morph projection"]
+    worker --> results["Newest immutable result per actor"]
+    results --> apply["Fair, budgeted game-task SKEE application"]
+    commands <--> save["SKSE checkpoint + every unapplied event + pending inbox"]
+```
+
+## Ownership and replaceable boundaries
+
+* `Core.cpp` contains the unchanged physiological and morph formulas. The DLL
+  and Morphbench WASM use the same portable core; the native thread/executor is
+  a separate library and is not compiled into browser WASM.
+* `Config.cpp` validates the complete editable configuration. Runtime shares an
+  immutable configuration. Each admitted command copies the original resolved
+  activity, growth/decay/nutrition rules and source observation; changing files
+  cannot reinterpret accepted work, including after a save/load.
+* `ObservationInbox` holds at most 1024 scalar event receipts. Event callbacks
+  never create one SKSE task per hit. The timer queues at most one pending pump;
+  each pump drains a bounded number of receipts. Overflow is counted/logged,
+  never an eviction of an earlier accepted receipt.
+* `Runtime.cpp` owns game observation, selection, transient geometry/weak-handle
+  witnesses, configuration lifetime and the application queue. Engine references,
+  3D objects, SKEE interfaces and callbacks never enter numerical jobs.
+* `Deferred` owns committed per-actor state, pending chronological commands,
+  one worker, deadlines, generations/incarnations and coalesced results. It
+  copies at most 64 pending commands per job and computes outside its mutex.
+* `MorphQueue` owns the latest ready result/clear per actor. It has a fair FIFO,
+  coalesces superseded results and rotates deferred actors without busy loops.
+  It resolves eligibility and identity immediately before a provider write.
+
+An engine weak-handle change invalidates jobs/results and renews numerical
+incarnation while retaining every physiological field and pending event. A
+different remapped ActorBase identity retires/reseeds the logical record. Handles
+and 3D tokens are never saved. Confirmed deleted references release tracking and
+application capacity. Same-base dynamic reference recycling without a deletion
+witness remains an engine qualification case; a transient handle is not proof of
+a new logical actor.
+
+## Scope and defaults
+
+```json
+"actors": {"player": true, "companions": false, "allNPCs": false},
+"scheduling": {
+  "computeDelaySeconds": 2.0,
+  "npcIntervalSeconds": 15.0,
+  "applyBudgetMilliseconds": 1.0,
+  "captureBudgetMilliseconds": 1.0,
+  "maxApplyPerTick": 2,
+  "captureActorsPerTick": 32
+}
+```
+
+Selection is `player ? actors.player : actors.allNPCs ||
+(actors.companions && actor.IsPlayerTeammate())`, also gated by `enabled`.
+All NPCs includes companions. Companion frameworks must expose teammate status.
+Living humanoid `ActorTypeNPC` references use the configured male/female profile.
+Race/body availability and actual TRI compatibility still require qualification.
+
+The player is observed each configured tick. Known companions have an independent
+fair observation pass so a large incidental registry cannot put them at its tail.
+Known actors and high-process discovery have their own cursors; each of these
+three passes gets one third of the capture time budget and at most the configured
+actor count. Ordinary NPC movement is admitted no more often than
+`max(tickSeconds,npcIntervalSeconds)`. Oversized sampling gaps are rejected by the
+same movement classifier rather than credited as continuous exercise. Discovery
+latency under crowding is not a hard deadline. There is no full world-form scan.
+
+Selected unloaded actors retain checkpoints and receive no periodic projection
+or mesh refresh. Elapsed game time is folded on their next actual observation;
+unobserved exercise/meals are not inferred. Standalone NPC nutrition uses that
+model's elapsed-time basal expenditure. Bethesda Survival globals belong only
+to the player: NPC `survival` is unavailable; NPC `auto` falls back to standalone.
+
+## Time, configuration and selection barriers
+
+All physiology uses absolute Skyrim game days, not worker execution time.
+Locomotion units remain real sampled seconds. The worker's monotonic clock
+only chooses when a job runs; it never changes the action timestamp.
+
+Hit/equip events do not contain an engine timestamp. Their scalar receipts use
+the last safely observed calendar sample (normally within the 200 ms pump
+cadence, possibly older during a stalled task queue). This is an explicit adapter
+resolution limit, not an exact timestamp assertion. Original stamped receipts
+are saved, and routine advancement is withheld for an actor while older receipts
+remain. Save also stamps any legacy unstamped receipts in the original inbox,
+so continuing the save and loading it use the same clock assignments. Resolved
+commands are ordered; an invalid/backwards command is refused and logged.
+
+Configuration reload first resolves earlier inbox receipts and queues old-rule
+time barriers. Scope changes are preflighted/admitted as an atomic batch; a
+refused batch leaves the old configuration and selection active. Other queued
+old-rule barriers are harmless elapsed-time reconciliations. A dismissed
+companion's OFF cutoff has a separate durable emergency slot if the ordinary
+control queue is full. No unsaved caller-side cutoff is used. An opposite resume
+waits until that cutoff folds; all newly accepted work then uses the new rules.
+
+OFF clears only `LivingPhysique.esp`, stops action admission and preserves form.
+Resume excludes the disabled interval by rebasing state/nutrition time and each
+region's grace timestamp. Daily load is preserved at resume; the next calendar
+day replenishes quota normally. A disabled actor does not accumulate exercise,
+food, hunger or decline for the excluded gap. Missing 3D alone is not OFF.
+
+## Scheduling and bounds
+
+The worker blocks on a condition variable when idle. Windows below-normal
+priority affects only that worker, not Skyrim's process priority. Earliest due
+time is retained when later events arrive, preventing endless debounce. Ready
+actors are processed fairly in bounded prefixes. Each actor has one authoritative
+checkpoint and no competing state jobs. The registry limit is 4096 actors;
+normal events are capped at 16384 globally/1024 per actor and additionally by
+the checkpoint byte budget. Reserved control capacity and one emergency OFF slot
+per actor keep selection transitions durable. Refusal is explicit backpressure.
+
+Results carry actor incarnation, numerical revision and a per-actor projection
+request token. Config/profile/nutrition-source changes supersede that token;
+old sessions and stale projection policy cannot apply. A changed 3D forces owned
+key reconciliation using the newest valid numerical result.
+
+The 200 ms game-task pump starts at most `maxApplyPerTick` refreshes and stops
+before the next one once its time budget is spent. It also bounds the number of
+deferred/invalid queue checks. Dispatch delay over 50 ms postpones optional
+refreshes, with a 10-second progress escape. This is a load hint, not knowledge
+of render-idle time. A single engine/SKEE refresh can exceed the budget and is not
+interruptible. No FPS or hardware-independent NPC-capacity claim follows.
+
+## Persistence and cancellation
+
+One SKSE `LPAS` record contains `LPDF` schema 2 (reads schema 1), bounded to
+32 MiB: IDs/base IDs, exact LPST state, held nutrition observation, selection,
+committed sequence, every unapplied event and any emergency OFF cutoff. In-flight
+prefixes stay in the pending list until a valid commit. Save copies state without
+waiting for the numerical worker; it still pays bounded snapshot/encoding cost.
+`LPIN` schema 1 (1 MiB) preserves the pending scalar inbox. Both records have
+length/schema/checksum validation; actor and event limits are enforced on load.
+An orphan inbox or incomplete new-format pair is rejected.
+
+Legacy player `LPST` SKSE versions 1/2 migrate from their exact 176/192-byte
+formats; the 192-byte portable core codec remains unchanged. Actors and base IDs
+are remapped with SKSE `ResolveFormID`; existence/type/3D are checked later on a
+game task so unloaded dynamic references are not prematurely discarded.
+Revert, pre-load and new game invalidate prior generations and per-save state.
+An unsupported/corrupt load preserves bounded original records plus a durable
+disabled marker; rollback preserves current state with a marker instead of
+silently writing a fresh baseline. Failed record writes attempt the same marker.
+
+## Reproducible verification
+
+Run `python src/main/python/build.py all --build-dir <external-build>`.
+CTest covers the core/config/workbench, Deferred, ObservationInbox and the actual
+MorphQueue/selection helpers. Run `living-physique-deferred-tests --benchmark
+<report.json>` from the same Release build for four zero-delay stress bursts and
+a nominal two-second-delay workload. It records exact sequential oracles, actual
+four-body profiles, per-admission latency, worker time, whole-process CPU,
+snapshot/codec costs, queue counts, process memory and idle job counts. Process
+memory includes the harness/JSON/oracle; process CPU includes producer/oracle and
+Windows CPU accounting is coarse. These are offline measurements on this PC.
+
+Remaining validation: actual capture/teammate semantics, actor streaming/deletion,
+save transitions, provider latency and visible/outfit behavior in Skyrim. Profile
+compilation into indexed buffers and shared CLAW kernel extraction are still
+separate optimizations; current bounded `MorphValues` maps are evaluated on the
+worker. See [architecture-assessment.md](architecture-assessment.md).

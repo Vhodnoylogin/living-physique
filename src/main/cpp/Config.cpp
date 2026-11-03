@@ -62,6 +62,41 @@ Settings settings(const Json& data) {
     schema(data);
     Settings s;
     s.enabled = data.at("enabled").get<bool>();
+    if (data.contains("actors")) {
+        const auto& actors = data.at("actors");
+        require(actors.is_object(), "actors must be an object");
+        for (const auto& [key, value] : actors.items()) {
+            if (key == "player") s.actors.player = value.get<bool>();
+            else if (key == "companions") s.actors.companions = value.get<bool>();
+            else if (key == "allNPCs") s.actors.allNPCs = value.get<bool>();
+            else require(false, "Unknown actor switch: " + key);
+        }
+    }
+    if (data.contains("scheduling")) {
+        const auto& scheduling = data.at("scheduling");
+        require(scheduling.is_object(), "scheduling must be an object");
+        for (const auto& [key, value] : scheduling.items()) {
+            if (key == "computeDelaySeconds") s.scheduling.computeDelaySeconds = number(value);
+            else if (key == "npcIntervalSeconds") s.scheduling.npcIntervalSeconds = number(value);
+            else if (key == "applyBudgetMilliseconds") s.scheduling.applyBudgetMilliseconds = number(value);
+            else if (key == "captureBudgetMilliseconds") s.scheduling.captureBudgetMilliseconds = number(value);
+            else if (key == "maxApplyPerTick" || key == "captureActorsPerTick") {
+                require(value.is_number_integer(), "Scheduling counts must be integers");
+                const auto count = value.get<std::int64_t>();
+                require(count >= 1 && count <= 256, "Scheduling counts must be 1..256");
+                if (key == "maxApplyPerTick") s.scheduling.maxApplyPerTick = static_cast<std::size_t>(count);
+                else s.scheduling.captureActorsPerTick = static_cast<std::size_t>(count);
+            } else require(false, "Unknown scheduling setting: " + key);
+        }
+    }
+    require(s.scheduling.computeDelaySeconds >= 0.2 && s.scheduling.computeDelaySeconds <= 60,
+        "computeDelaySeconds must be 0.2..60");
+    require(s.scheduling.npcIntervalSeconds >= 1 && s.scheduling.npcIntervalSeconds <= 3600,
+        "npcIntervalSeconds must be 1..3600");
+    require(s.scheduling.applyBudgetMilliseconds >= 0.05 && s.scheduling.applyBudgetMilliseconds <= 10,
+        "applyBudgetMilliseconds must be 0.05..10");
+    require(s.scheduling.captureBudgetMilliseconds >= 0.05 && s.scheduling.captureBudgetMilliseconds <= 10,
+        "captureBudgetMilliseconds must be 0.05..10");
     s.maleProfile = data.at("maleProfile").get<std::string>();
     s.femaleProfile = data.at("femaleProfile").get<std::string>();
     s.tickSeconds = number(data.at("tickSeconds"));

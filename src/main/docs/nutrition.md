@@ -44,10 +44,11 @@ when disabled or unavailable, while the stored reserve remains recoverable.
 
 ## Native food capture
 
-The native adapter admits player TESEquipEvent records with `equipped=true`,
+The native adapter admits selected-actor TESEquipEvent records with `equipped=true`,
 resolves the form on the game task thread, and requires AlchemyItem::IsFood().
 Each admitted event credits the configured foodPortion. Ordinary potions,
-weapons, NPC events and unequip events do not count. Inventory menus may be
+weapons and unequip events do not count. Each selected actor receives its own
+food event; NPC actions do not change the player reserve. Inventory menus may be
 paused while food is consumed, so this event does not use the locomotion menu
 filter. This requires actual in-game event delivery qualification. Scripted
 feeding without an equipped food form (including werewolf/Namira feeding) is
@@ -55,6 +56,11 @@ not an automatically detected meal. Food size/nutrition differences are not
 inferred from price, weight, healing or visual appearance.
 
 ## Read-only Bethesda Survival linkage
+
+Official globals describe only the player. NPC standalone mode is independent;
+NPC auto mode uses standalone, while NPC survival mode reports unavailable.
+No player hunger sample is broadcast to NPCs.
+
 
 `survival` requires verified, finite official globals and enabled Survival Mode.
 Otherwise it returns `unavailable`: no standalone fallback, nutrition drift,
@@ -117,12 +123,19 @@ not inferred from similarly named globals or represented as verified support.
 
 ## Persistence and validation
 
+The multi-actor runtime now wraps each core state and all unapplied timed commands
+in LPAS/LPDF schema 2, with pending scalar receipts in LPIN. See
+[deferred-runtime.md](deferred-runtime.md). The portable LPST format below stays
+unchanged for the workbench and legacy player migration. Native writes use the
+new outer multi-actor record, not a single LPST record.
+
+
 LPST schema 2 is exactly 192 little-endian bytes. The original six regions,
 clock and quotas retain their offsets. Nutrition reserve/day doubles are added
 at offsets 172/180; checksum occupies 188..191. Payload size is 176. Schema 1's
 exact 176-byte records decode with reserve zero and nutrition day equal to the
-saved simulation day, preserving every muscle field and quota. Writes use schema
-2 and SKSE record version 2. Outer record versions must match the exact expected
+saved simulation day, preserving every muscle field and quota. Portable writes
+use schema 2; legacy SKSE record version 2 remains readable. Outer record versions must match the exact expected
 length. Both schemas require matching header, exact length, checksum, finite
 bounded fields, consistent clocks and valid quota day. Decode replaces output
 only after the complete candidate validates; unknown/corrupt records retain the

@@ -1,6 +1,19 @@
 {
   "schema": 1,
   "enabled": true,
+  "actors": {
+    "player": true,
+    "companions": false,
+    "allNPCs": false
+  },
+  "scheduling": {
+    "computeDelaySeconds": 2.0,
+    "npcIntervalSeconds": 15.0,
+    "applyBudgetMilliseconds": 1.0,
+    "captureBudgetMilliseconds": 1.0,
+    "maxApplyPerTick": 2,
+    "captureActorsPerTick": 32
+  },
   "maleProfile": "himbo",
   "femaleProfile": "3ba",
   "tickSeconds": 1.0,

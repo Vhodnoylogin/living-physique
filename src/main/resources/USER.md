@@ -19,7 +19,23 @@ Walking, running, sprinting, sneaking and swimming train regional condition from
 observed movement. Successful melee/archery hits and blocked incoming hits add
 training. Daily regional caps limit repetitive actions. After a grace period,
 inactivity gradually reduces form below its starting level. This is condition,
-not chronological aging. No NPC or gameplay-stat penalties are applied.
+not chronological aging. Gameplay-stat penalties are not applied.
+
+The actors switches independently select player, companions and allNPCs. All NPCs
+includes companions and never implicitly enables the player. Defaults are
+player=true, companions=false, allNPCs=false. Companions are living humanoids
+marked as player teammates by the game/follower mod. Other actors are discovered
+in the loaded high-process list; no activity is invented for unseen NPCs.
+Each actor retains its own condition and quotas. Changing cells does not reset
+tracked progress. NPCs use the configured male/female body profiles too.
+
+Calculations run on one background worker at below-normal priority. Default
+computeDelaySeconds=2 batches work; npcIntervalSeconds=15 reduces ordinary NPC
+sampling. Known companions and the player use tickSeconds. Ready morphs apply
+later at morphIntervalSeconds, through a fair queue limited by maxApplyPerTick
+(default2) and applyBudgetMilliseconds (default1). A single engine refresh can
+exceed that budget. captureActorsPerTick and captureBudgetMilliseconds bound
+observation passes. These are balancing controls, not a guaranteed frame cost.
 
 Optional nutrition is off by default. In settings.json set nutrition.mode to
 standalone (own food balance), survival (read Bethesda Survival Mode) or auto
@@ -32,6 +48,8 @@ low-hunger gate for surplus food. An enabled but unreadable Survival provider
 suspends nutrition. This build uses equal configurable portions per food event,
 not nutritional values per individual item. No calories or physiological accuracy
 are claimed. See nutrition.md in the source for exact behavior and limitations.
+Bethesda's hunger globals are used only for the player. For NPCs, standalone
+works independently; auto uses standalone and survival is unavailable.
 
 Movement is counted in real seconds; combat is counted in admitted hit/block
 events. Skill levels, carried weight and armour weight do not modify training.
@@ -53,8 +71,10 @@ contract, including both matrices and worked examples, is
 The mod owns only the LivingPhysique.esp morph key; no ESP is required. It does
 not change ActorBase weight. RaceMenu's morph aggregation mode affects how keys
 combine with your preset and other mods. Set enabled=false and reload the save
-to remove this mod's contribution while retaining its saved condition. Enable
-again to resume; elapsed game time then counts as inactivity. Back up saves
+to remove this mod's contribution while retaining its saved condition. Individual
+actor switches work the same way. Re-enabling rebases its clocks and grace so
+disabled time is excluded; unloaded selected actors instead catch up elapsed
+time when observed again. Back up saves
 before removing a co-save-based development plugin.
 
 If the compiled Papyrus API is present, integrations may call
@@ -64,5 +84,7 @@ ReloadConfiguration() re-reads validated JSON; consult LivingPhysique.log for
 errors. GetCondition(region) returns -1..1 for the six regions in the order arms,
 shoulders, chest, core, back, legs. GetNutritionReserve() returns -1..1 and
 GetNutritionSource() reports the selected source. IsReady() indicates an
-initialized session.
+initialized session. Queries return the last calculated snapshot; queued actions
+may not appear yet. Settings reload is atomic; if a bounded selection barrier is
+refused, the old settings remain active and the log explains the refusal.
 

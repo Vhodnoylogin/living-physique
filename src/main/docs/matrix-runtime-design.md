@@ -1,9 +1,10 @@
 # Matrix evaluation, result storage and deferred actor simulation
 
-Status: source-grounded design, reviewed 2026-11-03. Current binaries remain
-player-only. The owner requested an architecture that treats the player and
-companions separately from incidental NPCs. Actor registration, NPC capture,
-multi-actor persistence and the scheduler below are not implemented yet.
+Status: source-grounded design reviewed 2026-11-03; the bounded background
+multi-actor runtime is now implemented. See [deferred-runtime.md](deferred-runtime.md)
+for exact switches, capture limits, persistence, actual numeric-map implementation
+and verified offline workloads. Indexed profile compilation and the shared matrix
+library described here remain proposals, rather than claims of implementation.
 The proposed shared evaluator is described in [shared-matrix-proposal.md](shared-matrix-proposal.md).
 
 ## Matrix-vector work, not matrix-matrix work
@@ -196,10 +197,10 @@ The UI should distinguish calculated and applied revisions when exposing this.
 
 ## Actor selection and scheduling tiers
 
-Proposed user-facing scope switches are **Player**, **Companions** and **All
-NPCs**. They are settings for the future multi-actor implementation, not dummy
-switches in the current player-only JSON or Morphbench UI. Preserve the existing
-player-only default; companion and all-NPC opt-ins are initially off.
+Implemented native scope switches are **Player**, **Companions** and **All
+NPCs** in settings.json. Player-only remains the default; companion and all-NPC
+opt-ins are off. Morphbench continues to preview one explicit actor scenario;
+its virtual clock does not run the native threaded scheduler.
 
 Selection is `isPlayer ? playerEnabled : allNPCsEnabled ||
 (companionsEnabled && isCurrentCompanion)`. Thus All NPCs includes companions;
@@ -319,18 +320,17 @@ explicit arms-only probe and standalone food mode are test overrides, not shippe
 configuration. The 2026-11-03 run passed all four cases. It does not benchmark
 the evaluator, run workers or qualify engine behavior.
 
-Recommended implementation sequence: compile validated profiles and reusable
-numeric outputs while preserving current player results; establish the shared
-versioned projection dependency against both products' golden vectors; add pure
-bounded actor/event scheduling and save migration; then connect explicit NPC
-capture/classification and budgeted game-thread application. Measure source
-capture, projection and mesh application separately in crowded scenes before
-choosing budgets. NPC defaults and any estimated offscreen activity remain a
-product-design decision rather than a side effect of matrix refactoring.
+The owner subsequently prioritized and authorized the bounded actor/event
+scheduler, migration, NPC capture and budgeted application; those are implemented
+and tested offline as described in deferred-runtime.md. Next qualify engine
+capture/streaming/provider costs separately. Indexed profiles and the shared
+versioned projection dependency still need their own implementation against both
+products' golden vectors; current small numeric maps remain on the worker.
+Defaults stay player-only, with no estimated offscreen activity.
 
 Local primary sources: LP `Core.hpp`, `Core.cpp` (`morphValue`, `advance`, `train`,
-`valid(Profile)`, `evaluate`), `Config.cpp` (`trainActivity`), `Plugin.cpp`
-(`tick`) and `Skee.cpp`; CLAW `shared/MatrixKernel.{h,cpp}`,
+`valid(Profile)`, `evaluate`), `Config.cpp` (`trainActivity`), `Runtime.cpp`,
+`Deferred.cpp` and `Skee.cpp`; CLAW `shared/MatrixKernel.{h,cpp}`,
 `include/claw/MorphLink.h`, `include/claw/Preset.h`, `src/Plugin.cpp` and
 `resources/profiles/MorphLinks.xml` under their respective `src/main/cpp` or
 `src/main` trees. The source revisions and exact file paths are recorded above;

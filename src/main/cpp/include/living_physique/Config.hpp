@@ -13,8 +13,26 @@ struct Activity {
 State trainActivity(const State& state, double day, double units,
                     const Activity& activity, const Rules& rules);
 Regions activityCoefficients(const Activity& activity) noexcept;
+struct ActorSelection {
+    bool player{true};
+    bool companions{};
+    bool allNPCs{};
+};
+constexpr bool selected(const ActorSelection& scope, bool player, bool companion) noexcept {
+    return player ? scope.player : scope.allNPCs || (scope.companions && companion);
+}
+struct Scheduling {
+    double computeDelaySeconds{2.0};
+    double npcIntervalSeconds{15.0};
+    double applyBudgetMilliseconds{1.0};
+    double captureBudgetMilliseconds{1.0};
+    std::size_t maxApplyPerTick{2};
+    std::size_t captureActorsPerTick{32};
+};
 struct Settings {
     bool enabled{true};
+    ActorSelection actors;
+    Scheduling scheduling;
     Rules rules;
     NutritionRules nutrition;
     std::string maleProfile{"himbo"};

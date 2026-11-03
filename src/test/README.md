@@ -16,6 +16,34 @@ checksum-valid malformed payloads without partially overwriting decoded state.
 ConfigTests parses the actual shipped JSON profiles, rejects invalid catalogue
 changes, and exercises locomotion exclusions and weapon-hit classification.
 
+## Background runtime checks and load measurements
+
+CTest additionally runs `DeferredTests`, `ObservationTests` and `SchedulingTests`.
+Deferred compares chronological mixed activity/food/time against sequential core
+results for all four actual body profiles, preserves in-flight save prefixes,
+exercises A→B→A/new-game/retirement/weak-handle renewal, stale policy tokens,
+pause/rebase, atomic selection batches and 4096 actors under normal/control/emergency
+queue pressure. Observation checks bounded receipts, participant counts,
+identical live/reloaded timestamp assignment across midnight, schema corruption,
+malformed/deep JSON, invalid UTF-8 and 1000 arbitrary buffers. Scheduling tests the
+complete scope truth table and the production MorphQueue's fairness, coalescing,
+deletion and actor/time budgets with an explicit fake provider clock.
+
+Run the actual Release executable:
+
+```text
+living-physique-deferred-tests --benchmark <report.json>
+```
+
+It emits four zero-delay stress workloads (1/16/256/4096 actors) and a nominal
+2000 ms delay workload, comparing exact production results with the sequential
+oracle. Metrics distinguish per-attempt admission latency, explicit retries,
+worker wall time, whole-process CPU/working-set/private bytes and snapshot/codec
+cost. Producer, oracle and JSON memory belong to the process measurements; coarse
+Windows CPU accounting is not a per-thread meter. Idle numeric job count is more
+precise than a claim of zero process CPU. Results do not measure SKEE, actual
+engine capture, frame times or anatomy. See [deferred-runtime.md](../main/docs/deferred-runtime.md).
+
 ## Deferred-state design examples
 
 `python src/test/python/matrix-state-cases.py --native <workbench-CLI.exe> --output <report.json>`

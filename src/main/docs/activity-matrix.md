@@ -53,10 +53,10 @@ be added to JSON; doing so does not create an engine detector for them.
   heuristic: small scripted movement in the same cell during genuine locomotion
   cannot always be distinguished from travel. VR room-scale motion without the
   engine locomotion state is not automatically credited as running.
-- The combat adapter handles player-caused melee/unarmed hit events, power
+- The combat adapter handles selected-actor melee/unarmed hit events, power
   attacks and ranged-weapon hit events. Attacks that produce no admitted hit
   event grant no load. Weapon bashes count as `melee`, including bow bashes.
-  Blocked incoming hits on the player count as `block`. Spell sources and
+  Blocked incoming hits on a selected actor count as `block`. Spell sources and
   unrelated damage events do not train weapon regions.
 - `smithing` has **no automatic detector**. A cooperating integration can submit
   an actual craft through `LivingPhysique.SubmitActivity("smithing", 1.0)`.
@@ -64,8 +64,11 @@ be added to JSON; doing so does not create an engine detector for them.
   truthful units. A successful API return means queued, not that uncapped load
   was accepted.
 
-Only the eligible living player's loaded humanoid form is simulated. NPC
-activity does not train the player. Skill levels, carried inventory weight,
+Eligible selected living humanoids are observed while loaded. The player,
+companions and all NPCs have separate switches; all NPCs includes companions.
+Each actor has independent state, so NPC activity does not train the player.
+Unloaded actors catch up time lazily without invented actions; see
+[deferred-runtime.md](deferred-runtime.md). Skill levels, carried inventory weight,
 armour weight, disease, chronological age and gameplay-stat penalties are
 not muscle-training factors in this version. Food and activity expenditure can
 optionally change a separate body reserve; they do not alter regional muscle

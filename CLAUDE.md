@@ -8,10 +8,11 @@ not an ESP dependency). Never clear another mod's keys or change ActorBase weigh
 Use src/main for production and src/test for tests. Generated build/package files
 stay in target or an external build path. Do not install, edit MO2, launch Skyrim,
 or change RaceMenu as part of ordinary build/test commands. Runtime tests follow
-the project's Skyrim-Polygon workflow. The current runtime is player-only. The
-owner requested a design for separate foreground player/companion and deferred
-incidental-NPC processing; see src/main/docs/matrix-runtime-design.md. That design
-does not mean NPC capture, scheduling or persistence already exists. Chronological
+the project's Skyrim-Polygon workflow. Runtime.cpp captures scalar observations
+and applies ready morphs; Deferred.cpp owns independent per-actor states and the
+pure numerical worker. Separate player/companion/all-NPC switches preserve the
+player-only default. See src/main/docs/deferred-runtime.md for actual boundaries,
+bounded admission, time, pause and persistence semantics. Chronological
 age remains outside the product. Optional nutrition is
 authorized by the owner: keep it separate from regional muscle condition, disabled
 by default, and share the same pure calculations with the WASM workbench. Read-only

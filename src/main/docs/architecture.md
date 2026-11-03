@@ -2,17 +2,16 @@
 
 ## Scope and boundaries
 
-Living Physique — Activity-Driven Body Morphs is an independent player-only
-SKSE plugin. It combines activity-dependent growth and inactivity-dependent loss
+Living Physique — Activity-Driven Body Morphs is an independent multi-actor
+SKSE plugin with separate player, companion and all-NPC switches. It combines activity-dependent growth and inactivity-dependent loss
 through regional morphs. Initial form lies inside the possible range: losing
 condition can take the character below the appearance they began with.
 
 RaceMenu/SKEE remains an external provider. This product does not patch, rebuild
-or bundle RaceMenu. NPC simulation, chronological age, diseases, imposed
-stat penalties and ActorBase weight changes are outside this implementation.
-The requested foreground/deferred NPC architecture is specified separately in
-[matrix-runtime-design.md](matrix-runtime-design.md); the current binary and
-save format remain player-only.
+or bundle RaceMenu. The background runtime and multi-actor persistence are
+implemented; [deferred-runtime.md](deferred-runtime.md) documents their actual
+contracts. Shared CLAW kernel extraction remains a proposal. Chronological age,
+diseases, stat penalties and ActorBase weight changes remain outside the model.
 Optional nutrition is a separate bounded visual state. It is disabled by default;
 standalone food events or read-only Bethesda Survival samples feed the same pure
 core used by the native DLL and WASM. See [nutrition.md](nutrition.md).
@@ -33,14 +32,15 @@ flowchart LR
     nutrition <--> save
     config --> profiles
     profiles --> skee["Owned-key SKEE adapter"]
-    skee --> body["Player body and equipped morph-enabled clothing"]
+    skee --> body["Selected actor body and equipped morph-enabled clothing"]
 ```
 
 ## Domain core
 
 `Core.hpp/Core.cpp` has no Skyrim, filesystem, UI or timing dependency. Given the
 same state, absolute game day, load and rules, it returns the same result. The
-runtime owns state and commits the complete returned value under its mutex.
+Deferred owner folds complete state values outside the game thread and commits
+matching versioned results under a short mutex.
 
 Six independently tracked regions are arms, shoulders, chest, core, back and
 legs. Each has condition `c` in [-1, 1], last activity day and consumed daily
@@ -77,11 +77,13 @@ are rejected. Small same-cell scripted movement during genuine locomotion is
 not distinguishable by this heuristic. Room-scale movement without the engine's
 locomotion state is not automatically credited as running in VR.
 
-TESHitEvent supplies successful player melee/power/unarmed hits, ranged weapon
-hits and blocked incoming hits. Bow bashes are melee. Spell sources do not train
+TESHitEvent supplies successful selected-actor melee/power/unarmed hits, ranged
+weapon hits and blocked incoming hits. Bow bashes are melee. Spell sources do not train
 weapon regions. Event callbacks capture scalar IDs and lifecycle generation;
-tasks resolve and use engine objects. Player-only filters prevent NPC activity
-from modifying the player.
+a bounded scalar inbox replaces per-hit tasks. The game-task pump resolves and
+uses engine objects. Each actor has independent state; NPC activity never trains
+the player. The latest safe calendar sample timestamps raw receipts; physiological
+commands retain their assigned times through delayed work and save/load.
 
 `LivingPhysique.psc` defines a compiled optional integration API. SubmitActivity
 queues a validated request; its return value means queued, not uncapped load
@@ -119,31 +121,35 @@ additive visual result. No current-only ActorUpdateManager/cache ABI is used.
 
 ## Lifecycle, persistence and scheduling
 
-The runtime encapsulates configuration, simulation state, provider binding and
-transient movement/morph observations. Engine operations and provider writes
-run in SKSE tasks. A process-lifetime worker only schedules tasks, never accesses
-game objects, and allows at most one timer task in the queue. Work carries a
-generation captured at admission and rechecked under the state lock; loading
-another save invalidates old work. The worker polls at 200 ms; configured
-simulation sampling defaults to 1 s and morph reconciliation to 5 s.
+`Runtime` owns engine capture, immutable configuration and transient geometry;
+`Deferred` owns the per-save registry and pure numerical worker; `MorphQueue`
+owns budgeted application. One process-lifetime timer queues a pump every 200 ms,
+with at most one pending timer task. The independent numerical worker blocks on a
+condition variable and has below-normal priority on Windows. It never accesses
+engine objects. No game tick or save waits for numerical completion.
 
-State is saved into a project-specific SKSE co-save record (no external per-player
-JSON). Schema 2 stores a stable 192-byte little-endian representation with magic,
-version, payload length and checksum. Decode requires exact length, finite and
-consistent fields, and a valid checksum; output is replaced only on success.
-The 176-byte schema-1 reader migrates muscle state without inventing a food
-history: nutrition starts at zero on the saved game day. Schema 2 adds the
-reserve and its clock as two binary64 fields.
-Actor pointers, game handles, provider interfaces and cached mesh tokens are not
-serialized. Loading a valid saved state preserves current condition and daily
-quota. Missing state initializes at the current game day. Backwards game clocks
-suspend the session instead of granting extra quota or reversing decay.
+Default capture is 1 s for the player/known companions and 15 s for incidental NPCs;
+calculation delay 2 s batches chronological inputs. Application has a 5 s per-actor
+cadence, a fair coalescing queue and global count/time budgets. Unloaded actors
+catch up elapsed game time lazily. Disabling selection pauses its clock and grace;
+re-enabling excludes the disabled gap. See [deferred-runtime.md](deferred-runtime.md)
+for eligibility, overload, source timestamp resolution and delayed policy tokens.
 
-Unreadable, duplicate or unsupported state disables simulation. Bounded original
-records are retained byte-for-byte for copy-through on subsequent saves, with
-a durable invalid-state marker to prevent a later silent baseline reset.
-Records above the 1 MiB retention limit are not allocated; their failure remains
-durable. Revert/new-game clears per-save state and transient observations.
+The new per-save LPAS/LPDF schema 2 checkpoint stores independent actor/base IDs,
+committed states, all pending commands (including in-flight prefixes), selection,
+held nutrition observations and durable cutoff commands. A separate LPIN record
+stores unresolved scalar receipts. Snapshotting both under the runtime mutex
+prevents gaps and duplicate replay. Legacy player LPST schemas 1/2 still migrate;
+the portable 192-byte core codec used by Morphbench is unchanged. Actor/base IDs
+are remapped on load, then resolved/checked on game tasks. No actor pointer,
+engine weak handle, thread, callback, provider interface or mesh token is saved.
+
+Session generation and actor incarnation reject stale work across A→B→A, new
+game and weak-handle rebinding. Staged load data is also preserved if saved before
+restoration completes. Missing state starts at the current game day. Invalid or
+unsupported records disable simulation with bounded copy-through and a durable
+marker. Clock rollback retains current state with that marker instead of writing
+an empty valid checkpoint. No external per-player JSON competes with co-save state.
 
 ## Build and verification boundary
 

@@ -68,11 +68,26 @@ int main() {
         rejected([](auto& j) { j["schema"] = 2; });
         rejected([](auto& j) { j["rules"]["dailyLimit"] = -1; });
         rejected([](auto& j) { j["enabled"] = "true"; });
+        rejected([](auto& j) { j["actors"]["player"] = 1; });
+        rejected([](auto& j) { j["actors"]["followers"] = true; });
+        rejected([](auto& j) { j["scheduling"]["maxApplyPerTick"] = 0; });
+        rejected([](auto& j) { j["scheduling"]["maxApplyPerTick"] = 2.5; });
+        rejected([](auto& j) { j["scheduling"]["computeDelaySeconds"] = -1; });
+        rejected([](auto& j) { j["scheduling"]["applyBudgetMilliseconds"] = 100; });
+        rejected([](auto& j) { j["scheduling"]["captureBudgetMilliseconds"] = 0; });
+        rejected([](auto& j) { j["scheduling"]["npcIntervalSeconds"] = 0; });
         rejected([](auto& j) { j["nutrition"]["mode"] = "linked"; });
         rejected([](auto& j) { j["nutrition"]["reserveDays"] = 0; });
         rejected([](auto& j) { j["nutrition"]["basalPerDay"] = -1; });
         rejected([](auto& j) { j["nutrition"]["foodPortion"] = 1001; });
         rejected([](auto& j) { j["nutrition"]["calories"] = 1; });
+        {
+            Fixture f;
+            f.edit([](auto& j) { j.erase("actors"); j.erase("scheduling"); });
+            const auto settings = lp::loadConfiguration(f.path).settings;
+            check(settings.actors.player && !settings.actors.companions && !settings.actors.allNPCs,
+                "Legacy config preserves player-only default");
+        }
         {
             Fixture f;
             f.edit([](auto& j) { j.erase("nutrition"); });

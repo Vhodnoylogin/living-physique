@@ -1,10 +1,19 @@
 # Living Physique — Activity-Driven Body Morphs
 
-An independent, player-only Skyrim SKSE plugin. Activities train six body regions;
+An independent Skyrim SKSE plugin with separate player, companion and all-NPC
+switches. Activities train six body regions;
 inactivity gradually reduces condition and may take it below the starting form.
 RaceMenu/SKEE supplies morph application and remains a separate dependency.
 Optional nutrition tracks visual depletion and fat independently of muscle
 condition. It can run alone or read Bethesda Survival Mode; it is off by default.
+
+One below-normal-priority numerical worker folds timestamped actions and projects
+morphs outside the game thread. A separate bounded queue applies ready results
+through SKEE on the game thread. Player-only remains the default; companions and
+other NPCs are opt-ins. Unloaded actors keep their state and catch up lazily, with
+no invented offscreen exercise or meals. See
+[deferred-runtime.md](src/main/docs/deferred-runtime.md) for switches, limits,
+save semantics and reproducible offline load tests.
 
 This is unreleased development source. Native build coverage and actual game
 qualification are separate. The four supported profiles have initial static
@@ -27,6 +36,7 @@ The workbench edits both matrices and regional growth/decline rates, replays an
 explicit preview scenario, and exports native settings/profile JSON files.
 
 The source-grounded [matrix and actor-scheduling design](src/main/docs/matrix-runtime-design.md)
-compares CLAW and Living Physique, specifies numeric result storage, and proposes
-deferred NPC updates. NPC simulation is not part of the current player-only binary.
+compares CLAW and Living Physique and specifies numeric result storage. The
+background actor runtime is implemented; extracting a shared CLAW matrix kernel
+and compiling profiles into indexed projection buffers remain separate proposals.
 

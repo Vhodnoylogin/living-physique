@@ -39,8 +39,11 @@ void Skee::apply(RE::Actor* actor, const MorphValues& values, double epsilon, bo
     if (changed) morphs_->UpdateModelWeight(reference(actor), false);
 }
 void Skee::clear(RE::Actor* actor) {
-    if (!actor || !morphs_) return;
+    if (!hasOwned(actor)) return;
     morphs_->ClearBodyMorphKeys(reference(actor), key);
     morphs_->UpdateModelWeight(reference(actor), false);
+}
+bool Skee::hasOwned(RE::Actor* actor) const {
+    return actor && morphs_ && morphs_->HasBodyMorphKey(reference(actor), key);
 }
 } // namespace lp

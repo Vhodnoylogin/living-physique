@@ -1,0 +1,354 @@
+#include "living_physique/Deferred.hpp"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <Psapi.h>
+#endif
+
+namespace {
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using Json = nlohmann::json;
+void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+void same(const lp::State& a, const lp::State& b) { check(lp::encode(a) == lp::encode(b), "state differs from sequential core (bit exact)"); }
+lp::DeferredCommand command(double day, lp::CommandKind kind = lp::CommandKind::activity) {
+    lp::DeferredCommand c; c.kind = kind; c.day = day; c.units = kind == lp::CommandKind::food ? 2.0 : 0.6;
+    c.activity.weights = {1, 0.8, 0.7, 0.6, 0.9, 1}; c.activity.scale = 0.7; c.activity.energyPerUnit = 0.04;
+    c.nutrition.mode = lp::NutritionMode::standalone;
+    return c;
+}
+// Reference is the previous synchronous adapter's sequence of public Core calls;
+// it deliberately does not call Deferred's command interpreter.
+void reference(lp::State& state, std::optional<lp::SurvivalSample>& held, const lp::DeferredCommand& c) {
+    auto next = c.kind == lp::CommandKind::activity ? lp::trainActivity(state, c.day, c.units, c.activity, c.rules)
+        : lp::advance(state, c.day, c.rules);
+    next.nutrition = lp::advanceNutrition(state.nutrition, c.day, c.nutrition, held.value_or(c.sample));
+    held = c.sample;
+    if (c.kind == lp::CommandKind::activity) next.nutrition = lp::expendNutrition(next.nutrition, c.day,
+        c.units * c.activity.energyPerUnit, c.nutrition, c.sample);
+    if (c.kind == lp::CommandKind::food) next.nutrition = lp::feedNutrition(next.nutrition, c.day, c.units, c.nutrition, c.sample);
+    state = next;
+}
+template<class Predicate> void eventually(Predicate predicate) {
+    const auto limit = Clock::now() + 5s;
+    while (!predicate()) { check(Clock::now() < limit, "worker deadline exceeded"); std::this_thread::sleep_for(1ms); }
+}
+std::shared_ptr<const lp::Profile> profile() {
+    lp::MorphRule a; a.name = "Muscle"; a.above = {1, .2, .3, .1, .2, .5}; a.below = {-1, -.1, -.2, -.3, -.4, -.5}; a.nutritionAbove = -.3;
+    return std::make_shared<const lp::Profile>(lp::Profile{"test", "Test", true, {a}});
+}
+void exactSequentialAndProfiles(const lp::Configuration& config) {
+    for (const auto& id : {"himbo", "cbbe", "3ba", "bhunp"}) {
+        lp::Deferred queue; check(queue.addActor(20, lp::initialState(0), true, 7), "register failed");
+        auto expected = lp::initialState(0); std::optional<lp::SurvivalSample> held;
+        for (unsigned i = 0; i < 300; ++i) {
+            auto c = command(i * .17, i % 7 == 0 ? lp::CommandKind::food : lp::CommandKind::activity);
+            c.rules.gain.fill(i < 90 ? .12 : .21); c.rules.decay.fill(i < 160 ? .035 : .067);
+            c.nutrition.mode = i < 150 ? lp::NutritionMode::standalone : lp::NutritionMode::automatic;
+            c.sample = {i >= 180, i >= 180, (i % 6) * .18, .08, true};
+            check(queue.enqueue(20, c, 0ms), "admission failed"); reference(expected, held, c);
+        }
+        const auto body = std::make_shared<const lp::Profile>(config.profiles.at(id));
+        check(queue.requestProjection(20, body, true, 44, 0ms), "projection failed");
+        check(queue.waitIdle(10s), "exact worker timeout"); same(queue.state(20)->state, expected);
+        const auto results = queue.takeResults(8); check(results.size() == 1, "result coalescing failed");
+        check(results[0].morphs == lp::evaluate(expected, *body, true), "actual body projection mismatch");
+        check(results[0].token == 44 && results[0].id == 20, "result identity mismatch");
+        check(queue.state(20)->baseId == 7, "base identity not retained");
+    }
+}
+void inflightSaveAndLoad() {
+    lp::Deferred queue({.calculationPaused = true}); check(queue.addActor(20, lp::initialState(0)), "register failed");
+    const auto first = command(.5), second = command(1.5, lp::CommandKind::food);
+    check(queue.enqueue(20, first, 0ms), "enqueue failed"); eventually([&] { return queue.stats().inFlight == 1; });
+    check(queue.enqueue(20, second, 0ms), "append after prefix failed");
+    const auto before = queue.snapshot(); check(before.actors[0].pending.size() == 2 && before.actors[0].committedSequence == 0, "in-flight prefix omitted from snapshot");
+    const auto bytes = lp::encodeDeferred(before); lp::DeferredCheckpoint restored;
+    check(lp::decodeDeferred(bytes, restored), "checkpoint roundtrip failed");
+    check(lp::encodeDeferred(restored) == bytes, "checkpoint changed on roundtrip");
+    check(queue.restore(restored), "restore failed");
+    auto p = profile(); check(queue.requestProjection(20, p, true, 10, 0ms), "projection failed");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "restore worker timeout");
+    auto expected = lp::initialState(0); std::optional<lp::SurvivalSample> held; reference(expected, held, first); reference(expected, held, second);
+    same(queue.state(20)->state, expected); check(queue.snapshot().actors[0].committedSequence == 2, "prefix replayed twice");
+    check(queue.stats().stale >= 1, "old session result not rejected");
+    check(queue.takeResults(1).at(0).token == 10, "restored projection wrong token");
+    auto bad = bytes; bad[bad.size() / 2] ^= 1; auto retained = restored;
+    check(!lp::decodeDeferred(bad, restored), "checksum corruption accepted");
+    check(lp::encodeDeferred(restored) == lp::encodeDeferred(retained), "decode failure mutated destination");
+    check(!lp::decodeDeferred(std::span<const std::uint8_t>(bytes).first(bytes.size() - 1), restored), "truncation accepted");
+    retained.actors.push_back(retained.actors[0]); check(!queue.restore(retained), "duplicate actor accepted"); same(queue.state(20)->state, expected);
+}
+void sessionTransitionsAndRetirement() {
+    lp::Deferred queue({.calculationPaused = true}); check(queue.addActor(20, lp::initialState(0), true, 7), "register A failed");
+    const auto a = command(2); check(queue.enqueue(20, a, 0ms), "A enqueue failed");
+    eventually([&] { return queue.stats().inFlight == 1; }); const auto saveA = queue.snapshot();
+    queue.clear(); check(queue.addActor(20, lp::initialState(40), true, 9), "register B failed"); const auto saveB = queue.snapshot();
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "B timeout"); same(queue.state(20)->state, lp::initialState(40));
+    check(queue.restore(saveA) && queue.waitIdle(10s), "A restore failed");
+    auto expectedA = lp::initialState(0); std::optional<lp::SurvivalSample> held; reference(expectedA, held, a); same(queue.state(20)->state, expectedA);
+    check(queue.restore(saveB) && queue.waitIdle(10s), "B restore failed"); same(queue.state(20)->state, lp::initialState(40));
+    queue.setCalculationPaused(true); const auto renewedCommand = command(41);
+    check(queue.enqueue(20, renewedCommand, 0ms), "renew enqueue failed"); eventually([&] { return queue.stats().inFlight == 1; });
+    const auto beforeRenew = lp::encodeDeferred(queue.snapshot()); const auto oldIncarnation = queue.state(20)->incarnation;
+    const auto staleBeforeRenew = queue.stats().stale;
+    check(queue.renewActor(20), "renew failed");
+    check(queue.state(20)->incarnation != oldIncarnation && lp::encodeDeferred(queue.snapshot()) == beforeRenew, "renew lost checkpoint or admitted prefix");
+    check(queue.requestProjection(20, profile(), true, 55, 0ms), "renew profile request failed");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "renew timeout");
+    auto renewedExpected = lp::initialState(40); std::optional<lp::SurvivalSample> renewedHeld;
+    reference(renewedExpected, renewedHeld, renewedCommand); same(queue.state(20)->state, renewedExpected);
+    check(queue.snapshot().actors[0].committedSequence == 1 && queue.stats().stale > staleBeforeRenew, "renew prefix duplicated or old job committed");
+    check(queue.takeResults(1).at(0).token == 55, "renew published stale projection");
+    queue.setCalculationPaused(true); check(queue.enqueue(20, command(42), 0ms), "retire enqueue failed"); eventually([&] { return queue.stats().inFlight == 1; });
+    const auto incarnation = queue.state(20)->incarnation; check(queue.removeActor(20), "retire failed");
+    check(queue.addActor(20, lp::initialState(5), true, 10), "reuse registration failed");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "retire timeout"); same(queue.state(20)->state, lp::initialState(5));
+    check(queue.state(20)->incarnation != incarnation && queue.state(20)->baseId == 10, "reused identity inherited incarnation");
+}
+void projectionInvalidationAndPause() {
+    lp::Deferred queue({.calculationPaused = true}); queue.addActor(20, lp::initialState(0));
+    const auto c = command(.5); queue.enqueue(20, c, 0ms); eventually([&] { return queue.stats().inFlight == 1; });
+    auto p = profile(); queue.requestProjection(20, p, false, 100, 0ms); queue.requestProjection(20, p, true, 101, 0ms);
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "projection replacement timeout");
+    auto result = queue.takeResults(1); check(result.size() == 1 && result[0].token == 101, "old profile/config published");
+    auto expected = queue.state(20)->state; const auto beforeReserve = expected.nutrition.reserve;
+    auto pause = command(.5, lp::CommandKind::advance); check(queue.setActive(20, false, pause, 0ms), "pause rejected");
+    check(!queue.enqueue(20, command(10), 0ms), "inactive activity admitted");
+    auto resume = command(100.5, lp::CommandKind::advance); check(queue.setActive(20, true, resume, 0ms), "resume rejected");
+    check(queue.waitIdle(10s), "pause/resume timeout");
+    expected.day += 100; expected.quotaDay = 100; expected.nutrition.day += 100;
+    for (auto& region : expected.regions) region.lastActiveDay += 100;
+    same(queue.state(20)->state, expected); check(queue.state(20)->state.nutrition.reserve == beforeReserve, "disabled interval charged nutrition");
+    const auto saved = queue.snapshot(); check(saved.actors[0].active && saved.actors[0].admissionActive, "selection persistence wrong");
+}
+void durableSelectionAndAtomicBatch() {
+    lp::Deferred queue({.maxActors = 2, .maxEvents = 3, .maxEventsPerActor = 2, .batchEvents = 1, .calculationPaused = true});
+    check(queue.addActor(20, lp::initialState(0)) && queue.addActor(21, lp::initialState(0)), "selection register failed");
+    check(queue.enqueue(20, command(1), 0ms) && queue.enqueue(20, command(2), 0ms), "selection event admit failed");
+    check(queue.setActive(20, false, command(3), 0ms) && queue.setActive(20, true, command(4), 0ms), "normal control reserve failed");
+    const auto before = lp::encodeDeferred(queue.snapshot());
+    const std::array<lp::SelectionChange, 2> changes{{{21, false, command(5)}, {20, false, command(5)}}};
+    check(!queue.setActiveBatch(changes, 0ms), "partially full batch accepted");
+    check(lp::encodeDeferred(queue.snapshot()) == before && queue.state(21)->active, "failed batch partly changed selection");
+    check(queue.deferPause(20, command(5), 0ms), "emergency cutoff not retained");
+    check(!queue.setActive(20, true, command(6), 0ms), "opposite transition bypassed emergency cutoff");
+    check(!queue.enqueue(20, command(6), 0ms), "activity admitted beyond durable cutoff");
+    const auto checkpoint = queue.snapshot(); check(checkpoint.actors[0].pendingPause && checkpoint.actors[0].pendingPause->day == 5, "durable cutoff absent from checkpoint");
+    check(!queue.state(20)->active && queue.state(20)->tailDay == 5, "tail timestamp/selection excludes durable cutoff");
+    const auto beforeRenew = lp::encodeDeferred(checkpoint);
+    check(queue.renewActor(20) && lp::encodeDeferred(queue.snapshot()) == beforeRenew, "renew lost durable emergency cutoff");
+    lp::DeferredCheckpoint restored; check(lp::decodeDeferred(lp::encodeDeferred(checkpoint), restored), "durable cutoff codec failed");
+    check(queue.restore(restored), "durable cutoff restore failed");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "durable cutoff drain timeout");
+    const auto final = queue.snapshot(); check(!queue.state(20)->active && queue.state(20)->state.day == 5 && !final.actors[0].pendingPause, "durable cutoff not folded exactly");
+    check(final.actors[0].committedSequence == 5, "durable cutoff duplicated/lost");
+    const auto reserve = queue.state(20)->state.nutrition.reserve;
+    check(queue.setActiveBatch(std::array<lp::SelectionChange, 2>{{{20, true, command(9)}, {21, false, command(9)}}}, 0ms), "drained atomic batch failed");
+    check(queue.waitIdle(10s), "drained batch timeout");
+    check(queue.state(20)->active && !queue.state(21)->active && queue.state(20)->state.nutrition.reserve == reserve, "atomic batch pause/resume state wrong");
+}
+void boundsAndControlReserve() {
+    lp::Deferred queue({.maxActors = 2, .maxEvents = 3, .maxEventsPerActor = 2, .batchEvents = 1, .calculationPaused = true});
+    check(queue.addActor(20, lp::initialState(0)) && queue.addActor(21, lp::initialState(0)), "bounded registration failed");
+    check(!queue.addActor(22, lp::initialState(0)), "actor bound ignored");
+    check(queue.enqueue(20, command(1), 0ms) && queue.enqueue(20, command(2), 0ms), "within bound failed");
+    const auto snapshot = lp::encodeDeferred(queue.snapshot()); check(!queue.enqueue(20, command(3), 0ms), "peractor bound ignored");
+    check(lp::encodeDeferred(queue.snapshot()) == snapshot, "rejected command mutated state");
+    check(queue.enqueue(21, command(1), 0ms), "third normal event rejected"); check(!queue.enqueue(21, command(2), 0ms), "global bound ignored");
+    for (const auto id : {20u, 21u}) { check(queue.setActive(id, false, command(3), 0ms), "reserved pause failed"); check(queue.setActive(id, true, command(4), 0ms), "reserved resume failed"); }
+    check(!queue.setActive(20, false, command(5), 0ms), "peractor controls unbounded");
+    auto invalid = command(4); invalid.day = std::numeric_limits<double>::quiet_NaN(); check(!queue.enqueue(21, invalid, 0ms), "NaN admitted");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "pressure drain timed out"); check(queue.stats().pending == 0, "admitted commands lost");
+    // Worst supported selection toggle: every tracked actor must retain an off/on
+    // boundary even when ordinary admission has reached its byte-budget limit.
+    lp::Deferred crowded({.calculationPaused = true});
+    for (std::uint32_t i = 1; i <= 4096; ++i) check(crowded.addActor(i, lp::initialState(0)), "4096 registration failed");
+    std::size_t accepted{};
+    for (unsigned round = 1; round <= 4; ++round) for (std::uint32_t i = 1; i <= 4096; ++i)
+        if (crowded.enqueue(i, command(round), 0ms)) ++accepted;
+    check(accepted > 0 && crowded.stats().rejected > 0, "normal queue pressure not reached");
+    for (std::uint32_t i = 1; i <= 4096; ++i) {
+        check(crowded.setActive(i, false, command(5), 0ms), "4096 reserved pause failed");
+        check(crowded.setActive(i, true, command(6), 0ms), "4096 reserved resume failed");
+    }
+    for (std::uint32_t i = 1; i <= 4096; ++i) check(crowded.deferPause(i, command(7), 0ms), "4096 emergency pause failed");
+    const auto bytes = lp::encodeDeferred(crowded.snapshot()); check(bytes.size() < 32 * 1024 * 1024, "save byte cap exceeded");
+    lp::DeferredCheckpoint restored; check(lp::decodeDeferred(bytes, restored), "full pressure checkpoint decode failed");
+    for (const auto& actor : restored.actors) check(actor.pendingPause && actor.pendingPause->day == 7 && !actor.admissionActive, "emergency cutoff missing from full pressure save");
+    crowded.setCalculationPaused(false); check(crowded.waitIdle(20s), "crowded queue drain timed out");
+    check(crowded.stats().commands == accepted + 12288, "admitted crowded events lost");
+}
+void earliestDeadlineAndIdle() {
+    lp::Deferred queue; queue.addActor(20, lp::initialState(0));
+    check(queue.enqueue(20, command(1), 100ms), "timed admission failed");
+    const auto begin = Clock::now();
+    for (unsigned i = 0; i < 16; ++i) { std::this_thread::sleep_for(10ms); check(queue.enqueue(20, command(1 + (i + 1) * .01), 100ms), "timed append failed"); }
+    check(queue.stats().jobs > 0 && Clock::now() - begin < 2s, "new observations indefinitely postponed due work");
+    check(queue.waitIdle(5s), "timed queue timeout"); const auto jobs = queue.stats().jobs;
+    std::this_thread::sleep_for(150ms); check(queue.stats().jobs == jobs, "idle worker polls/calculates actors without due work");
+    // Cancellation can erase the due-map entry while the worker is inside a
+    // timed wait. Exercise that resource boundary repeatedly from the producer.
+    for (unsigned i = 0; i < 500; ++i) {
+        check(queue.addActor(21, lp::initialState(0)), "timed lifetime register failed");
+        check(queue.enqueue(21, command(1), std::chrono::hours(24)), "far due enqueue failed");
+        if (i % 4 == 0) std::this_thread::yield();
+        check(queue.removeActor(21), "timed lifetime retire failed");
+    }
+    check(queue.waitIdle(5s), "timed cancellation left orphan due work");
+}
+void codecAndExtremeValidation() {
+    lp::Deferred queue({.maxActors = 1, .calculationPaused = true}); queue.addActor(20, lp::initialState(0));
+    auto c = command(1); c.units = 0;
+    c.rules.gain.fill(std::numeric_limits<double>::max()); c.rules.decay.fill(std::numeric_limits<double>::max());
+    c.rules.graceDays = std::numeric_limits<double>::max(); c.rules.dailyLimit = std::numeric_limits<double>::max();
+    c.activity.weights.fill(std::numeric_limits<double>::max()); c.activity.scale = std::numeric_limits<double>::max();
+    c.activity.energyPerUnit = std::numeric_limits<double>::max();
+    const auto empty = lp::encodeDeferred(queue.snapshot()); check(queue.enqueue(20, c, 0ms), "finite extreme command rejected");
+    const auto full = lp::encodeDeferred(queue.snapshot());
+    check(full.size() - empty.size() <= 1024, "worst numeric command exceeds charged byte bound");
+    lp::DeferredCheckpoint decoded; check(lp::decodeDeferred(full, decoded), "finite extreme command roundtrip failed");
+    for (std::size_t i = 0; i < full.size(); i += std::max<std::size_t>(1, full.size() / 100)) {
+        auto corrupt = full; corrupt[i] ^= 0x40; check(!lp::decodeDeferred(corrupt, decoded), "mutated envelope accepted");
+    }
+    auto invalid = queue.snapshot(); invalid.actors[0].committedSequence = std::numeric_limits<std::uint64_t>::max();
+    check(!queue.restore(invalid), "sequence overflow accepted");
+    invalid = queue.snapshot(); invalid.actors[0].pending[0].day = -1; check(!queue.restore(invalid), "negative event time accepted");
+    invalid = queue.snapshot(); invalid.actors[0].admissionActive = false; check(!queue.restore(invalid), "selection mismatch accepted");
+    auto oversized = std::vector<std::uint8_t>(32 * 1024 * 1024 + 1); check(!lp::decodeDeferred(oversized, decoded), "oversized envelope accepted");
+    queue.setCalculationPaused(false); check(queue.waitIdle(5s), "extreme worker timeout"); check(lp::valid(queue.state(20)->state), "finite extreme state corrupted");
+}
+double processCpuMilliseconds() {
+#ifdef _WIN32
+    FILETIME created{}, ended{}, kernel{}, user{};
+    if (GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user)) {
+        ULARGE_INTEGER k{}, u{}; k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime;
+        u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime; return (k.QuadPart + u.QuadPart) / 10000.0;
+    }
+#endif
+    return -1;
+}
+Json processMemory() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX memory{}; memory.cb = sizeof(memory);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+        return {{"workingSetBytes", memory.WorkingSetSize}, {"privateBytes", memory.PrivateUsage},
+            {"processLifetimePeakWorkingSetBytes", memory.PeakWorkingSetSize}};
+#endif
+    return nullptr;
+}
+double percentile(std::vector<double> values, double quantile) { std::sort(values.begin(), values.end()); return values[static_cast<std::size_t>((values.size() - 1) * quantile)]; }
+Json benchmark(const lp::Configuration& config) {
+    Json reports = Json::array();
+    for (const unsigned actors : {1u, 16u, 256u, 4096u}) {
+        lp::Deferred queue;
+        std::vector<std::shared_ptr<const lp::Profile>> profiles;
+        for (const auto* name : {"himbo", "cbbe", "3ba", "bhunp"}) profiles.push_back(std::make_shared<const lp::Profile>(config.profiles.at(name)));
+        for (std::uint32_t i = 1; i <= actors; ++i) check(queue.addActor(i, lp::initialState(0)), "benchmark register failed");
+        std::vector<lp::State> expected(actors, lp::initialState(0)); std::vector<std::optional<lp::SurvivalSample>> observations(actors);
+        std::vector<double> captureMicroseconds, admissionAttemptMicroseconds; std::size_t retries{};
+        const auto wallBegin = Clock::now(); const auto cpuBegin = processCpuMilliseconds();
+        const unsigned rounds = actors == 1 ? 4000 : actors == 16 ? 250 : 20;
+        for (unsigned round = 0; round < rounds; ++round) for (std::uint32_t i = 1; i <= actors; ++i) {
+            auto c = command((round + 1) * .1, round % 7 == 0 ? lp::CommandKind::food : lp::CommandKind::activity);
+            const auto captured = Clock::now();
+            while (true) {
+                const auto attempt = Clock::now(); const bool accepted = queue.enqueue(i, c, 0ms);
+                admissionAttemptMicroseconds.push_back(std::chrono::duration<double, std::micro>(Clock::now() - attempt).count());
+                if (accepted) break;
+                ++retries; check(Clock::now() - captured < 10s, "benchmark admission failed to drain"); std::this_thread::sleep_for(1ms);
+            }
+            captureMicroseconds.push_back(std::chrono::duration<double, std::micro>(Clock::now() - captured).count());
+            reference(expected[i - 1], observations[i - 1], c);
+            // Model bounded projection cadence, not one mesh update per event.
+            if (round % 4 == 3 || round + 1 == rounds) queue.requestProjection(i, profiles[(i - 1) % 4], true, 1, 0ms);
+        }
+        check(queue.waitIdle(30s), "benchmark drain timed out");
+        const auto elapsedMs = std::chrono::duration<double, std::milli>(Clock::now() - wallBegin).count();
+        const auto cpuMs = processCpuMilliseconds() - cpuBegin;
+        const auto stats = queue.stats();
+        for (std::uint32_t i = 1; i <= actors; ++i) same(queue.state(i)->state, expected[i - 1]);
+        const auto outputs = queue.takeResults(actors + 1); check(outputs.size() == actors, "benchmark results not coalesced per actor");
+        for (const auto& output : outputs) check(output.morphs == lp::evaluate(expected[output.id - 1], *output.profile, true), "benchmark profile mismatch");
+        const auto idleJobs = queue.stats().jobs; const auto idleCpuBegin = processCpuMilliseconds();
+        std::this_thread::sleep_for(250ms);
+        const auto idleCpuMs = processCpuMilliseconds() - idleCpuBegin; check(queue.stats().jobs == idleJobs, "benchmark idle jobs appeared");
+        reports.push_back({{"workload", "zero-delay burst stress"}, {"delayMilliseconds", 0}, {"actors", actors}, {"commands", stats.commands}, {"jobs", stats.jobs}, {"elapsedMs", elapsedMs},
+            {"processCpuMsIncludingSequentialReference", cpuMs}, {"workerComputeMs", stats.computeMilliseconds},
+            {"captureMicroseconds", {{"p50", percentile(captureMicroseconds, .5)}, {"p95", percentile(captureMicroseconds, .95)},
+                {"p99", percentile(captureMicroseconds, .99)}, {"max", *std::max_element(captureMicroseconds.begin(), captureMicroseconds.end())}}},
+            {"individualAdmissionAttemptMicroseconds", {{"p50", percentile(admissionAttemptMicroseconds, .5)}, {"p95", percentile(admissionAttemptMicroseconds, .95)},
+                {"p99", percentile(admissionAttemptMicroseconds, .99)}, {"max", *std::max_element(admissionAttemptMicroseconds.begin(), admissionAttemptMicroseconds.end())}}},
+            {"admissionRetries", retries}, {"belowNormalPriority", stats.lowPriority}, {"idle250msCpuMs", idleCpuMs},
+            {"idleJobs", queue.stats().jobs - idleJobs}, {"sequentialStateBitExact", true}, {"fourProfileOutputsExact", true}});
+    }
+    // Nominal two-second debounce: receive a burst, save without waiting for the
+    // worker, then verify the same admitted history after deferred integration.
+    {
+        constexpr std::uint32_t actors = 256; constexpr unsigned rounds = 20;
+        lp::Deferred queue;
+        std::vector<std::shared_ptr<const lp::Profile>> profiles;
+        for (const auto* name : {"himbo", "cbbe", "3ba", "bhunp"}) profiles.push_back(std::make_shared<const lp::Profile>(config.profiles.at(name)));
+        const auto memoryBefore = processMemory();
+        for (std::uint32_t i = 1; i <= actors; ++i) check(queue.addActor(i, lp::initialState(0)), "deferred benchmark register failed");
+        std::vector<lp::State> expected(actors, lp::initialState(0)); std::vector<std::optional<lp::SurvivalSample>> observations(actors);
+        std::vector<double> admissions;
+        const auto begin = Clock::now(); const auto cpuBegin = processCpuMilliseconds();
+        for (unsigned round = 0; round < rounds; ++round) for (std::uint32_t i = 1; i <= actors; ++i) {
+            const auto c = command((round + 1) * .1, round % 7 == 0 ? lp::CommandKind::food : lp::CommandKind::activity);
+            const auto admission = Clock::now(); check(queue.enqueue(i, c, 2000ms), "nominal deferred admission unexpectedly full");
+            admissions.push_back(std::chrono::duration<double, std::micro>(Clock::now() - admission).count());
+            reference(expected[i - 1], observations[i - 1], c);
+            if (round + 1 == rounds) check(queue.requestProjection(i, profiles[(i - 1) % 4], true, 2, 2000ms), "nominal projection failed");
+        }
+        const auto saveBegin = Clock::now(); const auto saved = queue.snapshot();
+        const auto snapshotMs = std::chrono::duration<double, std::milli>(Clock::now() - saveBegin).count();
+        const auto encodeBegin = Clock::now(); const auto bytes = lp::encodeDeferred(saved);
+        const auto encodeMs = std::chrono::duration<double, std::milli>(Clock::now() - encodeBegin).count();
+        const auto decodeBegin = Clock::now(); lp::DeferredCheckpoint decoded;
+        check(lp::decodeDeferred(bytes, decoded), "nominal save decode failed");
+        const auto decodeMs = std::chrono::duration<double, std::milli>(Clock::now() - decodeBegin).count();
+        const auto memoryWithCheckpoint = processMemory();
+        std::size_t savedPending{}; for (const auto& actor : saved.actors) savedPending += actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value());
+        check(queue.waitIdle(10s), "nominal deferred drain timeout");
+        for (std::uint32_t i = 1; i <= actors; ++i) same(queue.state(i)->state, expected[i - 1]);
+        auto outputs = queue.takeResults(actors + 1); check(outputs.size() == actors, "nominal outputs not coalesced");
+        for (const auto& output : outputs) check(output.morphs == lp::evaluate(expected[output.id - 1], *output.profile, true), "nominal profile mismatch");
+        const auto stats = queue.stats();
+        reports.push_back({{"workload", "nominal deferred burst with nonblocking save snapshot"}, {"delayMilliseconds", 2000},
+            {"actors", actors}, {"commands", stats.commands}, {"jobs", stats.jobs}, {"elapsedMs", std::chrono::duration<double, std::milli>(Clock::now() - begin).count()},
+            {"processCpuMsIncludingSequentialReferenceAndCodec", processCpuMilliseconds() - cpuBegin}, {"workerComputeMs", stats.computeMilliseconds},
+            {"individualAdmissionAttemptMicroseconds", {{"p50", percentile(admissions, .5)}, {"p95", percentile(admissions, .95)}, {"p99", percentile(admissions, .99)}, {"max", *std::max_element(admissions.begin(), admissions.end())}}},
+            {"checkpoint", {{"snapshotMs", snapshotMs}, {"encodeMs", encodeMs}, {"decodeMs", decodeMs}, {"bytes", bytes.size()}, {"savedPendingCommands", savedPending}}},
+            {"memoryBeforeActors", memoryBefore}, {"memoryWithQueuedHistoryAndCheckpointCopies", memoryWithCheckpoint}, {"memoryAfterDrain", processMemory()},
+            {"belowNormalPriority", stats.lowPriority}, {"sequentialStateBitExact", true}, {"fourProfileOutputsExact", true}});
+    }
+    return {{"schema", 2}, {"pass", true}, {"scope", "Actual native Deferred worker and Core; no engine/SKEE/frame-time qualification. Process CPU includes sequential oracle/producer and has coarse Windows accounting. Capture includes retries only in burst-producer timing; individualAdmissionAttempt excludes sleeps. Worker compute is wall time inside pure batch. Memory is the whole test process, not per-actor or game memory."}, {"workloads", reports}};
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        const auto resources = argc >= 4 ? std::filesystem::path(argv[3]) : std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "main/resources";
+        const auto config = lp::loadConfiguration(resources);
+        if (argc >= 3 && std::string_view(argv[1]) == "--benchmark") {
+            const auto report = benchmark(config); std::ofstream output(argv[2]); check(static_cast<bool>(output), "benchmark report open failed");
+            output << report.dump(2) << '\n'; check(static_cast<bool>(output), "benchmark report write failed"); std::cout << report.dump(2) << '\n'; return 0;
+        }
+        exactSequentialAndProfiles(config); inflightSaveAndLoad(); sessionTransitionsAndRetirement();
+        projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
+        std::cout << "Deferred: 8 groups passed; 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/batch, pressure, due/idle\n";
+        return 0;
+    } catch (const std::exception& e) { std::cerr << "Deferred test failure: " << e.what() << '\n'; return 1; }
+}
