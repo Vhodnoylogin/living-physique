@@ -16,7 +16,7 @@ Implemented boundaries:
 * `Config.cpp`: complete candidate validation; `Runtime.cpp` holds an immutable
   configuration; admitted commands retain resolved old rules through reload/load.
 * `ObservationInbox`: bounded pointer-free ordered receipts and a stable codec.
-  `Activity.hpp` classifiers and the existing Papyrus player API are adapters;
+  `Activity.hpp` classifiers and the player/actor-targeted Papyrus APIs are adapters;
   skill-XP changes are not inferred as activity.
 * `Deferred`: encapsulated per-save physiological state, pending commands, worker,
   generation/incarnation cancellation and immutable numerical results. Save owns

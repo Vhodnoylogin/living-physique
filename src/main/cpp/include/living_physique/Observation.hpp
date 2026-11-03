@@ -32,6 +32,14 @@ class ObservationInbox final {
 public:
     static constexpr std::size_t capacity = 1024;
     bool push(Observation observation);
+    // A deferred producer acknowledges the FIFO head only after all of its
+    // numerical commands were accepted (or it deliberately rejects the source).
+    // False or an exception retains the original receipt and participant counts.
+    template<class Accept> bool consumeFront(Accept&& accept) {
+        if (pending_.empty() || !accept(static_cast<const Observation&>(pending_.front()))) return false;
+        acknowledgeFront();
+        return true;
+    }
     std::vector<Observation> pop(std::size_t maximum);
     std::vector<Observation> snapshot() const;
     bool restore(std::span<const Observation> observations);
@@ -45,6 +53,7 @@ public:
     std::size_t size() const noexcept { return pending_.size(); }
     bool empty() const noexcept { return pending_.empty(); }
 private:
+    void acknowledgeFront() noexcept;
     std::deque<Observation> pending_;
     std::unordered_map<std::uint32_t, std::size_t> counts_;
 };

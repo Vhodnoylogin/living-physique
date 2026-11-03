@@ -9,6 +9,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #ifdef _WIN32
@@ -165,11 +166,11 @@ struct Deferred::Impl {
     ~Impl() { worker.request_stop(); cv.notify_all(); }
     void schedule(ActorId id, Record& actor, std::chrono::milliseconds delay) {
         const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
-        if (actor.scheduled) {
-            if (actor.due->first <= when) return;
-            due.erase(actor.due);
-        }
-        actor.due = due.emplace(when, id); actor.scheduled = true; cv.notify_all();
+        if (actor.scheduled && actor.due->first <= when) return;
+        // A failed node allocation must retain the old valid schedule/iterator.
+        const auto next = due.emplace(when, id);
+        if (actor.scheduled) due.erase(actor.due);
+        actor.due = next; actor.scheduled = true; cv.notify_all();
     }
     bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
         const bool boundary = control(c);
@@ -185,8 +186,22 @@ struct Deferred::Impl {
         if (c.day < day || actor.checkpoint.pending.size() >= actorLimit || pending >= limit ||
             (actors.size() + pending + 1) * chargedBytes > budget ||
             actor.checkpoint.pending.size() >= std::numeric_limits<std::uint64_t>::max() - actor.checkpoint.committedSequence) return reject();
-        actor.checkpoint.pending.push_back(c); actor.checkpoint.admissionActive = selection; ++pending;
-        schedule(id, actor, delay); return true;
+        // Prepare every allocation before committing an ordinary receipt. In
+        // particular, a first/earlier due-node allocation cannot throw after the
+        // command has entered pending and cause its caller to replay it.
+        static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand>);
+        std::multimap<Clock::time_point, ActorId> preparedDue;
+        const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
+        if (!actor.scheduled || actor.due->first > when) preparedDue.emplace(when, id);
+        auto& events = actor.checkpoint.pending;
+        if (events.size() == events.capacity()) events.reserve(std::max(events.size() + 1, events.capacity() * 2));
+        events.push_back(c); actor.checkpoint.admissionActive = selection; ++pending;
+        if (!preparedDue.empty()) {
+            if (actor.scheduled) due.erase(actor.due);
+            actor.due = due.insert(preparedDue.extract(preparedDue.begin()));
+            actor.scheduled = true;
+        }
+        cv.notify_all(); return true;
     }
     bool reject() { ++rejected; return false; }
     void run(std::stop_token stop) {
@@ -279,9 +294,81 @@ bool Deferred::addActor(ActorId id, const State& stateValue, bool active, std::u
     impl_->actors.emplace(id, std::move(record)); return true;
 }
 bool Deferred::enqueue(ActorId id, const DeferredCommand& command, std::chrono::milliseconds delay) {
+    if (!control(command)) {
+        const ActorCommand entry{id, command};
+        return enqueueBatch(std::span<const ActorCommand>{&entry, 1}, delay);
+    }
+    // Preserve the existing single-command control contract. Batch action
+    // receipts cannot change selection; the named selection APIs remain preferred.
     if (!commandValid(command)) return false;
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id);
     return found != impl_->actors.end() && impl_->admit(id, found->second, command, delay);
+}
+bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono::milliseconds delay) {
+    if (commands.size() > impl_->options.maxEvents) return false;
+    for (const auto& entry : commands)
+        if (!entry.id || control(entry.command) || !commandValid(entry.command)) return false;
+    std::scoped_lock lock(impl_->mutex);
+    if (commands.empty()) return true;
+    // Keep the common one-recipient path allocation-free beyond the existing
+    // queue/schedule storage. Both public entry points share its admission rules.
+    if (commands.size() == 1) {
+        const auto& entry = commands.front();
+        const auto found = impl_->actors.find(entry.id);
+        return found != impl_->actors.end() && impl_->admit(entry.id, found->second, entry.command, delay);
+    }
+    const auto count = commands.size();
+    const auto budget = payloadBudget - impl_->options.maxActors * 3 * chargedBytes;
+    if (impl_->pending > impl_->options.maxEvents || count > impl_->options.maxEvents - impl_->pending ||
+        (impl_->actors.size() + impl_->pending + count) * chargedBytes > budget) return impl_->reject();
+    struct Projected {
+        Impl::Record* record{};
+        std::size_t added{};
+        double day{};
+    };
+    std::unordered_map<ActorId, Projected> projected;
+    projected.reserve(std::min(count, impl_->actors.size()));
+    for (const auto& entry : commands) {
+        auto found = projected.find(entry.id);
+        if (found == projected.end()) {
+            const auto actor = impl_->actors.find(entry.id);
+            if (actor == impl_->actors.end()) return impl_->reject();
+            auto& checkpoint = actor->second.checkpoint;
+            if (!checkpoint.admissionActive || checkpoint.pendingPause) return impl_->reject();
+            found = projected.emplace(entry.id, Projected{&actor->second, 0, tailDay(checkpoint)}).first;
+        }
+        auto& next = found->second;
+        const auto& checkpoint = next.record->checkpoint;
+        if (entry.command.day < next.day || checkpoint.pending.size() + next.added >= impl_->options.maxEventsPerActor ||
+            checkpoint.pending.size() + next.added >= std::numeric_limits<std::uint64_t>::max() - checkpoint.committedSequence)
+            return impl_->reject();
+        ++next.added;
+        next.day = entry.command.day;
+    }
+    // Allocate all storage before changing a checkpoint or due entry. Commands
+    // contain only value fields; copies cannot fail once vector capacity exists.
+    // Prepared multimap nodes transfer into the live schedule without allocation.
+    static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand>);
+    std::multimap<Clock::time_point, ActorId> preparedDue;
+    const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
+    for (auto& [id, next] : projected) {
+        auto& actor = *next.record;
+        auto& events = actor.checkpoint.pending;
+        const auto required = events.size() + next.added;
+        if (required > events.capacity()) events.reserve(std::max(required, events.capacity() * 2));
+        if (!actor.scheduled || actor.due->first > when) preparedDue.emplace(when, id);
+    }
+    for (const auto& entry : commands) projected.at(entry.id).record->checkpoint.pending.push_back(entry.command);
+    impl_->pending += count;
+    while (!preparedDue.empty()) {
+        auto node = preparedDue.extract(preparedDue.begin());
+        auto& actor = *projected.at(node.mapped()).record;
+        if (actor.scheduled) impl_->due.erase(actor.due);
+        actor.due = impl_->due.insert(std::move(node));
+        actor.scheduled = true;
+    }
+    impl_->cv.notify_all();
+    return true;
 }
 bool Deferred::setActive(ActorId id, bool active, DeferredCommand boundary, std::chrono::milliseconds delay) {
     boundary.kind = active ? CommandKind::resume : CommandKind::pause;

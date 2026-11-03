@@ -60,9 +60,12 @@ be added to JSON; doing so does not create an engine detector for them.
   unrelated damage events do not train weapon regions.
 - `smithing` has **no automatic detector**. A cooperating integration can submit
   an actual craft through `LivingPhysique.SubmitActivity("smithing", 1.0)`.
+  `SubmitActivityFor(worker, "smithing", 1.0)` targets an actual NPC worker.
   The integration API also accepts configured activity IDs; it must supply
   truthful units. A successful API return means queued, not that uncapped load
   was accepted.
+  Real integration actions are processed in paused crafting menus too; waiting
+  in the menu is never submitted as exercise. See [the API](integration-api.md).
 
 Eligible selected living humanoids are observed while loaded. The player,
 companions and all NPCs have separate switches; all NPCs includes companions.

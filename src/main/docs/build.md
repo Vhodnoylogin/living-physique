@@ -91,6 +91,11 @@ with `LivingPhysique.psc`, `-f=<flags>`, `-i=<source directory>` and
 `-o=<target/papyrus>` as separate arguments, from `src/main/papyrus`. It creates
 the output directory and verifies that the compiler produced a refreshed Skyrim
 PEX. No game script directory is used as output.
+Actor-typed signatures require external Bethesda/SKSE script sources. Import
+search order is this product's `src/main/papyrus`, then the directories listed
+in optional `papyrusImports` (an array in build.local.json). Without that array,
+the flags file's parent directory is used. Imported scripts are neither copied
+into this repository nor emitted or redistributed by the packaging command.
 
 To build only the independent simulation/configuration layer:
 

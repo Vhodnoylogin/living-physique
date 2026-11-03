@@ -56,6 +56,7 @@ struct DeferredOptions {
     bool calculationPaused{}; // clock/event capture may continue while calculation is gated
 };
 struct SelectionChange { ActorId id{}; bool active{}; DeferredCommand boundary; };
+struct ActorCommand { ActorId id{}; DeferredCommand command; };
 class Deferred final {
 public:
     explicit Deferred(DeferredOptions options = {});
@@ -65,6 +66,11 @@ public:
     // False is explicit bounded backpressure. No command/state is partially admitted.
     bool addActor(ActorId id, const State& state, bool active = true, std::uint32_t baseId = 0);
     bool enqueue(ActorId id, const DeferredCommand& command,
+        std::chrono::milliseconds delay = std::chrono::milliseconds{2000});
+    // Atomic ordinary-action admission, including multiple commands for one
+    // actor. False retains every actor's original queue and scheduling. Selection
+    // controls use setActive/Batch; a multi-part receipt can safely retry this.
+    bool enqueueBatch(std::span<const ActorCommand> commands,
         std::chrono::milliseconds delay = std::chrono::milliseconds{2000});
     bool setActive(ActorId id, bool active, DeferredCommand boundary,
         std::chrono::milliseconds delay = std::chrono::milliseconds{2000});

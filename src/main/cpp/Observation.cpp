@@ -129,18 +129,21 @@ std::vector<Observation> ObservationInbox::pop(std::size_t maximum) {
     std::vector<Observation> result;
     result.reserve(maximum);
     while (result.size() < maximum) {
-        result.push_back(std::move(pending_.front()));
-        const auto& observation = result.back();
-        const auto decrement = [&](std::uint32_t id) {
-            if (!id) return;
-            const auto found = counts_.find(id);
-            if (!--found->second) counts_.erase(found);
-        };
-        decrement(observation.actor);
-        if (observation.target != observation.actor) decrement(observation.target);
-        pending_.pop_front();
+        result.push_back(pending_.front());
+        acknowledgeFront();
     }
     return result;
+}
+void ObservationInbox::acknowledgeFront() noexcept {
+    const auto& observation = pending_.front();
+    const auto decrement = [&](std::uint32_t id) {
+        if (!id) return;
+        const auto found = counts_.find(id);
+        if (!--found->second) counts_.erase(found);
+    };
+    decrement(observation.actor);
+    if (observation.target != observation.actor) decrement(observation.target);
+    pending_.pop_front();
 }
 std::vector<Observation> ObservationInbox::snapshot() const {
     return {pending_.begin(), pending_.end()};

@@ -17,10 +17,11 @@ public:
     void revert();
     void save(SKSE::SerializationInterface* serial);
     void load(SKSE::SerializationInterface* serial);
-    bool submit(std::string name, double units);
-    float condition(std::int32_t index);
-    float nutritionReserve();
-    std::string nutritionStatus();
+    bool submit(std::string name, double units, RE::FormID actor = 0x14);
+    float condition(std::int32_t index, RE::FormID actor = 0x14);
+    float nutritionReserve(RE::FormID actor = 0x14);
+    std::string nutritionStatus(RE::FormID actor = 0x14);
+    bool hasState(RE::FormID actor) const;
     bool isReady() const;
     void queueReload();
     RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent*, RE::BSTEventSource<RE::TESHitEvent>*) override;

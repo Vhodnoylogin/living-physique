@@ -28,6 +28,12 @@ identical live/reloaded timestamp assignment across midnight, schema corruption,
 malformed/deep JSON, invalid UTF-8 and 1000 arbitrary buffers. Scheduling tests the
 complete scope truth table and the production MorphQueue's fairness, coalescing,
 deletion and actor/time budgets with an explicit fake provider clock.
+Ordinary-action batch admission tests atomic two-actor pressure/retry, duplicate
+actor chronology, global/per-actor/byte/sequence bounds and unchanged checkpoints
+after refusal. Inbox acknowledgment tests repeated refusal and a throwing
+preparation callback. An integrated blocked-hit/API/food sequence crosses midnight
+with a full defender queue and a paired save/load; both actors match the exact
+sequential core result without missing or repeated training.
 
 Run the actual Release executable:
 

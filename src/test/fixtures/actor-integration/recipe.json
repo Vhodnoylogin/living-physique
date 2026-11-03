@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "plugin": "test_LivingPhysiqueActorIntegration.esp",
+  "script": "LPActorIntegrationQuest",
+  "masters": ["Skyrim.esm"],
+  "templates": {
+    "actor": {"type": "NPC_", "formId": "00013480", "editorId": "Faendal"},
+    "cell": {"type": "CELL", "formId": "00032AE7", "editorId": "QASmoke"}
+  },
+  "actors": [
+    {"name": "Trained", "baseLocalId": "000800", "referenceLocalId": "000900", "position": [-554, 1893, 6650]},
+    {"name": "Control", "baseLocalId": "000801", "referenceLocalId": "000901", "position": [-224, 1893, 6650]}
+  ],
+  "questLocalId": "000820",
+  "questEditorId": "LPActorIntegrationQuestRecord",
+  "actorFlags": 18,
+  "actorWeight": 100,
+  "omitActorSubrecords": ["SNAM", "COCT", "CNTO", "PKID", "VMAD", "DOFT", "SOFT", "TPTA", "TPLT"],
+  "activity": {"name": "smithing", "units": 100},
+  "note": "Original test-only recipe. Vanilla record templates are supplied externally; no game data is embedded in this source. Male Wood Elf bodies use the installed male body. No own mesh, skeleton, outfit or production ESP dependency is introduced."
+}

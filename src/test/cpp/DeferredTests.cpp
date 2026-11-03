@@ -160,6 +160,93 @@ void durableSelectionAndAtomicBatch() {
     check(queue.waitIdle(10s), "drained batch timeout");
     check(queue.state(20)->active && !queue.state(21)->active && queue.state(20)->state.nutrition.reserve == reserve, "atomic batch pause/resume state wrong");
 }
+void atomicOrdinaryAdmission() {
+    lp::Deferred queue({.maxActors = 2, .maxEvents = 8, .maxEventsPerActor = 2, .batchEvents = 1, .calculationPaused = true});
+    check(queue.addActor(20, lp::initialState(0)) && queue.addActor(21, lp::initialState(0)), "action batch register failed");
+    const auto first = command(1), second = command(2), hit = command(3), block = command(3);
+    check(queue.enqueue(21, first, 0ms) && queue.enqueue(21, second, 0ms), "fill target queue failed");
+    eventually([&] { return queue.stats().inFlight == 1; });
+    const std::array<lp::ActorCommand, 2> receipt{{{20, hit}, {21, block}}};
+    const auto before = lp::encodeDeferred(queue.snapshot());
+    const auto scheduled = queue.stats().scheduled;
+    check(!queue.enqueueBatch(receipt, 0ms), "full second recipient accepted batch");
+    check(lp::encodeDeferred(queue.snapshot()) == before && queue.state(20)->pending == 0,
+        "refused batch partially trained first recipient");
+    check(queue.stats().scheduled == scheduled, "refused batch changed scheduling");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "pre-retry drain failed");
+    check(queue.enqueueBatch(receipt, 0ms) && queue.waitIdle(10s), "same receipt retry failed");
+    auto expectedAttack = lp::initialState(0), expectedBlock = lp::initialState(0);
+    std::optional<lp::SurvivalSample> attackerHeld, blockerHeld;
+    reference(expectedAttack, attackerHeld, hit);
+    reference(expectedBlock, blockerHeld, first); reference(expectedBlock, blockerHeld, second); reference(expectedBlock, blockerHeld, block);
+    same(queue.state(20)->state, expectedAttack); same(queue.state(21)->state, expectedBlock);
+    const auto finished = queue.snapshot();
+    check(finished.actors[0].committedSequence == 1 && finished.actors[1].committedSequence == 3 && queue.stats().commands == 4,
+        "retried receipt duplicated or lost an action");
+
+    lp::Deferred repeated({.maxActors = 2, .maxEvents = 6, .maxEventsPerActor = 3, .calculationPaused = true});
+    check(repeated.addActor(20, lp::initialState(0)) && repeated.addActor(21, lp::initialState(0)), "repeated batch register failed");
+    const auto empty = lp::encodeDeferred(repeated.snapshot());
+    const std::array<lp::ActorCommand, 3> unordered{{{20, command(2)}, {21, command(1)}, {20, command(1)}}};
+    check(!repeated.enqueueBatch(unordered, 0ms) && lp::encodeDeferred(repeated.snapshot()) == empty,
+        "same-actor batch ignored chronological order");
+    const std::array<lp::ActorCommand, 3> ordered{{{20, command(1)}, {21, command(1)}, {20, command(2)}}};
+    check(repeated.enqueueBatch(ordered, 0ms), "ordered repeated-actor batch rejected");
+    const auto retained = lp::encodeDeferred(repeated.snapshot());
+    const auto unchanged = [&] { check(lp::encodeDeferred(repeated.snapshot()) == retained, "failed action batch changed checkpoint"); };
+    check(!repeated.enqueueBatch(std::array<lp::ActorCommand, 2>{{{20, command(3)}, {20, command(4)}}}, 0ms), "repeated actor exceeded per-actor limit"); unchanged();
+    check(!repeated.enqueueBatch(std::array<lp::ActorCommand, 2>{{{21, command(2)}, {99, command(2)}}}, 0ms), "unknown recipient accepted"); unchanged();
+    check(!repeated.enqueueBatch(std::array<lp::ActorCommand, 2>{{{21, command(2)}, {20, command(1)}}}, 0ms), "older second recipient accepted"); unchanged();
+    auto invalid = command(3); invalid.units = std::numeric_limits<double>::infinity();
+    check(!repeated.enqueueBatch(std::array<lp::ActorCommand, 2>{{{21, command(2)}, {20, invalid}}}, 0ms), "nonfinite batch action accepted"); unchanged();
+    check(!repeated.enqueueBatch(std::array<lp::ActorCommand, 2>{{{21, command(2)}, {20, command(3, lp::CommandKind::pause)}}}, 0ms), "action batch admitted selection control"); unchanged();
+    check(repeated.enqueueBatch({}, 0ms), "empty action batch must be a no-op"); unchanged();
+    repeated.setCalculationPaused(false); check(repeated.waitIdle(10s), "repeated batch drain failed");
+    auto repeatedExpected = lp::initialState(0); std::optional<lp::SurvivalSample> repeatedHeld;
+    reference(repeatedExpected, repeatedHeld, ordered[0].command); reference(repeatedExpected, repeatedHeld, ordered[2].command);
+    same(repeated.state(20)->state, repeatedExpected);
+
+    lp::Deferred global({.maxActors = 2, .maxEvents = 3, .maxEventsPerActor = 3, .calculationPaused = true});
+    check(global.addActor(20, lp::initialState(0)) && global.addActor(21, lp::initialState(0)), "global batch register failed");
+    check(global.enqueueBatch(std::array<lp::ActorCommand, 2>{{{20, command(1)}, {21, command(1)}}}, 0ms), "initial global batch failed");
+    const auto globalBefore = lp::encodeDeferred(global.snapshot());
+    check(!global.enqueueBatch(std::array<lp::ActorCommand, 2>{{{20, command(2)}, {21, command(2)}}}, 0ms) &&
+        lp::encodeDeferred(global.snapshot()) == globalBefore, "global batch capacity was not atomic");
+
+    // Sequence capacity is checked against the whole same-actor prefix, not
+    // separately against the unchanged original checkpoint for each entry.
+    lp::Deferred sequences({.maxActors = 2, .calculationPaused = true});
+    lp::DeferredCheckpoint sequenceCheckpoint;
+    for (const auto id : {20u, 21u}) {
+        lp::ActorCheckpoint actor; actor.id = id; actor.state = lp::initialState(0);
+        actor.committedSequence = std::numeric_limits<std::uint64_t>::max() - 1;
+        sequenceCheckpoint.actors.push_back(actor);
+    }
+    check(sequences.restore(sequenceCheckpoint), "sequence boundary restore failed");
+    const auto sequenceBefore = lp::encodeDeferred(sequences.snapshot());
+    check(!sequences.enqueueBatch(std::array<lp::ActorCommand, 3>{{{20, command(1)}, {21, command(1)}, {20, command(2)}}}, 0ms) &&
+        lp::encodeDeferred(sequences.snapshot()) == sequenceBefore, "batch overflowed sequence or partially admitted");
+    check(sequences.enqueueBatch(std::array<lp::ActorCommand, 2>{{{20, command(1)}, {21, command(1)}}}, 0ms), "last available sequence slots rejected");
+    sequences.setCalculationPaused(false); check(sequences.waitIdle(10s), "last sequence slots failed to drain");
+    for (const auto& actor : sequences.snapshot().actors)
+        check(actor.committedSequence == std::numeric_limits<std::uint64_t>::max(), "last sequence slot lost");
+
+    // At 4096 actors the byte reserve binds before maxEvents. Retain exactly one
+    // normal charged slot, then reject a two-recipient receipt without mutation.
+    lp::Deferred bytes({.calculationPaused = true});
+    lp::DeferredCheckpoint crowded;
+    for (std::uint32_t id = 1; id <= 4096; ++id) {
+        lp::ActorCheckpoint actor; actor.id = id; actor.state = lp::initialState(0);
+        actor.pending.assign(id <= 3071 ? 4 : 3, command(1));
+        crowded.actors.push_back(std::move(actor));
+    }
+    check(bytes.restore(crowded), "byte-pressure restore failed");
+    const auto byteBefore = lp::encodeDeferred(bytes.snapshot());
+    check(bytes.stats().pending == 15359, "byte-pressure fixture count wrong");
+    check(!bytes.enqueueBatch(std::array<lp::ActorCommand, 2>{{{1, command(2)}, {2, command(2)}}}, 0ms) &&
+        lp::encodeDeferred(bytes.snapshot()) == byteBefore, "byte reserve did not reject complete receipt");
+    check(bytes.enqueue(1, command(2), 0ms), "last normal byte slot rejected");
+}
 void boundsAndControlReserve() {
     lp::Deferred queue({.maxActors = 2, .maxEvents = 3, .maxEventsPerActor = 2, .batchEvents = 1, .calculationPaused = true});
     check(queue.addActor(20, lp::initialState(0)) && queue.addActor(21, lp::initialState(0)), "bounded registration failed");
@@ -347,8 +434,8 @@ int main(int argc, char** argv) {
             output << report.dump(2) << '\n'; check(static_cast<bool>(output), "benchmark report write failed"); std::cout << report.dump(2) << '\n'; return 0;
         }
         exactSequentialAndProfiles(config); inflightSaveAndLoad(); sessionTransitionsAndRetirement();
-        projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
-        std::cout << "Deferred: 8 groups passed; 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/batch, pressure, due/idle\n";
+        projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); atomicOrdinaryAdmission(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
+        std::cout << "Deferred: 9 groups passed; 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "Deferred test failure: " << e.what() << '\n'; return 1; }
 }

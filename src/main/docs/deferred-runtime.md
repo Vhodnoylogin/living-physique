@@ -28,6 +28,11 @@ flowchart LR
   never create one SKSE task per hit. The timer queues at most one pending pump;
   each pump drains a bounded number of receipts. Overflow is counted/logged,
   never an eviction of an earlier accepted receipt.
+  A receipt is acknowledged only after all its eligible numerical commands fit.
+  A blocked hit can train two actors: `enqueueBatch` admits both or neither.
+  Numerical backpressure retains the original FIFO head, day and participant
+  barriers; it does not remove and reconstruct the event. Optional projection is
+  requested after acknowledgment so an allocation failure cannot replay training.
 * `Runtime.cpp` owns game observation, selection, transient geometry/weak-handle
   witnesses, configuration lifetime and the application queue. Engine references,
   3D objects, SKEE interfaces and callbacks never enter numerical jobs.
@@ -95,6 +100,11 @@ are saved, and routine advancement is withheld for an actor while older receipts
 remain. Save also stamps any legacy unstamped receipts in the original inbox,
 so continuing the save and loading it use the same clock assignments. Resolved
 commands are ordered; an invalid/backwards command is refused and logged.
+The last safely sampled pause flag filters new hit receipts. A hit already in
+the inbox survives a subsequently paused pump, save and retry. Like the calendar
+sample, this pause witness may be stale during a stalled game task; it is not an
+engine-provided event timestamp. Explicit integration actions and consumed food
+are admitted in paused menus, where a real craft/meal may occur.
 
 Configuration reload first resolves earlier inbox receipts and queues old-rule
 time barriers. Scope changes are preflighted/admitted as an atomic batch; a
@@ -103,6 +113,9 @@ old-rule barriers are harmless elapsed-time reconciliations. A dismissed
 companion's OFF cutoff has a separate durable emergency slot if the ordinary
 control queue is full. No unsaved caller-side cutoff is used. An opposite resume
 waits until that cutoff folds; all newly accepted work then uses the new rules.
+If any earlier receipt still faces numerical backpressure, reload is refused
+before adding time barriers or changing its rules. Call reload again after the
+queue drains; it never silently reinterprets old receipts under a new catalogue.
 
 OFF clears only `LivingPhysique.esp`, stops action admission and preserves form.
 Resume excludes the disabled interval by rebasing state/nutrition time and each

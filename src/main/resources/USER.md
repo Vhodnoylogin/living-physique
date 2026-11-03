@@ -80,6 +80,15 @@ before removing a co-save-based development plugin.
 If the compiled Papyrus API is present, integrations may call
 LivingPhysique.SubmitActivity("smithing", 1.0) per actual craft, or define another
 activity in settings. Smithing has no automatic detector in this version.
+Use SubmitActivityFor(actor, "smithing", 1.0) for an actual NPC action;
+GetConditionFor(actor, region), GetNutritionReserveFor(actor) and
+GetNutritionSourceFor(actor) read its last calculated state. HasStateFor(actor)
+distinguishes an untracked actor from neutral condition. None is rejected.
+Actor switches still govern eligibility; integrations never enable a group.
+Actual integration actions may be reported from paused crafting menus.
+Submit only actions not already captured by the movement/hit adapters to avoid
+double credit. A queued receipt waits on bounded calculation backpressure;
+a blocked hit's defender and attacker receive credit together, once.
 ReloadConfiguration() re-reads validated JSON; consult LivingPhysique.log for
 errors. GetCondition(region) returns -1..1 for the six regions in the order arms,
 shoulders, chest, core, back, legs. GetNutritionReserve() returns -1..1 and

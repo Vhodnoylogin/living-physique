@@ -84,6 +84,32 @@ int main() {
             "Complete drain removes participant counts");
 
         {
+            lp::ObservationInbox retry;
+            check(retry.restore(sample), "Retry fixture");
+            const auto original = retry.snapshot();
+            for (unsigned attempt = 0; attempt < 3; ++attempt) {
+                check(!retry.consumeFront([&](const auto& receipt) {
+                    check(receipt == sample.front(), "Retry always sees the original FIFO head"); return false;
+                }), "Refusal not acknowledged");
+                check(retry.snapshot() == original && retry.pendingFor(0x14) == 3 &&
+                    retry.pendingFor(0xFF000123) == 2, "Refusal preserves receipt and both participants");
+            }
+            bool threw{};
+            try {
+                retry.consumeFront([](const auto&) -> bool { throw std::runtime_error("failed preparation"); });
+            } catch (const std::runtime_error&) { threw = true; }
+            check(threw, "Consumer exception did not escape");
+            check(retry.snapshot() == original, "Preparation exception preserves original receipt");
+            check(retry.consumeFront([](const auto&) { return true; }) && retry.size() == 3 &&
+                retry.pendingFor(0x14) == 2 && retry.pendingFor(0xFF000123) == 1,
+                "Success acknowledges exactly one receipt and both participant counts");
+            retry.clear();
+            bool called{};
+            check(!retry.consumeFront([&](const auto&) { called = true; return true; }) && !called,
+                "Empty inbox never invokes consumer");
+        }
+
+        {
             lp::ObservationInbox participants;
             auto self = hit(77); self.target = 77;
             auto targetOnly = hit(0); targetOnly.target = 88;

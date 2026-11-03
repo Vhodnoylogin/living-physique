@@ -34,6 +34,21 @@ bool registerPapyrus(RE::BSScript::IVirtualMachine* vm) {
     vm->RegisterFunction("GetNutritionSource", "LivingPhysique", +[](RE::StaticFunctionTag*) {
         return Runtime::get().nutritionStatus();
     });
+    vm->RegisterFunction("SubmitActivityFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor, std::string name, float units) {
+        return actor && Runtime::get().submit(std::move(name), units, actor->GetFormID());
+    });
+    vm->RegisterFunction("GetConditionFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor, std::int32_t region) {
+        return actor ? Runtime::get().condition(region, actor->GetFormID()) : 0.0F;
+    });
+    vm->RegisterFunction("GetNutritionReserveFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor) {
+        return actor ? Runtime::get().nutritionReserve(actor->GetFormID()) : 0.0F;
+    });
+    vm->RegisterFunction("GetNutritionSourceFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor) {
+        return actor ? Runtime::get().nutritionStatus(actor->GetFormID()) : std::string("off");
+    });
+    vm->RegisterFunction("HasStateFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor) {
+        return actor && Runtime::get().hasState(actor->GetFormID());
+    });
     vm->RegisterFunction("IsReady", "LivingPhysique", +[](RE::StaticFunctionTag*) { return Runtime::get().isReady(); });
     vm->RegisterFunction("ReloadConfiguration", "LivingPhysique", +[](RE::StaticFunctionTag*) { Runtime::get().queueReload(); });
     return true;

@@ -91,6 +91,10 @@ accepted. `smithing` is an API-defined activity without an automatic crafting
 detector in this version. Integrations may add activity definitions in JSON. GetCondition
 reads a synchronized snapshot; ReloadConfiguration validates a complete new
 catalogue before replacement. No ESP or start-game-enabled quest is needed.
+Actor-targeted `SubmitActivityFor` and snapshot queries use the same bounded
+scalar inbox and per-actor owner; the original calls still target the player.
+See [integration-api.md](integration-api.md) for eligibility, delayed results,
+paused crafting menus and avoiding duplicate automatic activity submissions.
 
 ## Morph projection and ownership
 

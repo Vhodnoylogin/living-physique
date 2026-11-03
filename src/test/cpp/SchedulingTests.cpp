@@ -102,6 +102,77 @@ int main() {
             return lp::encode(result);
         };
         check(chronological(false) == chronological(true), "Live/reloaded receipt backlog produces exact same state");
+        // A blocked hit fans out to two actors. If either numerical queue is
+        // full, keep the entire raw receipt (including its quota day) until both
+        // commands fit. Save/reload while refused must neither lose nor repeat it.
+        auto pressuredReceipts = [](bool reload) {
+            lp::Deferred simulation({4, 8, 2, 64, true});
+            lp::ObservationInbox inbox;
+            const auto initial = lp::initialState(0.99);
+            check(simulation.addActor(0x14, initial) && simulation.addActor(42, initial), "Pressure actors");
+            lp::DeferredCommand filler; filler.day = 0.99;
+            filler.nutrition.mode = lp::NutritionMode::standalone;
+            check(simulation.enqueue(42, filler) && simulation.enqueue(42, filler), "Fill defender queue");
+            lp::Activity melee; melee.weights[0] = 1; melee.energyPerUnit = 0.1;
+            lp::Activity block; block.weights[5] = 1; block.energyPerUnit = 0.2;
+            lp::Observation hit; hit.actor = 0x14; hit.target = 42; hit.blocked = true; hit.day = 0.99;
+            lp::Observation api; api.kind = lp::ObservationKind::activity;
+            api.actor = 42; api.activity = "smithing"; api.units = 0.25; api.day = 0.99;
+            lp::Observation meal; meal.kind = lp::ObservationKind::food;
+            meal.actor = 0x14; meal.source = 7; meal.day = 1.01;
+            check(inbox.push(hit) && inbox.push(api) && inbox.push(meal), "Pressure receipts");
+            auto commandsFor = [&](const lp::Observation& receipt) {
+                auto command = filler; command.day = receipt.day;
+                if (receipt.kind == lp::ObservationKind::hit) {
+                    command.kind = lp::CommandKind::activity; command.units = 1; command.activity = block;
+                    auto attack = command; attack.activity = melee;
+                    return std::vector<lp::ActorCommand>{{receipt.target, command}, {receipt.actor, attack}};
+                }
+                command.kind = receipt.kind == lp::ObservationKind::food ? lp::CommandKind::food : lp::CommandKind::activity;
+                command.units = receipt.units; command.activity = melee;
+                return std::vector<lp::ActorCommand>{{receipt.actor, command}};
+            };
+            const auto original = lp::encodeDeferred(simulation.snapshot());
+            const auto attempt = [&] { return inbox.consumeFront([&](const auto& receipt) {
+                return simulation.enqueueBatch(commandsFor(receipt), std::chrono::milliseconds(0));
+            }); };
+            check(!attempt() && !attempt(), "Full defender refuses whole hit on repeated pumps");
+            check(lp::encodeDeferred(simulation.snapshot()) == original && inbox.size() == 3 &&
+                inbox.pendingFor(0x14) == 2 && inbox.pendingFor(42) == 2,
+                "Refused hit changes neither actor and retains participant barriers");
+            if (reload) {
+                lp::DeferredCheckpoint checkpoint; std::vector<lp::Observation> receipts;
+                check(lp::decodeDeferred(original, checkpoint) &&
+                    lp::decodeObservations(lp::encodeObservations(inbox.snapshot()), receipts), "Pressure save decode");
+                check(simulation.restore(checkpoint) && inbox.restore(receipts), "Pressure paired reload");
+            }
+            simulation.setCalculationPaused(false);
+            check(simulation.waitIdle(std::chrono::seconds(5)), "Release initial pressure");
+            for (unsigned tries = 0; !inbox.empty() && tries < 20; ++tries) {
+                attempt();
+                check(simulation.waitIdle(std::chrono::seconds(5)), "Release transient pressure");
+            }
+            check(inbox.empty() && !inbox.pendingFor(0x14) && !inbox.pendingFor(42), "Every receipt eventually acknowledged");
+            auto fold = [](lp::State state, const lp::DeferredCommand& command) {
+                auto next = command.kind == lp::CommandKind::activity ?
+                    lp::trainActivity(state, command.day, command.units, command.activity, command.rules) :
+                    lp::advance(state, command.day, command.rules);
+                next.nutrition = lp::advanceNutrition(state.nutrition, command.day, command.nutrition, command.sample);
+                if (command.kind == lp::CommandKind::activity) next.nutrition = lp::expendNutrition(next.nutrition,
+                    command.day, command.units * command.activity.energyPerUnit, command.nutrition, command.sample);
+                if (command.kind == lp::CommandKind::food) next.nutrition = lp::feedNutrition(next.nutrition,
+                    command.day, command.units, command.nutrition, command.sample);
+                return next;
+            };
+            auto player = initial; auto npc = fold(fold(initial, filler), filler);
+            for (const auto& receipt : {hit, api, meal}) for (const auto& entry : commandsFor(receipt))
+                (entry.id == 0x14 ? player : npc) = fold(entry.id == 0x14 ? player : npc, entry.command);
+            check(lp::encode(simulation.state(0x14)->state) == lp::encode(player) &&
+                lp::encode(simulation.state(42)->state) == lp::encode(npc),
+                "Pressured hit/API/food match one chronological admission per actor exactly");
+            return std::make_pair(lp::encode(player), lp::encode(npc));
+        };
+        check(pressuredReceipts(false) == pressuredReceipts(true), "Pressure retry and paired save have identical physiology");
         std::cout << "Selection truth table and actual application queue budgets/fairness/coalescing passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -37,6 +37,14 @@ def build_papyrus(settings: dict) -> None:
     compiler = local_path(settings["papyrusCompiler"])
     flags = local_path(settings["papyrusFlags"])
     source = ROOT / "src/main/papyrus"
+    # Actor-typed API signatures resolve against external game script sources.
+    # Never vendor or emit these imported Bethesda/SKSE scripts into the package.
+    external_imports = settings.get("papyrusImports", [str(flags.parent)])
+    if not isinstance(external_imports, list) or any(not isinstance(value, str) or not value for value in external_imports):
+        raise ValueError("papyrusImports must be an array of script-source directory paths")
+    imports = [source, *(local_path(value) for value in external_imports)]
+    if any(not path.is_dir() for path in imports):
+        raise ValueError("Every papyrusImports path must be an existing script-source directory")
     for path in (compiler, flags, source / "LivingPhysique.psc"):
         if not path.is_file():
             raise ValueError(f"Required Papyrus input is missing: {path}")
@@ -45,7 +53,7 @@ def build_papyrus(settings: dict) -> None:
     compiled = destination / "LivingPhysique.pex"
     previous_write = compiled.stat().st_mtime_ns if compiled.exists() else None
     run([str(compiler), "LivingPhysique.psc", f"-f={flags}",
-         f"-i={source}", f"-o={destination}"], cwd=source)
+         f"-i={';'.join(str(path) for path in imports)}", f"-o={destination}"], cwd=source)
     if not compiled.is_file():
         raise ValueError(f"Papyrus compiler did not produce {compiled}")
     if compiled.stat().st_mtime_ns == previous_write:

@@ -40,3 +40,8 @@ compares CLAW and Living Physique and specifies numeric result storage. The
 background actor runtime is implemented; extracting a shared CLAW matrix kernel
 and compiling profiles into indexed projection buffers remain separate proposals.
 
+[Papyrus integrations](src/main/docs/integration-api.md) can report actual actions
+for the player or a selected NPC and read cached condition/nutrition snapshots.
+Bounded numerical backpressure retains event receipts; a blocked hit's two actor
+commands are admitted atomically before its receipt is acknowledged.
+

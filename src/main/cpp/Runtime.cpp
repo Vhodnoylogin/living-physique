@@ -3,6 +3,7 @@
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/Skee.hpp"
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -265,47 +266,68 @@ struct Runtime::Impl {
         view->observed = now;
         project(id, *view, actor, command.sample);
     }
-    void activity(RE::Actor* actor, std::string_view name, double units, double day) {
-        if (!usable(actor)) return;
-        auto* view = observeIdentity(actor, day);
-        if (!view || !view->desired) return;
+    struct ProjectionRequest { ActorId id{}; RE::Actor* actor{}; SurvivalSample sample; };
+    bool prepareActivity(RE::Actor* actor, std::string_view name, double units, double day,
+        std::array<ActorCommand, 2>& commands, std::array<ProjectionRequest, 2>& projections, std::size_t& count) {
+        if (!usable(actor) || !selectedActor(actor)) return true;
         const auto it = config->settings.activities.find(name);
-        if (it == config->settings.activities.end()) return;
+        if (it == config->settings.activities.end()) return true;
+        auto* view = observeIdentity(actor, day);
+        if (!view || !view->desired) return false; // bounded registration/resume backpressure
         const auto id = actor->GetFormID();
         auto command = boundary(day, id);
         command.kind = CommandKind::activity; command.units = units; command.activity = it->second;
-        if (!calculation.enqueue(id, command, delay())) warnBackpressure();
-        project(id, *view, actor, command.sample);
+        projections[count] = {id, actor, command.sample};
+        commands[count++] = {id, std::move(command)};
+        return true;
     }
-    void drainObservations(std::size_t maximum, double budget, double day, bool isPaused) {
+    void drainObservations(std::size_t maximum, double budget, double day) {
         const auto started = milliseconds();
         for (std::size_t i = 0; i < maximum && !inbox.empty() && milliseconds()-started < budget; ++i) {
-            auto receipt = std::move(inbox.pop(1).front());
-            const auto capturedDay = receipt.day < 0 ? day : std::min(day, receipt.day);
-            if (receipt.kind == ObservationKind::hit) {
-                if (isPaused) continue;
-                if (receipt.target && receipt.target != receipt.actor && receipt.blocked)
-                    activity(RE::TESForm::LookupByID<RE::Actor>(receipt.target), "block", 1, capturedDay);
-                if (receipt.actor && receipt.target != receipt.actor) {
-                    const auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(receipt.source);
-                    const auto name = combatActivity(weapon && weapon->IsRanged(), weapon && weapon->IsMelee(),
-                        receipt.source == 0, receipt.power, receipt.bash);
-                    if (!name.empty()) activity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), name, 1, capturedDay);
+            // One receipt can address at most two participants. Fixed stack
+            // storage avoids two temporary heap buffers in the game-task pump.
+            std::array<ProjectionRequest, 2> projections;
+            std::size_t count{};
+            const bool consumed = inbox.consumeFront([&](const Observation& receipt) {
+                const auto capturedDay = receipt.day < 0 ? day : std::min(day, receipt.day);
+                std::array<ActorCommand, 2> commands;
+                if (receipt.kind == ObservationKind::hit) {
+                    if (receipt.target && receipt.target != receipt.actor && receipt.blocked &&
+                        !prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.target), "block", 1, capturedDay,
+                            commands, projections, count)) return false;
+                    if (receipt.actor && receipt.target != receipt.actor) {
+                        const auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(receipt.source);
+                        const auto name = combatActivity(weapon && weapon->IsRanged(), weapon && weapon->IsMelee(),
+                            receipt.source == 0, receipt.power, receipt.bash);
+                        if (!name.empty() && !prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), name,
+                            1, capturedDay, commands, projections, count)) return false;
+                    }
+                } else if (receipt.kind == ObservationKind::activity) {
+                    // Explicit integrations report completed actions, including a
+                    // craft in a paused menu. They never synthesize movement time.
+                    if (!prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), receipt.activity,
+                        receipt.units, capturedDay, commands, projections, count)) return false;
+                } else {
+                    auto* actor = RE::TESForm::LookupByID<RE::Actor>(receipt.actor);
+                    const auto* food = RE::TESForm::LookupByID<RE::AlchemyItem>(receipt.source);
+                    if (!usable(actor) || !selectedActor(actor) || !food || !food->IsFood()) return true;
+                    auto* view = observeIdentity(actor, capturedDay);
+                    if (!view || !view->desired) return false;
+                    auto command = boundary(capturedDay, receipt.actor);
+                    command.kind = CommandKind::food; command.units = config->settings.nutrition.foodPortion;
+                    projections[count] = {receipt.actor, actor, command.sample};
+                    commands[count++] = {receipt.actor, std::move(command)};
                 }
-            } else if (receipt.kind == ObservationKind::activity) {
-                if (!isPaused) activity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), receipt.activity, receipt.units, capturedDay);
-            } else {
-                auto* actor = RE::TESForm::LookupByID<RE::Actor>(receipt.actor);
-                const auto* food = RE::TESForm::LookupByID<RE::AlchemyItem>(receipt.source);
-                if (!usable(actor) || !food || !food->IsFood()) continue;
-                auto eventDay = capturedDay;
-                auto* view = observeIdentity(actor, eventDay);
-                if (!view || !view->desired) continue;
-                auto command = boundary(eventDay, receipt.actor);
-                command.kind = CommandKind::food; command.units = config->settings.nutrition.foodPortion;
-                if (!calculation.enqueue(receipt.actor, command, delay())) warnBackpressure();
-                project(receipt.actor, *view, actor, command.sample);
-            }
+                // A blocked hit may train both defender and attacker. A single
+                // all-or-nothing admission avoids partial credit on every retry.
+                if (!calculation.enqueueBatch(std::span{commands}.first(count), delay())) { warnBackpressure(); return false; }
+                return true;
+            });
+            if (!consumed) break; // retain original FIFO head, timestamp and participants
+            // Numerical admission has committed and the receipt is acknowledged.
+            // Projection allocation failure must not replay physiological actions.
+            for (const auto& request : std::span{projections}.first(count))
+                project(request.id, views.at(request.id), request.actor, request.sample);
         }
     }
     ApplyDisposition apply(const ApplyRequest& request) {
@@ -353,7 +375,7 @@ struct Runtime::Impl {
         lastDay = std::max(lastDay, day);
         const auto& scheduling = config->settings.scheduling;
         const bool isPaused = paused();
-        drainObservations(scheduling.captureActorsPerTick, scheduling.captureBudgetMilliseconds, day, isPaused);
+        drainObservations(scheduling.captureActorsPerTick, scheduling.captureBudgetMilliseconds, day);
         if (isPaused) { if (!wasPaused) ++motionEpoch; wasPaused = true; return; }
         wasPaused = false;
         if (now - lastCapture >= std::chrono::duration<double>(config->settings.tickSeconds)) {
@@ -440,7 +462,11 @@ bool Runtime::configure() {
         std::scoped_lock lock(impl_->mutex);
         const auto day = impl_->ready ? gameDay() : -1;
         if (impl_->config && impl_->ready && day >= 0) {
-            impl_->drainObservations(ObservationInbox::capacity, std::numeric_limits<double>::infinity(), day, paused());
+            impl_->drainObservations(ObservationInbox::capacity, std::numeric_limits<double>::infinity(), day);
+            if (!impl_->inbox.empty()) {
+                SKSE::log::warn("Configuration reload deferred: earlier receipts still await numerical admission");
+                return false;
+            }
             impl_->lastDay = std::max(impl_->lastDay, day);
             // Ordered old-config barriers: accepted actions retain their own rules.
             for (const auto id : impl_->tracked) {
@@ -528,6 +554,7 @@ void Runtime::beginSession(bool fresh) {
             SKSE::log::error("Pending observation is newer than game save; session disabled"); return;
         }
         impl_->lastDay = day;
+        impl_->wasPaused = paused();
         impl_->lastCapture = Clock::time_point{};
         impl_->lastApplication = Clock::now();
         impl_->ready = true;
@@ -616,32 +643,42 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
     }
     if (!impl_->inbox.restore(remappedReceipts)) impl_->corrupt = true;
 }
-bool Runtime::submit(std::string name, double units) {
+bool Runtime::submit(std::string name, double units, RE::FormID actor) {
     const auto epoch = impl_->generation.load();
     std::scoped_lock lock(impl_->mutex);
     if (epoch != impl_->generation || !std::isfinite(units) || units <= 0 || units > 10000 || !impl_->ready || !impl_->config ||
-        !impl_->config->settings.enabled || !impl_->config->settings.actors.player ||
+        !actor || !impl_->config->settings.enabled || (actor == playerID ? !impl_->config->settings.actors.player :
+            !impl_->config->settings.actors.companions && !impl_->config->settings.actors.allNPCs) ||
         !impl_->config->settings.activities.contains(name)) return false;
     Observation receipt;
-    receipt.kind = ObservationKind::activity; receipt.actor = playerID;
+    receipt.kind = ObservationKind::activity; receipt.actor = actor;
     receipt.activity = std::move(name); receipt.units = units; receipt.day = impl_->lastDay;
     if (impl_->inbox.push(std::move(receipt))) return true;
     impl_->warnBackpressure(); return false;
 }
-float Runtime::condition(std::int32_t index) {
-    const auto state = impl_->calculation.state(playerID);
+float Runtime::condition(std::int32_t index, RE::FormID actor) {
+    const auto state = impl_->calculation.state(actor);
     return state && index >= 0 && static_cast<std::size_t>(index) < regionCount ?
         static_cast<float>(state->state.regions[static_cast<std::size_t>(index)].condition) : 0;
 }
-float Runtime::nutritionReserve() {
-    const auto state = impl_->calculation.state(playerID);
+float Runtime::nutritionReserve(RE::FormID actor) {
+    const auto state = impl_->calculation.state(actor);
     return state ? static_cast<float>(state->state.nutrition.reserve) : 0;
 }
-std::string Runtime::nutritionStatus() {
+std::string Runtime::nutritionStatus(RE::FormID actor) {
     std::scoped_lock lock(impl_->mutex);
-    return impl_->config && impl_->config->settings.enabled && impl_->config->settings.actors.player ?
-        std::string(nutritionSourceName(nutritionSource(impl_->config->settings.nutrition, impl_->playerSurvival))) : "off";
+    if (!actor || !impl_->config || !impl_->config->settings.enabled) return "off";
+    if (actor != playerID) {
+        const auto state = impl_->calculation.state(actor);
+        if (!state || !state->active) return "off";
+    }
+    const auto found = impl_->views.find(actor);
+    const bool companion = found != impl_->views.end() && found->second.companion;
+    if (!selected(impl_->config->settings.actors, actor == playerID, companion)) return "off";
+    return std::string(nutritionSourceName(nutritionSource(impl_->config->settings.nutrition,
+        actor == playerID ? impl_->playerSurvival : SurvivalSample{})));
 }
+bool Runtime::hasState(RE::FormID actor) const { return actor && impl_->calculation.state(actor).has_value(); }
 bool Runtime::isReady() const { std::scoped_lock lock(impl_->mutex); return impl_->ready && impl_->skee.available(); }
 void Runtime::queueReload() {
     const auto epoch = impl_->generation.load();
@@ -650,8 +687,9 @@ void Runtime::queueReload() {
 RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESHitEvent* event, RE::BSTEventSource<RE::TESHitEvent>*) {
     const auto epoch = impl_->generation.load();
     if (!event || !impl_->ready) return RE::BSEventNotifyControl::kContinue;
-    // Event sources provide no game timestamp. Copy scalar receipts only. The
-    // bounded game-task drain resolves their identity and stamps admission time.
+    // Event sources provide no game timestamp. Copy scalar receipts only; use
+    // the last safe clock/pause sample. A later paused pump cannot erase a hit
+    // already waiting on numerical backpressure.
     Observation receipt;
     receipt.actor = event->cause ? event->cause->GetFormID() : 0;
     receipt.target = event->target ? event->target->GetFormID() : 0;
@@ -660,7 +698,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESHitEvent* event, RE:
     receipt.power = event->flags.all(RE::TESHitEvent::Flag::kPowerAttack);
     receipt.bash = event->flags.all(RE::TESHitEvent::Flag::kBashAttack);
     std::scoped_lock lock(impl_->mutex);
-    if (!impl_->ready || epoch != impl_->generation || !impl_->config || !impl_->config->settings.enabled)
+    if (!impl_->ready || epoch != impl_->generation || !impl_->config || !impl_->config->settings.enabled || impl_->wasPaused)
         return RE::BSEventNotifyControl::kContinue;
     const auto& scope = impl_->config->settings.actors;
     if (!scope.allNPCs && !scope.companions &&

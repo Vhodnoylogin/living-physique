@@ -12,6 +12,17 @@ Float Function GetCondition(Int region) Global Native
 Float Function GetNutritionReserve() Global Native
 ; "off", "standalone", "survival", or "unavailable"; synchronized snapshot.
 String Function GetNutritionSource() Global Native
+
+; Actor-targeted equivalents. None is rejected; the old calls target the player.
+; Submission queues an actual action, including a craft in a paused menu.
+; The game task still checks living/loaded humanoid identity and actor switches.
+Bool Function SubmitActivityFor(Actor subject, String activity, Float units = 1.0) Global Native
+Float Function GetConditionFor(Actor subject, Int region) Global Native
+Float Function GetNutritionReserveFor(Actor subject) Global Native
+String Function GetNutritionSourceFor(Actor subject) Global Native
+; Distinguishes an untracked actor from a tracked neutral condition (zero).
+; Queries read the last computed snapshot and never force a calculation.
+Bool Function HasStateFor(Actor subject) Global Native
 Bool Function IsReady() Global Native
 
 ; Atomic validation: a malformed file leaves the previous configuration active.
