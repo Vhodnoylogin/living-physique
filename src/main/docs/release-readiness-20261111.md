@@ -1,0 +1,74 @@
+# First-release readiness
+
+Reviewed on 2026-11-11. Living Physique 0.2.0 remains an unpublished development
+candidate. The existing runtime-only packager produces a private installation
+archive, including the native DLL, compiled Papyrus API, settings, five profile
+files, required notices and user instructions. The UNP file is explicitly
+unsupported. Supported authored morph families are HIMBO, CBBE, 3BA and BHUNP.
+Body selection is global by sex. No body assets, source archive, compiler,
+test scene or Morphbench plugin belongs in that runtime archive.
+
+## Current evidence
+
+- The native SE/AE/VR CommonLib target builds. Six CTest suites pass, including
+  exact-zero SKEE write policy, temporary form eligibility and actual Deferred
+  pause, denied training, checkpoint roundtrip and restored projection.
+- The LP Morphbench plugin compiles the same portable source and pinned CLAW
+  Projection.h. Its latest measured 1,225 native and 1,225 WASM requests matched
+  exactly. Four body families passed actual Chromium/public-SDK deformation,
+  unchanged baseline, state roundtrip and detraining checks. Twelve editor checks
+  passed, including immediate matrix updates and native configuration export.
+- Earlier SE stock player-only locomotion and explicit NPC API scenarios
+  established regional development, owned SKEE writes, an unchanged control,
+  foreign key preservation and save/load. Their manifests retain the earlier DLL
+  identity, so they are inherited feature evidence rather than an exact-package
+  retest of the current build.
+- Current DLL SHA256
+  `2f7da01df92d7342dd5722c031b6f76ce975f055c5564e654b0f860fadb5e8b1`
+  passed SE run `20261111-161842-ee13ea`. The owned ArmsBiceps contribution
+  decreased from `0.0035000001080334187` through `0.0014960457338020205` to zero.
+  Its own key was absent at zero, while the independent provider key remained
+  at `0.4000000059604645`. The run passed and restoration completed.
+- The same DLL passed joint run `20261111-161116-c5bff9`. A human contribution
+  `0.0035000001080334187` remained readable in wolf form and after save/load.
+  Returning to human form restored condition `0.017500000074505806` and the same
+  owned contribution. The foreign contribution survived. Five resulting CLAW
+  morph values matched its actual Morphbench WASM exactly. The run passed and
+  restoration completed.
+
+Raw records reside under the workspace Builds directories
+`living-physique-first-release`, `living-physique-zero-fix-20261111` and
+`claw-lp-repair-20261111`. A private package readiness manifest records their
+hashes. These directories remain external to source Git.
+
+## Remaining qualification
+
+The following behavior needs actual game scenarios before broad acceptance
+claims. Its implemented numerical and queue contracts already have offline
+coverage.
+
+- Automatic melee/archery/block delivery and separate locomotion-mode exclusion
+  controls, including mounted, airborne, paused and teleport boundaries.
+- Consumed food in inventory menus, exercise expenditure after the muscle cap,
+  NPC nutrition and enabled Bethesda Survival timing.
+- Companion frameworks, large NPC discovery, streaming/deletion and reference
+  recycling, scope changes and rapid profile/configuration transitions.
+- Female CBBE/3BA/BHUNP equipped-body and outfit behavior. The actual runtime
+  cases above use HIMBO and a focused regression profile. Morphbench tests
+  establish deformation of the exact external fixed-NIF fixtures.
+- Skyrim AE and VR execution, first-person views and room-scale movement.
+
+Automatic smithing completion, an MCM and an actor-specific body-family resolver
+remain future features. Smithing currently uses the explicit Papyrus integration
+API. Plain UNP Renewal remains unsupported until suitable morph inputs exist.
+The first release can document those boundaries without adding these features.
+
+## Publication state
+
+A retained Nexus editor screenshot from 2026-11-11 shows an unpublished Living
+Physique draft. This local audit does not verify its current remote settings,
+requirements, uploaded files or mod ID. No public release is authorized by the
+current first-release preparation task. The current private archive supersedes
+the earlier RC4 archive, whose DLL predates the exact-zero and form-suspension
+fixes. Refresh the draft file, user-facing feature scope and changelog from this
+candidate before an eventual owner-authorized publication.

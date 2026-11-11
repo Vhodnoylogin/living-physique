@@ -40,6 +40,10 @@ compares CLAW and Living Physique and specifies numeric result storage. The
 background actor runtime uses CLAW's pinned portable projection primitives.
 Both the native simulation and Morphbench workbench consume the same header.
 
+The [first-release readiness record](src/main/docs/release-readiness-20261111.md)
+records the qualified SE scenarios, current private package scope and remaining
+game coverage. The initial Nexus draft remains unpublished.
+
 [Papyrus integrations](src/main/docs/integration-api.md) can report actual actions
 for the player or a selected NPC and read cached condition/nutrition snapshots.
 Bounded numerical backpressure retains event receipts; a blocked hit's two actor

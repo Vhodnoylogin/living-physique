@@ -77,6 +77,12 @@ disabled time is excluded; unloaded selected actors instead catch up elapsed
 time when observed again. Back up saves
 before removing a co-save-based development plugin.
 
+A tracked human temporarily taking a nonhumanoid form pauses training and keeps
+its human morph contributions available to consumers such as CLAW. Returning to
+a supported human form resumes the saved condition and excludes the transformed
+interval. This suspension survives save/load. Disabled scopes, death and an
+unsupported selected profile still clear Living Physique's contributions.
+
 If the compiled Papyrus API is present, integrations may call
 LivingPhysique.SubmitActivity("smithing", 1.0) per actual craft, or define another
 activity in settings. Smithing has no automatic detector in this version.
