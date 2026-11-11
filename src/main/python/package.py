@@ -84,11 +84,20 @@ def main() -> int:
     profiles = sorted((resources / "profiles").glob("*.json"))
     if not profiles:
         raise ValueError("At least one authored profile JSON is required")
+    included_profiles = 0
     for profile in profiles:
         data = read_required(profile)
-        if not isinstance(json.loads(data), dict):
+        definition = json.loads(data)
+        if not isinstance(definition, dict):
             raise ValueError(f"Profile must contain a JSON object: {profile}")
+        if type(definition.get("supported")) is not bool:
+            raise ValueError(f"Profile must declare boolean support: {profile}")
+        if not definition["supported"]:
+            continue
         payload[f"SKSE/Plugins/LivingPhysique/profiles/{profile.name}"] = data
+        included_profiles += 1
+    if not included_profiles:
+        raise ValueError("At least one supported body profile is required")
     notices = resources / "NOTICES"
     if notices.is_file():
         payload["NOTICES.txt"] = read_required(notices)

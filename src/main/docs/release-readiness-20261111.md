@@ -2,9 +2,11 @@
 
 Reviewed on 2026-11-11. Living Physique 0.2.0 remains an unpublished development
 candidate. The existing runtime-only packager produces a private installation
-archive, including the native DLL, compiled Papyrus API, settings, five profile
-files, required notices and user instructions. The UNP file is explicitly
-unsupported. Supported authored morph families are HIMBO, CBBE, 3BA and BHUNP.
+archive, including the native DLL, compiled Papyrus API, settings, four supported
+profile files, required notices and user instructions. Supported authored morph
+families are HIMBO, CBBE, 3BA and BHUNP. The explicitly unsupported UNP catalogue
+entry remains a source input for the development workbench's disabled option and
+configuration rejection tests. It is omitted from the runtime archive.
 Body selection is global by sex. No body assets, source archive, compiler,
 test scene or Morphbench plugin belongs in that runtime archive.
 
