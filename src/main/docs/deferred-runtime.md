@@ -123,6 +123,15 @@ region's grace timestamp. Daily load is preserved at resume; the next calendar
 day replenishes quota normally. A disabled actor does not accumulate exercise,
 food, hunger or decline for the excluded gap. Missing 3D alone is not OFF.
 
+A tracked human temporarily changing to a nonhumanoid form suspends training and
+retains its numeric human SKEE contributions. Consumers can still read those
+source values while applying their own transformed-body targets. Suspension uses
+the same durable pause/resume clock barriers and survives save/load. Returning to
+a supported human form resumes the stored condition and excludes the suspended
+interval. Opting out, death, an unsupported selected profile or a changed logical
+actor identity still retires or clears the owned contributions. Actors first
+encountered as nonhumanoids do not acquire a human source record.
+
 ## Scheduling and bounds
 
 The worker blocks on a condition variable when idle. Windows below-normal

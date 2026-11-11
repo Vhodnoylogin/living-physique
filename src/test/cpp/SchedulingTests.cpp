@@ -1,4 +1,5 @@
 #include "living_physique/MorphQueue.hpp"
+#include "living_physique/ActorEligibility.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/SessionClock.hpp"
 #include <iostream>
@@ -7,9 +8,67 @@
 
 namespace {
 void check(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+
+void temporaryFormSuspensionRetainsHistory()
+{
+    using Eligibility = lp::ActorEligibility;
+    struct Case { lp::ActorEligibilityInputs input; Eligibility expected; };
+    const Case cases[]{
+        {{true, true, true, true, false}, Eligibility::active},
+        {{true, true, true, true, true}, Eligibility::active},
+        {{true, true, false, true, true}, Eligibility::suspended},
+        {{true, true, false, true, false}, Eligibility::excluded},
+        {{false, true, false, true, true}, Eligibility::excluded},
+        {{true, false, false, true, true}, Eligibility::excluded},
+        {{true, true, false, false, true}, Eligibility::excluded},
+        {{true, true, true, false, true}, Eligibility::excluded},
+    };
+    for (const auto& test : cases)
+        check(lp::actorEligibility(test.input) == test.expected, "Actor form cleanup policy");
+
+    auto human = lp::initialState(10);
+    human.regions[0].condition = 0.0175;
+    human.regions[0].dailyLoad = 0.25;
+    const auto profile = std::make_shared<lp::Profile>();
+    profile->id = "fixture";
+    lp::MorphRule arm;
+    arm.name = "ArmsBiceps"; arm.above[0] = 0.2; arm.maximum = 0.2;
+    profile->morphs.push_back(arm);
+    const auto source = lp::evaluate(human, *profile);
+    lp::Deferred simulation;
+    check(simulation.addActor(42, human, true, 7), "Tracked human source registered");
+    lp::DeferredCommand boundary; boundary.day = 10;
+    check(simulation.setActive(42, false, boundary, std::chrono::milliseconds(0)), "Temporary form pauses training");
+    check(simulation.waitIdle(std::chrono::seconds(5)), "Temporary form pause folds");
+    const auto suspended = simulation.state(42);
+    check(suspended && !suspended->active && lp::evaluate(suspended->state, *profile) == source,
+        "Suspension retains exact human source values");
+    lp::DeferredCommand activity; activity.kind = lp::CommandKind::activity;
+    activity.day = 20; activity.units = 1; activity.activity.weights[0] = 1;
+    check(!simulation.enqueue(42, activity, std::chrono::milliseconds(0)),
+        "Suspended nonhuman form cannot train");
+
+    lp::DeferredCheckpoint checkpoint;
+    check(lp::decodeDeferred(lp::encodeDeferred(simulation.snapshot()), checkpoint), "Suspended checkpoint roundtrip");
+    lp::Deferred restored;
+    check(restored.restore(checkpoint), "Suspended history restored");
+    boundary.day = 100;
+    check(restored.setActive(42, true, boundary, std::chrono::milliseconds(0)), "Human form resumes saved history");
+    check(restored.requestProjection(42, profile, false, 5, std::chrono::milliseconds(0)), "Resumed source projection");
+    check(restored.waitIdle(std::chrono::seconds(5)), "Human form resume folds");
+    const auto resumed = restored.state(42);
+    check(resumed && resumed->active && resumed->baseId == 7 && resumed->state.day == 100 &&
+        resumed->state.regions[0].condition == human.regions[0].condition &&
+        resumed->state.regions[0].dailyLoad == human.regions[0].dailyLoad,
+        "Beast interval preserves human condition and quota without invented development");
+    const auto results = restored.takeResults(1);
+    check(results.size() == 1 && results[0].morphs == source,
+        "Resumed SKEE input matches the retained human source");
+}
 }
 int main() {
     try {
+        temporaryFormSuspensionRetainsHistory();
         lp::SessionClock calendar;
         check(!calendar.observe(-1), "Unavailable engine calendar is skipped");
         check(calendar.observe(1) == 1, "Initial game day");

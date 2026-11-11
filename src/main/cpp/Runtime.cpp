@@ -1,5 +1,6 @@
 #include "living_physique/Runtime.hpp"
 #include "living_physique/Activity.hpp"
+#include "living_physique/ActorEligibility.hpp"
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/PapyrusActivity.hpp"
@@ -37,6 +38,19 @@ bool biological(RE::Actor* actor) {
         actor->GetActorBase() && actor->GetRace() && actor->GetRace()->HasKeywordString("ActorTypeNPC");
 }
 bool usable(RE::Actor* actor) { return biological(actor) && actor->Is3DLoaded(); }
+ActorEligibility eligibility(RE::Actor* actor, bool trackedHuman, const Configuration& config) {
+    if (!actor || !actor->GetActorBase()) return ActorEligibility::excluded;
+    const auto& profileName = actor->GetActorBase()->GetSex() == RE::SEX::kFemale ?
+        config.settings.femaleProfile : config.settings.maleProfile;
+    const auto profile = config.profiles.find(profileName);
+    return actorEligibility({
+        config.settings.enabled && selected(config.settings.actors,
+            actor->GetFormID() == playerID, actor->IsPlayerTeammate()),
+        !actor->IsDeleted() && !actor->IsDead(),
+        actor->GetRace() && actor->GetRace()->HasKeywordString("ActorTypeNPC"),
+        profile != config.profiles.end() && profile->second.supported,
+        trackedHuman});
+}
 double gameDay() {
     const auto* calendar = RE::Calendar::GetSingleton();
     return calendar && calendar->gameDaysPassed ? calendar->gameDaysPassed->value : -1;
@@ -146,7 +160,8 @@ struct Runtime::Impl {
         companions.clear(); companionCursor = 0;
         if (discard) { calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear(); sessionClock = {}; corrupt = runtimeFault = false; }
     }
-    void transition(ActorId id, View& view, bool active, double day) {
+    void transition(ActorId id, View& view, ActorEligibility policy, double day) {
+        const bool active = policy == ActorEligibility::active;
         const auto state = calculation.state(id);
         if (!state || state->active == active) { view.desired = active; return; }
         auto command = boundary(std::max(day, state->tailDay), id);
@@ -161,7 +176,7 @@ struct Runtime::Impl {
         view.desired = active;
         view.position.reset();
         view.force = true;
-        if (!active) applications.put({id, std::nullopt});
+        if (policy == ActorEligibility::excluded) applications.put({id, std::nullopt});
     }
     View* observeIdentity(RE::Actor* actor, double day) {
         if (!actor || !actor->GetActorBase()) return nullptr;
@@ -174,7 +189,12 @@ struct Runtime::Impl {
             // A different reference base cannot inherit the previous body state.
             calculation.removeActor(id);
             applications.remove(id);
-            if (found != views.end()) { found->second = View{}; found->second.force = true; }
+            if (found != views.end()) {
+                found->second = View{};
+                found->second.baseId = baseId;
+                found->second.handle = handle;
+                applications.put({id, std::nullopt});
+            }
             state.reset();
             SKSE::log::warn("Retired changed actor incarnation {:08X}", id);
         } else if (state && found != views.end() && found->second.handle && found->second.handle != handle) {
@@ -184,7 +204,7 @@ struct Runtime::Impl {
             found->second = View{};
         }
         if (!state) {
-            if (!usable(actor) || !selectedActor(actor)) return nullptr;
+            if (!actor->Is3DLoaded() || eligibility(actor, false, *config) != ActorEligibility::active) return nullptr;
             if (!views.contains(id) && views.size() >= 4096) { warnBackpressure(); return nullptr; }
             if (!calculation.addActor(id, initialState(day), true, baseId)) { warnBackpressure(); return nullptr; }
         }
@@ -197,14 +217,16 @@ struct Runtime::Impl {
         if (id != playerID) {
             if (view.companion) companions.insert(id); else companions.erase(id);
         }
-        transition(id, view, biological(actor) && selectedActor(actor), day);
-        if (!view.desired && actor->Is3DLoaded() && view.clearedRoot != actor->Get3D())
+        const auto policy = eligibility(actor, true, *config);
+        transition(id, view, policy, day);
+        if (policy == ActorEligibility::excluded && actor->Is3DLoaded() && view.clearedRoot != actor->Get3D())
             applications.put({id, std::nullopt});
         return &view;
     }
     void clearExcluded(RE::Actor* actor) {
-        if (!actor || !actor->GetActorBase() || !actor->Is3DLoaded() || selectedActor(actor) || !skee.available()) return;
+        if (!actor || !actor->GetActorBase() || !actor->Is3DLoaded() || !skee.available()) return;
         const auto id = actor->GetFormID();
+        if (eligibility(actor, calculation.state(id).has_value(), *config) != ActorEligibility::excluded) return;
         auto found = views.find(id);
         if (found == views.end()) {
             if (views.size() >= 4096 || !skee.hasOwned(actor)) return;
@@ -276,7 +298,7 @@ struct Runtime::Impl {
     struct ProjectionRequest { ActorId id{}; RE::Actor* actor{}; SurvivalSample sample; };
     bool prepareActivity(RE::Actor* actor, std::string_view name, double units, double day,
         std::array<ActorCommand, 2>& commands, std::array<ProjectionRequest, 2>& projections, std::size_t& count) {
-        if (!usable(actor) || !selectedActor(actor)) return true;
+        if (!usable(actor) || eligibility(actor, false, *config) != ActorEligibility::active) return true;
         const auto it = config->settings.activities.find(name);
         if (it == config->settings.activities.end()) return true;
         auto* view = observeIdentity(actor, day);
@@ -317,7 +339,8 @@ struct Runtime::Impl {
                 } else {
                     auto* actor = RE::TESForm::LookupByID<RE::Actor>(receipt.actor);
                     const auto* food = RE::TESForm::LookupByID<RE::AlchemyItem>(receipt.source);
-                    if (!usable(actor) || !selectedActor(actor) || !food || !food->IsFood()) return true;
+                    if (!usable(actor) || eligibility(actor, false, *config) != ActorEligibility::active ||
+                        !food || !food->IsFood()) return true;
                     auto* view = observeIdentity(actor, capturedDay);
                     if (!view || !view->desired) return false;
                     auto command = boundary(capturedDay, receipt.actor);
@@ -346,16 +369,17 @@ struct Runtime::Impl {
         if (!actor->GetActorBase() || (view.baseId && actor->GetActorBase()->GetFormID() != view.baseId) ||
             (view.handle && actor->GetHandle().native_handle() != view.handle)) return ApplyDisposition::discard;
         if (!view.handle) { view.handle = actor->GetHandle().native_handle(); view.baseId = actor->GetActorBase()->GetFormID(); }
-        const bool wanted = usable(actor) && selectedActor(actor);
+        const auto state = calculation.state(request.id);
+        const auto policy = eligibility(actor, state.has_value(), *config);
+        const bool wanted = policy == ActorEligibility::active;
         if (!request.result) {
-            if (wanted) return ApplyDisposition::discard;
+            if (policy != ActorEligibility::excluded) return ApplyDisposition::discard;
             skee.clear(actor);
             view.clearedRoot = actor->Get3D();
             view.force = true;
             return ApplyDisposition::applied;
         }
         const auto& result = *request.result;
-        const auto state = calculation.state(request.id);
         if (!wanted || !state || !state->active || result.token != view.resultToken ||
             state->incarnation != result.incarnation || !result.profile) return ApplyDisposition::discard;
         const auto& currentProfile = actor->GetActorBase()->GetSex() == RE::SEX::kFemale ?
@@ -465,7 +489,9 @@ struct Runtime::Impl {
                 // narrower companion switch requires a current teammate witness.
                 const bool wanted = config->settings.enabled && (config->settings.actors.allNPCs ||
                     (config->settings.actors.companions && companion));
-                transition(id, view, wanted && (!actor || biological(actor)), day);
+                const auto policy = actor ? eligibility(actor, calculation.state(id).has_value(), *config) :
+                    wanted ? ActorEligibility::active : ActorEligibility::excluded;
+                transition(id, view, policy, day);
                 if (actor && actor->Is3DLoaded()) capture(actor, day, now);
             }
             {
@@ -527,7 +553,8 @@ bool Runtime::configure() {
                 const bool wanted = candidate->settings.enabled && (id == playerID ?
                     candidate->settings.actors.player : candidate->settings.actors.allNPCs ||
                     (candidate->settings.actors.companions && actor && actor->IsPlayerTeammate()));
-                changes.push_back({id, wanted && (!actor || biological(actor)), impl_->boundary(day, id)});
+                changes.push_back({id, actor ? eligibility(actor, true, *candidate) == ActorEligibility::active : wanted,
+                    impl_->boundary(day, id)});
             }
             if (!impl_->calculation.setActiveBatch(changes, impl_->delay())) {
                 impl_->warnBackpressure();
