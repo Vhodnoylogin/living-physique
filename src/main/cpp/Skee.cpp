@@ -1,6 +1,6 @@
 #include "living_physique/Skee.hpp"
+#include "living_physique/MorphWrite.hpp"
 #include <IPluginInterface.h>
-#include <cmath>
 
 namespace lp {
 namespace {
@@ -27,17 +27,18 @@ void Skee::apply(RE::Actor* actor, const MorphValues& values, double epsilon, bo
         morphs_->ClearBodyMorphKeys(reference(actor), key);
     }
     for (const auto& [name, value] : values) {
-        if (!std::isfinite(value)) continue;
         const auto previous = morphs_->GetMorph(reference(actor), name.c_str(), key);
-        if (!resetOwned && std::isfinite(previous) && std::abs(value - previous) < epsilon) continue;
-        if (value == 0.0F) {
-            if (previous != 0.0F) {
-                morphs_->ClearMorph(reference(actor), name.c_str(), key);
-                changed = true;
-            }
-        } else {
+        switch (morphWrite(previous, value, epsilon, resetOwned)) {
+        case MorphWrite::keep:
+            break;
+        case MorphWrite::clear:
+            morphs_->ClearMorph(reference(actor), name.c_str(), key);
+            changed = true;
+            break;
+        case MorphWrite::set:
             morphs_->SetMorph(reference(actor), name.c_str(), key, value);
             changed = true;
+            break;
         }
     }
     if (changed) morphs_->UpdateModelWeight(reference(actor), false);

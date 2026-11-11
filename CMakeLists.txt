@@ -25,13 +25,21 @@ add_library(living-physique-core STATIC
 target_include_directories(living-physique-core PUBLIC src/main/cpp/include)
 set(LP_PROJECTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../claw/src/main/cpp/shared" CACHE PATH "CLAW portable projection include directory")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${LP_PROJECTION_DIR}/Projection.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256")
+    "${LP_PROJECTION_DIR}/Projection.h" "${LP_PROJECTION_DIR}/CMakeLists.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256")
 file(SHA256 "${LP_PROJECTION_DIR}/Projection.h" projection_sha256)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256" expected_projection)
 if(NOT projection_sha256 STREQUAL expected_projection)
     message(FATAL_ERROR "Portable projection dependency differs from the pinned source in the build instructions")
 endif()
-target_include_directories(living-physique-core PRIVATE "${LP_PROJECTION_DIR}")
+file(SHA256 "${LP_PROJECTION_DIR}/CMakeLists.txt" projection_cmake_sha256)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256" expected_projection_cmake)
+if(NOT projection_cmake_sha256 STREQUAL expected_projection_cmake)
+    message(FATAL_ERROR "Portable projection CMake target differs from the pinned source")
+endif()
+add_subdirectory("${LP_PROJECTION_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/projection")
+target_link_libraries(living-physique-core PRIVATE morph-matrix-projection)
 
 target_link_libraries(living-physique-core PUBLIC nlohmann_json::nlohmann_json)
 add_library(living-physique-deferred STATIC src/main/cpp/Deferred.cpp src/main/cpp/Observation.cpp)

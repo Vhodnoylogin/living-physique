@@ -13,10 +13,12 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
 
 ## External inputs
 
-- The CLAW checkout at commit `c2424c9097966d6280a0c5cbf19277ef0814e8a4`
-  provides `src/main/cpp/shared/Projection.h`. Native and
+- The CLAW checkout at commit `0896083cebe8e7c3e08b4113b731012fe0989471`
+  provides `src/main/cpp/shared/Projection.h` and its shared CMake interface target. Native and
   Morphbench WASM builds verify it against `src/main/dependencies/projection.sha256`
-  and compile that file in place. By default the native build finds the sibling
+  and compile that file in place. Native CMake also verifies the target definition
+  against `projection.cmake.sha256`. Both game DLLs link the same header-only
+  `morph-matrix-projection` target. By default the native build finds the sibling
   `claw` checkout. Supply `--projection-dir <path/to/shared>` or the local
   `projectionDir` setting for another checkout. With CMake directly use
   `-DLP_PROJECTION_DIR=<path/to/shared>`. End users only need the compiled DLL.

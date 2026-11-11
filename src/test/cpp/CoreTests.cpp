@@ -1,4 +1,5 @@
 #include "living_physique/Core.hpp"
+#include "living_physique/MorphWrite.hpp"
 
 #include <algorithm>
 #include <array>
@@ -689,6 +690,38 @@ void serializationLegacyNutritionMigration()
     bytes[28] ^= 1;
     check(!lp::decode(bytes, restored) && same(sentinel, restored), "corrupt legacy decode not atomic");
 }
+
+void exactMorphRemovalIgnoresUpdateThreshold()
+{
+    constexpr double epsilon = 0.002;
+    float owned = 0.0F;
+    bool hasOwned = false;
+    const auto apply = [&](float value) {
+        switch (lp::morphWrite(owned, value, epsilon, false)) {
+        case lp::MorphWrite::keep: break;
+        case lp::MorphWrite::set: owned = value; hasOwned = true; break;
+        case lp::MorphWrite::clear: owned = 0.0F; hasOwned = false; break;
+        }
+    };
+    apply(0.0035F);
+    check(hasOwned && owned == 0.0035F, "initial owned contribution was suppressed");
+    apply(0.001F);
+    check(hasOwned && owned == 0.001F, "small nonzero contribution was not reached");
+    apply(0.0F);
+    check(!hasOwned && owned == 0.0F, "sub-threshold contribution survived exact removal");
+    check(lp::morphWrite(0.001F, 0.0015F, epsilon, false) == lp::MorphWrite::keep,
+        "ordinary nonzero epsilon suppression changed");
+    check(lp::morphWrite(0.001F, 0.0015F, epsilon, true) == lp::MorphWrite::set,
+        "reset must restore even a small nonzero contribution");
+    check(lp::morphWrite(-0.001F, -0.0F, epsilon, false) == lp::MorphWrite::clear,
+        "negative contribution survived exact removal");
+    check(lp::morphWrite(0.0F, 0.0F, epsilon, false) == lp::MorphWrite::keep,
+        "already absent contribution triggered a redundant update");
+    check(lp::morphWrite(0.1F, std::numeric_limits<float>::quiet_NaN(), epsilon, false) == lp::MorphWrite::keep,
+        "nonfinite desired contribution was written");
+    check(lp::morphWrite(std::numeric_limits<float>::quiet_NaN(), 0.0F, epsilon, false) == lp::MorphWrite::clear,
+        "nonfinite previous contribution survived removal");
+}
 } // namespace
 
 int main()
@@ -720,6 +753,7 @@ int main()
         {"nutrition standalone disabled and partition invariance", nutritionStandaloneAndDisabled},
         {"nutrition Survival source and fitness independence", nutritionSurvivalAndIndependence},
         {"legacy state migration retains regions and quotas", serializationLegacyNutritionMigration},
+        {"exact morph removal ignores update threshold", exactMorphRemovalIgnoresUpdateThreshold},
     };
     unsigned failed = 0;
     for (const auto& test : tests) {
