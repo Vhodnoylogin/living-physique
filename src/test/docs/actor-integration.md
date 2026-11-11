@@ -41,7 +41,7 @@ Independent existing subject semantics can read actual SKEE key storage:
     "quantity": "body-morph-storage",
     "actor": {"reference": "<actual reference FormID>", "base": "<actual base FormID>"},
     "morph": "ArmsBiceps",
-    "key": "LivingPhysique.esp"
+    "key": "LivingPhysique.Morphs"
   },
   "timeout": 20,
   "assert": [{"field": "morph.value", "min": "<native oracle minus tolerance>"}]
@@ -54,6 +54,13 @@ has factual platform qualification. Prefer a pair of lower/upper reads for each
 selected coefficient. Verify trained arms/shoulders/back/core, neutral chest/legs,
 control neutral coefficients, and unchanged ActorBase weight through a qualified
 observation. Inspect native and Papyrus traces and owned/unrelated key behavior.
+
+For a save/load check, record both actors' `LivingPhysique.Morphs` values and a
+distinct nonzero foreign contribution before saving. Use a persistent foreign
+namespace or the actual fixture ESP name. After loading, read the same actors
+and keys and check the values again. Include a migration case with the old
+`LivingPhysique.esp` key and an obsolete morph. A forced projection must remove
+both legacy entries while preserving the foreign contribution.
 
 The first factual subject boundary must be the observed LPh response (not merely
 world readiness). Collect all expected checks, logs, before/after SKEE values,

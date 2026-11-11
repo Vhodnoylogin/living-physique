@@ -117,7 +117,7 @@ If any earlier receipt still faces numerical backpressure, reload is refused
 before adding time barriers or changing its rules. Call reload again after the
 queue drains; it never silently reinterprets old receipts under a new catalogue.
 
-OFF clears only `LivingPhysique.esp`, stops action admission and preserves form.
+OFF clears the current and legacy Living Physique morph contributions, stops action admission and preserves form.
 Resume excludes the disabled interval by rebasing state/nutrition time and each
 region's grace timestamp. Daily load is preserved at resume; the next calendar
 day replenishes quota normally. A disabled actor does not accumulate exercise,

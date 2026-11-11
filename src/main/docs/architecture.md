@@ -113,8 +113,11 @@ isolated back muscle. The other families have their own verified targets.
 See morph-profiles.md for exact sources and mesh-specific limitations.
 
 The SKEE adapter uses the shared BodyMorph v4/v5 prefix and a private
-`LivingPhysique.esp` key. The suffix is a namespace, not a required plugin.
-It never clears all morphs, another key, or ActorBase weight. It batches changed
+`LivingPhysique.Morphs` key. RaceMenu restores this namespace from its co-save.
+On the first projection in a session it removes any surviving legacy
+`LivingPhysique.esp` contributions before rebuilding from the saved condition.
+Both owned keys are cleared when a loaded actor is reconciled as excluded.
+The adapter preserves base weight and foreign keys. It batches changed
 values into one deferred UpdateModelWeight call. It rechecks owned values so
 external resets can be corrected; the epsilon limits insignificant writes.
 Successful config/profile changes and changed player 3D force reconciliation.

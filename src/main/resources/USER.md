@@ -67,9 +67,10 @@ The report JSON is a workbench snapshot, not a replacement for settings.json. Th
 contract, including both matrices and worked examples, is
 [activity-matrix.md](../docs/activity-matrix.md) in the source checkout.
 
-The mod owns only the LivingPhysique.esp morph key; no ESP is required. It does
-not change ActorBase weight. RaceMenu's morph aggregation mode affects how keys
-combine with your preset and other mods. Set enabled=false and reload the save
+RaceMenu stores this mod's contribution under `LivingPhysique.Morphs` and keeps
+the actor's base weight. Existing saves keep their Living Physique condition.
+The mod runs without an ESP. RaceMenu's morph aggregation mode affects how
+keys combine with your preset and other mods. Set enabled=false and reload the save
 to remove this mod's contribution while retaining its saved condition. Individual
 actor switches work the same way. Re-enabling rebases its clocks and grace so
 disabled time is excluded; unloaded selected actors instead catch up elapsed

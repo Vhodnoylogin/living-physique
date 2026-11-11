@@ -4,7 +4,8 @@
 
 namespace lp {
 namespace {
-constexpr const char* key = "LivingPhysique.esp";
+constexpr const char* key = "LivingPhysique.Morphs";
+constexpr const char* legacyKey = "LivingPhysique.esp";
 TESObjectREFR* reference(RE::Actor* actor) { return reinterpret_cast<TESObjectREFR*>(actor); }
 }
 bool Skee::connect() {
@@ -21,7 +22,10 @@ bool Skee::connect() {
 void Skee::apply(RE::Actor* actor, const MorphValues& values, double epsilon, bool resetOwned) {
     if (!actor || !morphs_) return;
     bool changed = resetOwned;
-    if (resetOwned) morphs_->ClearBodyMorphKeys(reference(actor), key);
+    if (resetOwned) {
+        morphs_->ClearBodyMorphKeys(reference(actor), legacyKey);
+        morphs_->ClearBodyMorphKeys(reference(actor), key);
+    }
     for (const auto& [name, value] : values) {
         if (!std::isfinite(value)) continue;
         const auto previous = morphs_->GetMorph(reference(actor), name.c_str(), key);
@@ -40,10 +44,12 @@ void Skee::apply(RE::Actor* actor, const MorphValues& values, double epsilon, bo
 }
 void Skee::clear(RE::Actor* actor) {
     if (!hasOwned(actor)) return;
+    morphs_->ClearBodyMorphKeys(reference(actor), legacyKey);
     morphs_->ClearBodyMorphKeys(reference(actor), key);
     morphs_->UpdateModelWeight(reference(actor), false);
 }
 bool Skee::hasOwned(RE::Actor* actor) const {
-    return actor && morphs_ && morphs_->HasBodyMorphKey(reference(actor), key);
+    return actor && morphs_ && (morphs_->HasBodyMorphKey(reference(actor), key) ||
+        morphs_->HasBodyMorphKey(reference(actor), legacyKey));
 }
 } // namespace lp

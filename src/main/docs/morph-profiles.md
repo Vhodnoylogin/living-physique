@@ -201,7 +201,7 @@ identifiers available in an equipped mesh. It must not be used as a mesh-support
 probe. Profile selection is explicit, and a supported profile does not imply
 automatic body or outfit detection.
 
-Only the `LivingPhysique.esp` contribution key belongs to this plugin. Runtime
-code must leave all other keys intact and refresh an actor once after a batch
+Living Physique writes under the `LivingPhysique.Morphs` contribution key. Runtime
+code clears its historical key during migration, preserves other mods' keys and refreshes an actor once after a batch
 of changes. RaceMenu's configured morph aggregation can affect the combined
 appearance even when each mod keeps its own values isolated.

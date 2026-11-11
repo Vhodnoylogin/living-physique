@@ -16,7 +16,7 @@ nutrition off and the intended male HIMBO profile. Ordinary production defaults
 do not enable NPCs. Keep those settings and oracle outside the fixture/runtime
 package. Do not enable other activities, move the player or reuse a save with
 existing physiological state during this narrow case. A successful read of the
-`LivingPhysique.esp` key is storage evidence; it does not prove rendered geometry
+`LivingPhysique.Morphs` key is storage evidence; it does not prove rendered geometry
 or automatic crafting capture. The artificial 100-unit integration action is a
 bounded API test, not 100 game crafting actions.
 

@@ -2,8 +2,9 @@
 
 Keep calculations and validation independent of Skyrim. Mutable simulation and
 runtime state have explicit owners. All engine and RaceMenu access runs on the
-game task thread. Manage only the `LivingPhysique.esp` morph key (a namespace,
-not an ESP dependency). Never clear another mod's keys or change ActorBase weight.
+game task thread. Write contributions under `LivingPhysique.Morphs`. Remove
+the former `LivingPhysique.esp` contribution when rebuilding or clearing an actor.
+Preserve other mods' keys and ActorBase weight.
 
 Use src/main for production and src/test for tests. Generated build/package files
 stay in target or an external build path. Do not install, edit MO2, launch Skyrim,
