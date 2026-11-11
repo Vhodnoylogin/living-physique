@@ -13,7 +13,7 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
 
 ## External inputs
 
-- The CLAW checkout at commit `0896083cebe8e7c3e08b4113b731012fe0989471`
+- The CLAW checkout at commit `48b8d4f5984b1eb4b7940af3330e88d97af08bd6`
   provides `src/main/cpp/shared/Projection.h` and its shared CMake interface target. Native and
   Morphbench WASM builds verify it against `src/main/dependencies/projection.sha256`
   and compile that file in place. Native CMake also verifies the target definition
