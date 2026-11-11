@@ -21,7 +21,10 @@ NPC nutrition source is `off` until an active numerical record exists. Teammate
 selection and nutrition source are cached observations, not synchronous engine
 queries. Queries never force calculation, wait for the worker or apply morphs.
 
-Activity names must exist in settings, and units must be finite and in (0,10000].
+Papyrus activity names match the settings keys case-insensitively for ASCII letters.
+Use a unique spelling per activity. Two keys differing only in case are ambiguous
+and cannot receive Papyrus submissions. Receipts retain the configured spelling.
+Units must be finite and in (0,10000].
 A successful submission means the bounded 1024-receipt inbox accepted it, not
 that training has already happened. Full inbox, disabled relevant scope, unknown
 activity, invalid units or an uninitialized/changing session returns false.

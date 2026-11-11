@@ -2,6 +2,7 @@
 #include "living_physique/Activity.hpp"
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
+#include "living_physique/PapyrusActivity.hpp"
 #include "living_physique/SessionClock.hpp"
 #include "living_physique/Skee.hpp"
 #include <array>
@@ -108,6 +109,7 @@ struct Runtime::Impl {
     bool wasPaused{};
     SurvivalSample playerSurvival;
     std::uint64_t backpressure{};
+    std::set<std::string_view> reportedActivityOutcomes;
     SessionClock sessionClock;
     Clock::time_point lastCapture{}, lastApplication{}, lastWarning{};
 
@@ -137,6 +139,7 @@ struct Runtime::Impl {
         ready = false;
         starting = false;
         ++generation;
+        reportedActivityOutcomes.clear();
         applications.clear();
         playerSurvival = {};
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
@@ -667,15 +670,28 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
 bool Runtime::submit(std::string name, double units, RE::FormID actor) {
     const auto epoch = impl_->generation.load();
     std::scoped_lock lock(impl_->mutex);
-    if (epoch != impl_->generation || !std::isfinite(units) || units <= 0 || units > 10000 || !impl_->ready || !impl_->config ||
-        !actor || !impl_->config->settings.enabled || (actor == playerID ? !impl_->config->settings.actors.player :
-            !impl_->config->settings.actors.companions && !impl_->config->settings.actors.allNPCs) ||
-        !impl_->config->settings.activities.contains(name)) return false;
+    const auto report = [&](std::string_view outcome, bool accepted, std::string_view configured = {}) {
+        if (impl_->reportedActivityOutcomes.insert(outcome).second)
+            SKSE::log::info("Papyrus activity {}: actor={:08X}, name='{}', units={}, configured='{}'",
+                outcome, actor, std::string_view(name).substr(0, 128), units, configured);
+        return accepted;
+    };
+    if (!impl_->ready || !impl_->config || epoch != impl_->generation) return report("session unavailable", false);
+    if (!actor) return report("missing actor", false);
+    if (!std::isfinite(units) || units <= 0 || units > 10000) return report("invalid units", false);
+    const auto& settings = impl_->config->settings;
+    if (!settings.enabled || (actor == playerID ? !settings.actors.player : !settings.actors.companions && !settings.actors.allNPCs))
+        return report("disabled scope", false);
+    const auto configured = papyrusActivityName(settings, name);
+    if (configured.empty()) return report("unknown or ambiguous name", false);
     Observation receipt;
     receipt.kind = ObservationKind::activity; receipt.actor = actor;
-    receipt.activity = std::move(name); receipt.units = units; receipt.day = impl_->sessionClock.day();
-    if (impl_->inbox.push(std::move(receipt))) return true;
-    impl_->warnBackpressure(); return false;
+    receipt.activity = configured; receipt.units = units; receipt.day = impl_->sessionClock.day();
+    if (impl_->inbox.push(std::move(receipt)))
+        return report(name == configured ? "accepted" : "accepted after case folding", true, configured);
+    if (impl_->inbox.size() < ObservationInbox::capacity) return report("invalid receipt", false, configured);
+    impl_->warnBackpressure();
+    return report("inbox full", false, configured);
 }
 float Runtime::condition(std::int32_t index, RE::FormID actor) {
     const auto state = impl_->calculation.state(actor);

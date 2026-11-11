@@ -1,4 +1,5 @@
 #include "living_physique/Observation.hpp"
+#include "living_physique/PapyrusActivity.hpp"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -61,6 +62,25 @@ void rejected(const std::vector<std::uint8_t>& bytes) {
 
 int main() {
     try {
+        {
+            lp::Settings settings;
+            settings.activities.emplace("smithing", lp::Activity{});
+            settings.activities.emplace("powerAttack", lp::Activity{});
+            check(lp::papyrusActivityName(settings, "Smithing") == "smithing" &&
+                lp::papyrusActivityName(settings, "SMITHING") == "smithing" &&
+                lp::papyrusActivityName(settings, "powerattack") == "powerAttack", "Resolve interned Papyrus activity to authored spelling");
+            auto receipt = activity();
+            receipt.activity = lp::papyrusActivityName(settings, "Smithing");
+            receipt.units = 100.0;
+            lp::ObservationInbox activities;
+            check(activities.push(receipt), "Valid smithing units accepted");
+            std::vector<lp::Observation> saved;
+            check(lp::decodeObservations(lp::encodeObservations(activities.snapshot()), saved) &&
+                saved.size() == 1 && settings.activities.contains(saved.front().activity), "Restored receipt resolves through exact numerical lookup");
+            settings.activities.emplace("SMITHING", lp::Activity{});
+            check(lp::papyrusActivityName(settings, "smithing").empty() && lp::papyrusActivityName(settings, "other").empty(),
+                "Ambiguous and unknown Papyrus names must not target any activity");
+        }
         const std::vector<lp::Observation> sample{hit(), food(), hit(), activity()};
         check(std::all_of(sample.begin(), sample.end(), [](const auto& value) { return lp::valid(value); }),
             "Valid fixture rejected");
