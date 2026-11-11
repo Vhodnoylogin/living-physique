@@ -1,4 +1,5 @@
 #include "living_physique/Core.hpp"
+#include "Projection.h"
 
 #include <algorithm>
 #include <bit>
@@ -89,41 +90,12 @@ std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
 double morphValue(const State& state, const MorphRule& rule, bool includeNutrition) noexcept
 {
     std::array<double, regionCount + 1> terms{};
-    double scale = 0.0;
-    for (std::size_t i = 0; i < regionCount; ++i) {
-        const double condition = state.regions[i].condition;
-        terms[i] = condition < 0.0 ? rule.below[i] * -condition : rule.above[i] * condition;
-        scale = std::max(scale, std::abs(terms[i]));
-    }
-    if (includeNutrition) {
-        const auto reserve = state.nutrition.reserve;
-        terms[regionCount] = reserve < 0 ? rule.nutritionBelow * -reserve : rule.nutritionAbove * reserve;
-        scale = std::max(scale, std::abs(terms[regionCount]));
-    }
-    if (scale == 0.0) {
-        return std::clamp(0.0, rule.minimum, rule.maximum);
-    }
-
-    // Sum normalized terms with compensation. Finite coefficients may be very
-    // large or oppose each other; do not overflow before applying morph limits.
-    double sum = 0.0;
-    double compensation = 0.0;
-    for (const double term : terms) {
-        const double normalized = term / scale;
-        const double next = sum + normalized;
-        compensation += std::abs(sum) >= std::abs(normalized)
-                            ? (sum - next) + normalized
-                            : (normalized - next) + sum;
-        sum = next;
-    }
-    sum += compensation;
-    if (sum <= rule.minimum / scale) {
-        return rule.minimum;
-    }
-    if (sum >= rule.maximum / scale) {
-        return rule.maximum;
-    }
-    return std::clamp(sum * scale, rule.minimum, rule.maximum);
+    for (std::size_t i = 0; i < regionCount; ++i)
+        terms[i] = morph_matrix::endpointContribution(state.regions[i].condition, rule.below[i], rule.above[i]);
+    if (includeNutrition)
+        terms[regionCount] = morph_matrix::endpointContribution(state.nutrition.reserve,
+            rule.nutritionBelow, rule.nutritionAbove);
+    return morph_matrix::compensatedProjection(terms, rule.minimum, rule.maximum);
 }
 } // namespace
 

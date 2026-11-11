@@ -2,11 +2,13 @@
 #include "living_physique/Activity.hpp"
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
+#include "living_physique/SessionClock.hpp"
 #include "living_physique/Skee.hpp"
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <limits>
 #include <set>
@@ -19,6 +21,7 @@ using Clock = std::chrono::steady_clock;
 constexpr std::uint32_t legacyRecord = 0x5453504C; // LPST
 constexpr std::uint32_t actorRecord = 0x5341504C; // LPAS
 constexpr std::uint32_t inboxRecord = 0x4E49504C; // LPIN
+constexpr std::uint32_t clockRecord = 0x4B43504C; // LPCK
 constexpr std::uint32_t invalidRecord = 0x5252504C; // LPRR
 constexpr ActorId playerID = 0x14;
 constexpr std::size_t maximumRecord = 32 * 1024 * 1024;
@@ -35,7 +38,7 @@ bool biological(RE::Actor* actor) {
 bool usable(RE::Actor* actor) { return biological(actor) && actor->Is3DLoaded(); }
 double gameDay() {
     const auto* calendar = RE::Calendar::GetSingleton();
-    return calendar ? static_cast<double>(calendar->GetCurrentGameTime()) : -1;
+    return calendar && calendar->gameDaysPassed ? calendar->gameDaysPassed->value : -1;
 }
 double milliseconds() { return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(); }
 SurvivalSample survivalSample() {
@@ -95,7 +98,7 @@ struct Runtime::Impl {
     ActorId companionCursor{};
     std::optional<DeferredCheckpoint> loaded;
     std::vector<OpaqueRecord> loadedRecords;
-    std::atomic<bool> ready{}, pending{}, timerStarted{};
+    std::atomic<bool> ready{}, starting{}, pending{}, timerStarted{};
     std::atomic<std::uint64_t> generation{};
     std::jthread timer;
     bool corrupt{}, runtimeFault{};
@@ -105,7 +108,7 @@ struct Runtime::Impl {
     bool wasPaused{};
     SurvivalSample playerSurvival;
     std::uint64_t backpressure{};
-    double lastDay{};
+    SessionClock sessionClock;
     Clock::time_point lastCapture{}, lastApplication{}, lastWarning{};
 
     std::chrono::milliseconds delay() const {
@@ -132,12 +135,13 @@ struct Runtime::Impl {
     }
     void invalidate(bool discard) {
         ready = false;
+        starting = false;
         ++generation;
         applications.clear();
         playerSurvival = {};
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
         companions.clear(); companionCursor = 0;
-        if (discard) { calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear(); corrupt = runtimeFault = false; }
+        if (discard) { calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear(); sessionClock = {}; corrupt = runtimeFault = false; }
     }
     void transition(ActorId id, View& view, bool active, double day) {
         const auto state = calculation.state(id);
@@ -363,16 +367,53 @@ struct Runtime::Impl {
         view.clearedRoot = nullptr;
         return ApplyDisposition::applied;
     }
+    void startSession(double day) {
+        starting = false;
+        if (loaded) {
+            for (const auto& actor : loaded->actors) {
+                const auto tailDay = actor.pending.empty() ? actor.state.day : actor.pending.back().day;
+                if (day + 0.0001 < tailDay || (actor.pendingPause && day + 0.0001 < actor.pendingPause->day)) {
+                    corrupt = true;
+                    SKSE::log::error("Co-save is newer than game save; session disabled"); return;
+                }
+            }
+            if (!calculation.restore(*loaded)) { corrupt = true; return; }
+            for (const auto& actor : loaded->actors) {
+                auto& view = views[actor.id];
+                view.baseId = actor.baseId; view.desired = actor.admissionActive;
+                tracked.push_back(actor.id);
+            }
+            loaded.reset();
+        }
+        for (const auto& receipt : inbox.snapshot()) if (receipt.day > day + 0.0001) {
+            corrupt = runtimeFault = true;
+            SKSE::log::error("Pending observation is newer than game save; session disabled"); return;
+        }
+        wasPaused = false;
+        lastCapture = Clock::time_point{};
+        lastApplication = Clock::now();
+        ready = true;
+        SKSE::log::info("Deferred simulation ready: {} saved actors; player={}, companions={}, allNPCs={}",
+            tracked.size(), config->settings.actors.player,
+            config->settings.actors.companions, config->settings.actors.allNPCs);
+    }
     void tick(std::uint64_t epoch, Clock::time_point queued) {
         std::scoped_lock lock(mutex);
-        if (!ready || generation != epoch || !config) return;
+        if (generation != epoch || (!ready && !starting) || !config) return;
         const auto now = Clock::now();
-        const auto day = gameDay();
-        if (!std::isfinite(day) || day < 0 || day + 0.0001 < lastDay) {
-            ready = false; ++generation; corrupt = runtimeFault = true; applications.clear();
-            SKSE::log::error("Game-clock rollback; deferred session suspended until reload"); return;
+        if (starting && (paused() || !RE::PlayerCharacter::GetSingleton() ||
+            !RE::PlayerCharacter::GetSingleton()->Is3DLoaded())) return;
+        const auto raw = gameDay();
+        const auto previousOffset = sessionClock.offset();
+        const auto sample = sessionClock.observe(raw);
+        if (!sample) return;
+        const double day = *sample;
+        if (previousOffset != sessionClock.offset()) {
+            ++motionEpoch;
+            SKSE::log::info("Rebased game calendar at {} on simulation day {}", raw, day);
         }
-        lastDay = std::max(lastDay, day);
+        if (starting) startSession(day);
+        if (!ready) return;
         const auto& scheduling = config->settings.scheduling;
         const bool isPaused = paused();
         drainObservations(scheduling.captureActorsPerTick, scheduling.captureBudgetMilliseconds, day);
@@ -460,14 +501,14 @@ bool Runtime::configure() {
     try {
         auto candidate = std::make_shared<const Configuration>(loadConfiguration(configPath));
         std::scoped_lock lock(impl_->mutex);
-        const auto day = impl_->ready ? gameDay() : -1;
+        const auto day = impl_->ready ? impl_->sessionClock.observe(gameDay()).value_or(-1) : -1;
+        if (impl_->ready && day < 0) return false;
         if (impl_->config && impl_->ready && day >= 0) {
             impl_->drainObservations(ObservationInbox::capacity, std::numeric_limits<double>::infinity(), day);
             if (!impl_->inbox.empty()) {
                 SKSE::log::warn("Configuration reload deferred: earlier receipts still await numerical admission");
                 return false;
             }
-            impl_->lastDay = std::max(impl_->lastDay, day);
             // Ordered old-config barriers: accepted actions retain their own rules.
             for (const auto id : impl_->tracked) {
                 const auto state = impl_->calculation.state(id);
@@ -513,12 +554,12 @@ void Runtime::startTimer() {
     impl_->timer = std::jthread([this](std::stop_token stop) {
         while (!stop.stop_requested()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            if (!impl_->ready || impl_->pending.exchange(true)) continue;
+            if ((!impl_->ready && !impl_->starting) || impl_->pending.exchange(true)) continue;
             const auto epoch = impl_->generation.load();
             const auto queued = Clock::now();
             SKSE::GetTaskInterface()->AddTask([this, epoch, queued] {
                 impl_->pending = false;
-                if (impl_->ready && epoch == impl_->generation) impl_->tick(epoch, queued);
+                if (epoch == impl_->generation) impl_->tick(epoch, queued);
             });
         }
     });
@@ -526,42 +567,9 @@ void Runtime::startTimer() {
 void Runtime::suspend() { std::scoped_lock lock(impl_->mutex); impl_->invalidate(true); }
 void Runtime::revert() { suspend(); }
 void Runtime::beginSession(bool fresh) {
-    std::uint64_t epoch;
-    { std::scoped_lock lock(impl_->mutex); impl_->invalidate(fresh); epoch = impl_->generation; }
-    SKSE::GetTaskInterface()->AddTask([this, epoch] {
-        std::scoped_lock lock(impl_->mutex);
-        if (epoch != impl_->generation || !impl_->config || impl_->corrupt) return;
-        const auto day = gameDay();
-        if (!std::isfinite(day) || day < 0) return;
-        if (impl_->loaded) {
-            for (const auto& actor : impl_->loaded->actors) {
-                const auto tailDay = actor.pending.empty() ? actor.state.day : actor.pending.back().day;
-                if (day + 0.0001 < tailDay || (actor.pendingPause && day + 0.0001 < actor.pendingPause->day)) {
-                    impl_->corrupt = true;
-                    SKSE::log::error("Co-save is newer than game save; session disabled"); return;
-                }
-            }
-            if (!impl_->calculation.restore(*impl_->loaded)) { impl_->corrupt = true; return; }
-            for (const auto& actor : impl_->loaded->actors) {
-                auto& view = impl_->views[actor.id];
-                view.baseId = actor.baseId; view.desired = actor.admissionActive;
-                impl_->tracked.push_back(actor.id);
-            }
-            impl_->loaded.reset();
-        }
-        for (const auto& receipt : impl_->inbox.snapshot()) if (receipt.day > day + 0.0001) {
-            impl_->corrupt = impl_->runtimeFault = true;
-            SKSE::log::error("Pending observation is newer than game save; session disabled"); return;
-        }
-        impl_->lastDay = day;
-        impl_->wasPaused = paused();
-        impl_->lastCapture = Clock::time_point{};
-        impl_->lastApplication = Clock::now();
-        impl_->ready = true;
-        SKSE::log::info("Deferred simulation ready: {} saved actors; player={}, companions={}, allNPCs={}",
-            impl_->tracked.size(), impl_->config->settings.actors.player,
-            impl_->config->settings.actors.companions, impl_->config->settings.actors.allNPCs);
-    });
+    std::scoped_lock lock(impl_->mutex);
+    impl_->invalidate(fresh);
+    impl_->starting = !impl_->corrupt;
 }
 void Runtime::save(SKSE::SerializationInterface* serial) {
     std::scoped_lock lock(impl_->mutex);
@@ -572,12 +580,13 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
                     serial->WriteRecordData(record.bytes.data(), static_cast<std::uint32_t>(record.bytes.size()));
             serial->OpenRecord(invalidRecord, 1); return;
         }
+        if (impl_->ready) impl_->sessionClock.observe(gameDay());
         const auto bytes = encodeDeferred(impl_->loaded ? *impl_->loaded : impl_->calculation.snapshot());
         bool failed = !serial->OpenRecord(actorRecord, 1) ||
             !serial->WriteRecordData(bytes.data(), static_cast<std::uint32_t>(bytes.size()));
         if (failed)
             SKSE::log::error("Could not write deferred actor co-save");
-        if (!impl_->inbox.stampUnassigned(impl_->lastDay)) throw std::runtime_error("Invalid observation clock at save");
+        if (!impl_->inbox.stampUnassigned(impl_->sessionClock.day())) throw std::runtime_error("Invalid observation clock at save");
         const auto receipts = impl_->inbox.snapshot();
         const auto inboxBytes = encodeObservations(receipts);
         if (!serial->OpenRecord(inboxRecord, 1) ||
@@ -585,6 +594,9 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
             failed = true;
             SKSE::log::error("Could not write pending observations");
         }
+        const auto offset = impl_->sessionClock.offset();
+        if (offset > 0 && (!serial->OpenRecord(clockRecord, 1) || !serial->WriteRecordData(&offset, sizeof(offset))))
+            failed = true;
         if (impl_->runtimeFault || failed) serial->OpenRecord(invalidRecord, 1);
     } catch (const std::exception& e) {
         serial->OpenRecord(invalidRecord, 1);
@@ -595,17 +607,26 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
     std::scoped_lock lock(impl_->mutex);
     impl_->invalidate(true);
     std::uint32_t type{}, version{}, length{};
-    bool seen = false, seenInbox = false, requiresInbox = false;
+    bool seen = false, seenInbox = false, seenClock = false, requiresInbox = false;
     std::size_t retained{};
     DeferredCheckpoint candidate;
     std::vector<Observation> receipts;
     while (serial->GetNextRecordInfo(type, version, length)) {
         if (type == invalidRecord) { impl_->corrupt = true; continue; }
-        if (type != actorRecord && type != legacyRecord && type != inboxRecord) continue;
+        if (type != actorRecord && type != legacyRecord && type != inboxRecord && type != clockRecord) continue;
         if (length > maximumRecord || retained + length > maximumRecord + 1024*1024) { impl_->corrupt = true; continue; }
         std::vector<std::uint8_t> bytes(length);
         const bool read = serial->ReadRecordData(bytes.data(), length) == length;
         if (read) { impl_->loadedRecords.push_back({type, version, bytes}); retained += length; }
+        if (type == clockRecord) {
+            double offset{};
+            if (seenClock || !read || version != 1 || bytes.size() != sizeof(offset)) impl_->corrupt = true;
+            else {
+                std::memcpy(&offset, bytes.data(), sizeof(offset));
+                if (!impl_->sessionClock.restoreOffset(offset)) impl_->corrupt = true;
+            }
+            seenClock = true; continue;
+        }
         if (type == inboxRecord) {
             if (seenInbox || !read || version != 1 || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
             seenInbox = true; continue;
@@ -622,7 +643,7 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
             else { ActorCheckpoint actor; actor.id = playerID; actor.state = state; candidate.actors.push_back(actor); }
         }
     }
-    if ((seenInbox && !seen) || (requiresInbox && !seenInbox)) impl_->corrupt = true;
+    if (((seenInbox || seenClock) && !seen) || (requiresInbox && !seenInbox)) impl_->corrupt = true;
     if (impl_->corrupt) { SKSE::log::error("Invalid/duplicate/incomplete/unsupported co-save; simulation disabled"); return; }
     DeferredCheckpoint remapped;
     std::unordered_set<ActorId> identities;
@@ -652,7 +673,7 @@ bool Runtime::submit(std::string name, double units, RE::FormID actor) {
         !impl_->config->settings.activities.contains(name)) return false;
     Observation receipt;
     receipt.kind = ObservationKind::activity; receipt.actor = actor;
-    receipt.activity = std::move(name); receipt.units = units; receipt.day = impl_->lastDay;
+    receipt.activity = std::move(name); receipt.units = units; receipt.day = impl_->sessionClock.day();
     if (impl_->inbox.push(std::move(receipt))) return true;
     impl_->warnBackpressure(); return false;
 }
@@ -703,7 +724,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESHitEvent* event, RE:
     const auto& scope = impl_->config->settings.actors;
     if (!scope.allNPCs && !scope.companions &&
         (!scope.player || (receipt.actor != playerID && receipt.target != playerID))) return RE::BSEventNotifyControl::kContinue;
-    receipt.day = impl_->lastDay;
+    receipt.day = impl_->sessionClock.day();
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();
     return RE::BSEventNotifyControl::kContinue;
 }
@@ -717,7 +738,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESEquipEvent* event, R
         impl_->config->settings.nutrition.mode == NutritionMode::off) return RE::BSEventNotifyControl::kContinue;
     const auto& scope = impl_->config->settings.actors;
     if (receipt.actor == playerID ? !scope.player : !scope.allNPCs && !scope.companions) return RE::BSEventNotifyControl::kContinue;
-    receipt.day = impl_->lastDay;
+    receipt.day = impl_->sessionClock.day();
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();
     return RE::BSEventNotifyControl::kContinue;
 }

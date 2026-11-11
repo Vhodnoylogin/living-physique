@@ -70,6 +70,7 @@ def main() -> int:
     parser.add_argument("--build-dir", default="target/native")
     parser.add_argument("--config", default="Release", choices=("Release", "RelWithDebInfo", "MinSizeRel", "Debug"))
     parser.add_argument("--generator", help="CMake generator; otherwise use build.local.json or CMake's default")
+    parser.add_argument("--projection-dir", help="Directory of the pinned Projection.h in the CLAW checkout")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     parser.add_argument("--core-only", action="store_true", help="Build and test without Skyrim/CommonLib/RaceMenu")
     parser.add_argument("--source-sdk", action="store_true", help="Build the pinned SDK source even if commonlibLibrary is configured")
@@ -105,6 +106,9 @@ def main() -> int:
             command += ["-A", "x64"]
         if settings.get("prefix"):
             command += [f"-DCMAKE_PREFIX_PATH={local_path(settings['prefix'])}"]
+        projection = args.projection_dir or settings.get("projectionDir")
+        if projection:
+            command += [f"-DLP_PROJECTION_DIR={local_path(projection)}"]
         if not args.core_only:
             for key, variable in (("commonlib", "LP_COMMONLIB_DIR"), ("skeeHeader", "LP_SKEE_HEADER")):
                 if not settings.get(key):

@@ -13,6 +13,14 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
 
 ## External inputs
 
+- The CLAW checkout at commit `c2424c9097966d6280a0c5cbf19277ef0814e8a4`
+  provides `src/main/cpp/shared/Projection.h`. Native and
+  Morphbench WASM builds verify it against `src/main/dependencies/projection.sha256`
+  and compile that file in place. By default the native build finds the sibling
+  `claw` checkout. Supply `--projection-dir <path/to/shared>` or the local
+  `projectionDir` setting for another checkout. With CMake directly use
+  `-DLP_PROJECTION_DIR=<path/to/shared>`. End users only need the compiled DLL.
+
 - CommonLibSSE-NG 9.1.0, revision
   `0c95630c29ff98f64caeea83c29ca373cf93e58b` in
   <https://github.com/Vhodnoylogin/CommonLibSSE-NG>. This is parent
@@ -122,7 +130,7 @@ recorded SHA256 before packaging. If authored `USER.md` exists, it
 is included as the brief user instructions. No sources, developer instructions,
 test files, external mod assets or build trees are copied into the payload.
 
-The default output is `target/package/LivingPhysique-0.2.0-dev.zip` containing:
+The default output is `target/package/Living Physique - Activity-Driven Body Morphs.zip` containing:
 
 ```text
 SKSE/Plugins/LivingPhysique.dll
@@ -132,7 +140,6 @@ Scripts/LivingPhysique.pex                 (only when compiled)
 NOTICES.txt                              (single authored notice)
 NOTICES/*                                (exact dependency texts/provenance)
 USER.md                                  (when authored)
-manifest.json
 ```
 
 The optional Papyrus API is included only when a compiled Skyrim PEX with a
@@ -144,7 +151,7 @@ runtime support. Compile the authored API with the separate Papyrus toolchain
 before making a package that promises it. For a local package that requires the
 API, run `python src/main/python/package.py --require-api` after compilation.
 
-The archive and adjacent `.manifest.json` record the DLL hash, every runtime
+The adjacent `.manifest.json` records the DLL hash, every runtime
 payload hash, maintained source hashes, API inclusion status and the explicit
 absence of game qualification. The ZIP is reopened and its content checked
 against every input after creation. Packaging itself does not run tests, install

@@ -152,8 +152,11 @@ Session generation and actor incarnation reject stale work across A→B→A, new
 game and weak-handle rebinding. Staged load data is also preserved if saved before
 restoration completes. Missing state starts at the current game day. Invalid or
 unsupported records disable simulation with bounded copy-through and a durable
-marker. Clock rollback retains current state with that marker instead of writing
-an empty valid checkpoint. No external per-player JSON competes with co-save state.
+marker. At session start the adapter waits for a loaded player and the actual
+GameDaysPassed global. A backwards adjustment within the same world contributes
+zero simulation time. The next forward tick advances from the new calendar
+origin. An optional LPCK co-save record preserves the resulting offset. On load
+the adapter still rejects an actor history newer than the translated game clock.
 
 ## Build and verification boundary
 

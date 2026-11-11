@@ -37,8 +37,8 @@ explicit preview scenario, and exports native settings/profile JSON files.
 
 The source-grounded [matrix and actor-scheduling design](src/main/docs/matrix-runtime-design.md)
 compares CLAW and Living Physique and specifies numeric result storage. The
-background actor runtime is implemented; extracting a shared CLAW matrix kernel
-and compiling profiles into indexed projection buffers remain separate proposals.
+background actor runtime uses CLAW's pinned portable projection primitives.
+Both the native simulation and Morphbench workbench consume the same header.
 
 [Papyrus integrations](src/main/docs/integration-api.md) can report actual actions
 for the player or a selected NPC and read cached condition/nutrition snapshots.

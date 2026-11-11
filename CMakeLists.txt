@@ -23,6 +23,16 @@ add_library(living-physique-core STATIC
     src/main/cpp/Core.cpp
     src/main/cpp/Config.cpp)
 target_include_directories(living-physique-core PUBLIC src/main/cpp/include)
+set(LP_PROJECTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../claw/src/main/cpp/shared" CACHE PATH "CLAW portable projection include directory")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${LP_PROJECTION_DIR}/Projection.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256")
+file(SHA256 "${LP_PROJECTION_DIR}/Projection.h" projection_sha256)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256" expected_projection)
+if(NOT projection_sha256 STREQUAL expected_projection)
+    message(FATAL_ERROR "Portable projection dependency differs from the pinned source in the build instructions")
+endif()
+target_include_directories(living-physique-core PRIVATE "${LP_PROJECTION_DIR}")
+
 target_link_libraries(living-physique-core PUBLIC nlohmann_json::nlohmann_json)
 add_library(living-physique-deferred STATIC src/main/cpp/Deferred.cpp src/main/cpp/Observation.cpp)
 target_link_libraries(living-physique-deferred PUBLIC living-physique-core Threads::Threads)
@@ -151,7 +161,9 @@ if(LP_BUILD_PLUGIN)
     target_include_directories(LivingPhysique PRIVATE "${skee_include}")
     target_link_libraries(LivingPhysique PRIVATE living-physique-deferred CommonLibSSE::CommonLibSSE)
     target_precompile_headers(LivingPhysique PRIVATE <RE/Skyrim.h> <SKSE/SKSE.h>)
-    target_compile_definitions(LivingPhysique PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_definitions(LivingPhysique PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+        LP_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} LP_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+        LP_VERSION_PATCH=${PROJECT_VERSION_PATCH} LP_VERSION_TEXT="${PROJECT_VERSION}")
     if(MSVC)
         target_compile_options(LivingPhysique PRIVATE /W4 /permissive- /utf-8 /bigobj)
     endif()

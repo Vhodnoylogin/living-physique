@@ -70,7 +70,7 @@ void message(SKSE::MessagingInterface::Message* m) {
 
 extern "C" __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = [] {
     SKSE::PluginVersionData version;
-    version.PluginVersion({0, 2, 0, 0});
+    version.PluginVersion({LP_VERSION_MAJOR, LP_VERSION_MINOR, LP_VERSION_PATCH, 0});
     version.PluginName("LivingPhysique");
     version.AuthorName("Living Physique contributors");
     version.versionIndependenceEx = SKSE::PluginVersionData::kVersionIndependentEx_AddressLibraryV5 |
@@ -88,7 +88,7 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const SKSE::QueryInterfac
     if (!info) return false;
     info->infoVersion = SKSE::PluginInfo::kVersion;
     info->name = "LivingPhysique";
-    info->version = 2;
+    info->version = REL::Version{LP_VERSION_MAJOR, LP_VERSION_MINOR, LP_VERSION_PATCH, 0}.pack();
     return runtimeSupported(skse);
 }
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* skse) {
@@ -110,8 +110,7 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface*
         serial->SetSaveCallback(+[](SKSE::SerializationInterface* s) { Runtime::get().save(s); });
         serial->SetLoadCallback(+[](SKSE::SerializationInterface* s) { Runtime::get().load(s); });
         serial->SetRevertCallback(+[](SKSE::SerializationInterface*) { Runtime::get().revert(); });
-        SKSE::log::info("Living Physique 0.2.0: deferred multi-actor candidate {}; game qualification pending",
-            skse->RuntimeVersion().string());
+        SKSE::log::info("Living Physique {} loaded for runtime {}", LP_VERSION_TEXT, skse->RuntimeVersion().string());
         return SKSE::GetPapyrusInterface()->Register(registerPapyrus) &&
             SKSE::GetMessagingInterface()->RegisterListener(message);
     } catch (const std::exception& e) {

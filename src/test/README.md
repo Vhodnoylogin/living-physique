@@ -60,6 +60,21 @@ matches partitioned idle advancement within tolerance. The explicit probe
 activity and standalone nutrition override belong only to these examples.
 No Python simulation formulas, NPC runtime, worker or performance claim is added.
 
+## What the actor integration fixture measures
+
+In QASmoke, `LPActorIntegrationQuest` freezes two independent humanoid NPCs,
+waits for the API and their records, and submits `"smithing", 100.0` once
+through `SubmitActivityFor` for the trained NPC. The control receives zero
+submissions. The fixture checks cached regional condition for the trained NPC,
+control and player. Independent SKEE readback compares seven HIMBO morphs on
+the two actors with the numerical oracle and checks both actor weights.
+
+The fixture directly supplies the Papyrus activity. Native movement sampling,
+hit/block delivery, consumed-food events, Survival Mode and workbench craft
+detection require their own evidence. Automatic smithing is outside the
+implementation. This scenario also does not call the player-only
+`SubmitActivity` wrapper or establish persistence through a save/load cycle.
+
 ## In-game scenario to qualify separately
 
 No test order, profile installation or launch is performed by these sources.

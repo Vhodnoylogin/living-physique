@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import zipfile
@@ -43,7 +44,7 @@ def validate_dll(data: bytes) -> None:
 def source_hashes() -> dict[str, str]:
     files = [ROOT / name for name in ("CMakeLists.txt", "README.md", "CLAUDE.md", ".gitignore")]
     files += sorted((ROOT / "src").rglob("*"))
-    suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".psc", ".md", ".txt"}
+    suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".psc", ".md", ".txt", ".sha256"}
     return {path.relative_to(ROOT).as_posix(): digest(path.read_bytes())
             for path in files if path.is_file() and not path.is_symlink()
             and "__pycache__" not in path.parts
@@ -59,7 +60,7 @@ def main() -> int:
                         help="Optional compiled Papyrus API, never a source PSC")
     parser.add_argument("--require-api", action="store_true",
                         help="Fail if the optional Papyrus API has not been compiled")
-    parser.add_argument("--output", default="target/package/LivingPhysique-0.2.0-dev.zip")
+    parser.add_argument("--output", default="target/package/Living Physique - Activity-Driven Body Morphs.zip")
     args = parser.parse_args()
     build_dir = output_path(args.build_dir)
     output = output_path(args.output)
@@ -128,9 +129,13 @@ def main() -> int:
         if args.require_api:
             raise ValueError(f"Compile the Papyrus API first: {script}")
         api_status = "omitted: LivingPhysique.pex has not been compiled; Papyrus API unavailable"
+    version = re.search(r"^project\(LivingPhysique VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)$",
+                        (ROOT / "CMakeLists.txt").read_text(encoding="utf-8"), re.MULTILINE)
+    if not version:
+        raise ValueError("Missing CMake product version")
     manifest = {
         "product": "Living Physique",
-        "version": "0.2.0-dev",
+        "version": version.group(1),
         "createdUtc": datetime.now(timezone.utc).isoformat(),
         "qualification": "development build; game qualification pending; offline evidence is recorded separately",
         "runtimes": ["SE", "AE", "VR"],
@@ -141,7 +146,6 @@ def main() -> int:
         "sourceSha256": source_hashes(),
     }
     manifest_data = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    payload["manifest.json"] = manifest_data
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in sorted(payload.items()):

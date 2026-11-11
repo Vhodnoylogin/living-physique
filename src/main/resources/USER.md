@@ -1,7 +1,6 @@
 # Living Physique — Activity-Driven Body Morphs
 
-Development candidate 0.2.0. Initial static Morphbench calibration on four exact
-high-weight body fixtures; Skyrim runtime qualification remains outstanding.
+Version 0.2.0.
 
 Install as a separate mod. Requires runtime-matched SKSE, Address Library (VR
 Address Library for VR), RaceMenu/SKEE and Microsoft Visual C++ x64 runtime.

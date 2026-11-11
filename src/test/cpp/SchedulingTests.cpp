@@ -1,5 +1,6 @@
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
+#include "living_physique/SessionClock.hpp"
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -9,6 +10,18 @@ void check(bool condition, const char* message) { if (!condition) throw std::run
 }
 int main() {
     try {
+        lp::SessionClock calendar;
+        check(!calendar.observe(-1), "Unavailable engine calendar is skipped");
+        check(calendar.observe(1) == 1, "Initial game day");
+        check(calendar.observe(0.25) == 1, "A new-game calendar rollback consumes no elapsed time");
+        check(calendar.observe(0.5) == 1.25, "Time advances immediately using the new calendar origin");
+        check(calendar.observe(0.49999) == 1.25 && calendar.offset() == 0.75,
+            "Calendar jitter cannot move time backwards or accumulate offsets");
+        check(!calendar.observe(std::nan("")) && calendar.day() == 1.25, "Invalid sample preserves physiology");
+        lp::SessionClock reloaded;
+        check(reloaded.restoreOffset(calendar.offset()) && reloaded.observe(0.5) == calendar.day(),
+            "A co-save restores the translated simulation day");
+        check(!reloaded.restoreOffset(-0.5) && reloaded.offset() == 0.75, "Malformed saved offset is rejected");
         for (unsigned mask = 0; mask < 8; ++mask) {
             const lp::ActorSelection scope{bool(mask & 1), bool(mask & 2), bool(mask & 4)};
             check(lp::selected(scope, true, false) == bool(mask & 1), "Player independent");
