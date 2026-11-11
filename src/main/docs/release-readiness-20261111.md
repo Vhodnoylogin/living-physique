@@ -37,10 +37,33 @@ test scene or Morphbench plugin belongs in that runtime archive.
   owned contribution. The foreign contribution survived. Five resulting CLAW
   morph values matched its actual Morphbench WASM exactly. The run passed and
   restoration completed.
+- The same DLL passed three isolated SE stock-settings scenarios. Unarmed
+  combat `20261111-174511-055c3c` delivered real damage (target health
+  `10000 -> 9952`), automatic attacker arm training and an owned SKEE write;
+  the restrained target received no arm training from incoming unblocked hits.
+- Eligibility run `20261111-174754-fdad71` rejected missing actors and the
+  disabled player scope. Scripted movement gave no leg/core training. A human
+  smithing action produced ArmsBiceps `0.0226159133`; a queued action in wolf
+  form did not increase condition or remove that human source contribution.
+- Nutrition run `20261111-175015-ad752e` reached the stock daily muscle cap
+  `0.1130795628`. Further exercise left condition capped while reserve changed
+  `-0.4761904776 -> -0.9523809552`. An actually consumed apple raised reserve
+  to `-0.9285714030`; an actually consumed healing potion gave no reserve credit.
+  The independent actor's reserve stayed zero. Both consumables left inventory.
+  Standalone nutrition was enabled only in this task-owned test overlay.
+- All three final cases completed collection, restored their environment and
+  closed the exact owned game normally with exit code zero. Original profile,
+  manager INI and DLL hashes remained unchanged. Their 155 steps include
+  72 passed assertion-bearing steps and 83 retained observations. This is
+  technical SE coverage on two fresh HIMBO actors, not AE/VR or outfit coverage.
 
 Raw records reside under the workspace Builds directories
 `living-physique-first-release`, `living-physique-zero-fix-20261111` and
-`claw-lp-repair-20261111`. A private package readiness manifest records their
+`claw-lp-repair-20261111` and
+`living-physique-live-preparation-v2-20261111`. The latter's
+`batch-acceptance.json` pins all three reports and retains six startup attempts,
+five physical game starts and local startup/fixture defect records. The failed
+attempts are not overwritten or counted as feature acceptance. A private package readiness manifest records their
 hashes. These directories remain external to source Git.
 
 ## Remaining qualification
@@ -49,10 +72,12 @@ The following behavior needs actual game scenarios before broad acceptance
 claims. Its implemented numerical and queue contracts already have offline
 coverage.
 
-- Automatic melee/archery/block delivery and separate locomotion-mode exclusion
-  controls, including mounted, airborne, paused and teleport boundaries.
-- Consumed food in inventory menus, exercise expenditure after the muscle cap,
-  NPC nutrition and enabled Bethesda Survival timing.
+- Armed melee, power attack, archery and block delivery; mounted, airborne and
+  paused locomotion-mode controls. Unarmed hits and scripted displacement now
+  have the focused actual-game controls above.
+- Consumed food in inventory menus and enabled Bethesda Survival timing. NPC
+  standalone food/potion classification and post-cap exercise expenditure now
+  have the focused actual-game controls above.
 - Companion frameworks, large NPC discovery, streaming/deletion and reference
   recycling, scope changes and rapid profile/configuration transitions.
 - Female CBBE/3BA/BHUNP equipped-body and outfit behavior. The actual runtime

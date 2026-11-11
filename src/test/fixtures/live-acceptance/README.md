@@ -10,7 +10,9 @@ fresh load of that fixture. Its local bound is five minutes.
 
 The current fixture is `test_CLAWLPRegression.esp`, references `0x0D000900` and
 `0x0D000901`, bases `0x0D000800` and `0x0D000801`. Pass `--references` and `--bases`
-for another qualified load order. Identity is checked before an actor is enabled.
+for another qualified load order. The native world observer checks exact disabled
+reference/base identity before Enable. The platform actor domain then checks its
+enabled incarnation, sex and loaded model; it cannot identify a disabled actor.
 The operator must verify the exact fixture, installed DLL/PEX/body identities,
 DevBench 1.36 Papyrus contract and restored environment before a run. Schema
 validation of a generated plan establishes structure rather than live capability.

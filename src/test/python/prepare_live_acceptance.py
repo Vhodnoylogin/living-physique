@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src/main/python"))
 from build import output_path
 
 LP_KEY = "LivingPhysique.Morphs"
+FIXTURE_PLUGIN = "test_CLAWLPRegression.esp"
 
 
 def write(path: Path, value: object) -> None:
@@ -68,9 +69,13 @@ class Scenario:
         self.pap("calendar-frozen", "GlobalVariable", "GetValue", [], [equal("returned", 0.0)], self_form="0x0000003A")
         for actor in (0, 1):
             prefix = f"actor-{actor}"
-            self.step(prefix + "-source-identity", "platform", dict(operation="world.read", request=dict(
-                quantity="actor-base-weight", actor=dict(reference=self.references[actor], base=self.bases[actor]))),
-                [equal("actor.base", self.bases[actor]), equal("actor.sex", "male")])
+            # The platform actor domain requires an enabled incarnation. Verify
+            # a disabled fixture reference through the native observer first.
+            self.step(prefix + "-source-identity", "inspect", dict(kind="world_observer", refs=[self.references[actor]]),
+                [equal("ok", True), equal("refs.0.identity.form", self.references[actor]),
+                 equal("refs.0.identity.sourcePlugin", FIXTURE_PLUGIN),
+                 equal("refs.0.baseForm", self.bases[actor]), equal("refs.0.disabled", True),
+                 equal("refs.0.deleted", False)])
             self.lp(prefix + "-fresh-state", "HasStateFor", actor, checks=[equal("returned", False)])
             self.pap(prefix + "-enable", "ObjectReference", "Enable", [False], actor=actor)
             self.step(prefix + "-identity", "platform", dict(operation="world.read", request=dict(
