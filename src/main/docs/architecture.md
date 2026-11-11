@@ -10,7 +10,10 @@ condition can take the character below the appearance they began with.
 RaceMenu/SKEE remains an external provider. This product does not patch, rebuild
 or bundle RaceMenu. The background runtime and multi-actor persistence are
 implemented; [deferred-runtime.md](deferred-runtime.md) documents their actual
-contracts. Shared CLAW kernel extraction remains a proposal. Chronological age,
+contracts. CLAW and Living Physique compile the same pinned portable projection
+source through the `morph-matrix-projection` CMake INTERFACE target; this adds no
+shared runtime DLL. Product-specific input parsing, simulation and engine
+adapters retain separate owners. Chronological age,
 diseases, stat penalties and ActorBase weight changes remain outside the model.
 Optional nutrition is a separate bounded visual state. It is disabled by default;
 standalone food events or read-only Bethesda Survival samples feed the same pure
@@ -119,7 +122,9 @@ On the first projection in a session it removes any surviving legacy
 Both owned keys are cleared when a loaded actor is reconciled as excluded.
 The adapter preserves base weight and foreign keys. It batches changed
 values into one deferred UpdateModelWeight call. It rechecks owned values so
-external resets can be corrected; the epsilon limits insignificant writes.
+external resets can be corrected. Exact zero removes the owned morph entry
+before the epsilon comparison; the threshold suppresses redundant nonzero
+writes, not final cleanup.
 Successful config/profile changes and changed player 3D force reconciliation.
 Old owned names are removed on reset so switching profiles cannot leave stale
 sculpting. Disable clears the owned key. RaceMenu's configured aggregation mode
@@ -141,6 +146,14 @@ cadence, a fair coalescing queue and global count/time budgets. Unloaded actors
 catch up elapsed game time lazily. Disabling selection pauses its clock and grace;
 re-enabling excludes the disabled gap. See [deferred-runtime.md](deferred-runtime.md)
 for eligibility, overload, source timestamp resolution and delayed policy tokens.
+
+A tracked human temporarily taking a nonhumanoid form uses the same durable
+pause/resume boundaries, while retaining human SKEE contributions for consumers
+such as CLAW. Training is denied during suspension; returning to a supported
+human form resumes the saved condition and excludes the suspended interval.
+Opting out, death and an unsupported selected profile remain exclusions that
+clear this mod's contributions. Worker results cannot bypass the current
+game-thread eligibility and incarnation checks.
 
 The new per-save LPAS/LPDF schema 2 checkpoint stores independent actor/base IDs,
 committed states, all pending commands (including in-flight prefixes), selection,
@@ -173,8 +186,19 @@ Offline checks exercise formulas, caps, time and regional independence, signed
 projection, validation, corrupt/truncated serialization, actual distributed JSON
 and movement/combat admission. They do not establish event delivery, SKEE task
 ordering, equipped-mesh deformation or visual quality in any Skyrim runtime.
-Those require the separate in-game scenarios in src/test/README.md through the
-project's Skyrim-Polygon workflow. No runtime has been game-qualified yet.
+Those require separate in-game scenarios. The current RC6 DLL has focused SE
+acceptance for exact-zero key removal with a foreign provider preserved;
+human/wolf source retention and save/load with CLAW; real unarmed combat;
+scope/scripted-movement exclusion; and standalone NPC nutrition, post-cap
+expenditure and food/potion classification. The reports bind the exact DLL and
+retain restoration results. See [release-readiness-20261111.md](release-readiness-20261111.md)
+for raw run identities and the independent inherited/offline evidence.
+
+These tests do not qualify AE/VR execution, Bethesda Survival timing, paused
+inventory consumption, all weapon/block event types, every body/outfit, or
+large-NPC streaming and companion-framework behavior. The first release remains
+private and unpublished. Preparation and startup failures are retained separately
+from passing subject evidence.
 
 The independent Morphbench plugin is an additional offline adapter. It compiles
 the exact portable C++ sources into WebAssembly, with an explicit dependency lock,
@@ -186,15 +210,17 @@ The `describe` operation exposes both matrices and time rules from C++; activity
 and time operations also return regional decay/training deltas and accepted
 load. The game and workbench adapters share activity scaling rather than
 maintaining separate formulas. Both products perform source-to-target projection.
-A shared evaluator needs explicit numeric policies for their different rounding,
-reduction and clamp contracts; these differences do not prevent sharing the
-mechanism. Matrix-vector complexity, compiled-profile/result structures and
+The shared `Projection.h` provides transforms, signed endpoint contributions and
+compensated bounded reduction. Its source and CMake target are SHA256-pinned at
+configuration time. Living Physique retains its binary64 regional simulation
+and final float SKEE output; sharing primitives does not replace either product's
+validated numeric policy. Matrix-vector complexity, compiled-profile/result structures and
 deferred actor work are described in [matrix-runtime-design.md](matrix-runtime-design.md).
 
 The implementation has editable JSON, a Morphbench matrix/rate editor with
-native-file exports, and an integration API. The concrete proposal for sharing
-CLAW's matrix evaluator is [shared-matrix-proposal.md](shared-matrix-proposal.md);
-it preserves both products' numeric contracts and has not changed CLAW.
+native-file exports, and an integration API. The earlier
+[shared-matrix-proposal.md](shared-matrix-proposal.md) records design considerations
+for broader unification; the pinned projection primitives above are implemented.
 A graphical
 MCM, authored exercise animations, automatic craft detectors and a morph-equipped
 plain-UNP asset set are subsequent work. The four supported profiles have static
