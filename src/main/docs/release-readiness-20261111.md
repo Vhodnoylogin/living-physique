@@ -92,10 +92,17 @@ The first release can document those boundaries without adding these features.
 
 ## Publication state
 
-A retained Nexus editor screenshot from 2026-11-11 shows an unpublished Living
-Physique draft. This local audit does not verify its current remote settings,
-requirements, uploaded files or mod ID. No public release is authorized by the
-current first-release preparation task. The current private archive supersedes
-the earlier RC4 archive, whose DLL predates the exact-zero and form-suspension
-fixes. Refresh the draft file, user-facing feature scope and changelog from this
-candidate before an eventual owner-authorized publication.
+The root operator inspected Nexus draft 198750 on 2026-11-11: Unpublished,
+Gameplay, version 0.2.0 and zero uploaded files. Its existing description already
+covered four bodies, six regions, player by default and optional NPC/nutrition
+processing. This is delegated browser evidence; the local package audit did not
+independently access Nexus. Storage access was blocked and no upload is claimed.
+
+Canonical draft description, changelog, short file text and publication steps
+are under `src/main/resources/publication/nexus/0.2.0`. No public release is
+authorized by this first-release preparation task. RC6 supersedes the earlier
+RC4 archive, whose DLL predates the exact-zero and form-suspension fixes.
+Publish released sources on `main`, verify draft inputs and apply the canonical
+texts before an eventual owner-authorized publication. The current checkout has
+no remote; source publication is a remaining delivery step, not an accomplished
+fact.

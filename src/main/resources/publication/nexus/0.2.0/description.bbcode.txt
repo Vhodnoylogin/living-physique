@@ -1,0 +1,43 @@
+[size=5][b]Living Physique — Activity-Driven Body Morphs[/b][/size]
+
+Your character's body changes with activity. Training develops six regions — arms, shoulders, chest, core, back and legs. Inactivity gradually reduces their condition after a grace period, and can take them below their starting form.
+
+[b]What it does[/b]
+[list]
+[*]Uses observed movement and combat activity to develop regional body condition. Daily limits prevent endless growth from repeating one action.
+[*]Applies body morphs through RaceMenu. It preserves ActorBase weight and stores its own contribution separately from other mods' morph keys.
+[*]Supports the player by default. Companion and all-NPC processing are separate opt-in settings; actors keep individual condition and save data.
+[*]Offers optional nutrition with a separate reserve for fullness and depletion. Nutrition is disabled by default.
+[*]Pauses training while a tracked human temporarily takes a nonhumanoid form. Human morph contributions remain available to consumers such as CLAW; returning to human form resumes the saved condition. This also survives saving and loading.
+[*]Includes an editable activity-to-region matrix, body-profile matrices, growth and decay rates, and daily limits.
+[/list]
+
+[b]Supported bodies[/b]
+
+HIMBO, CBBE, CBBE 3BA and BHUNP. Body profiles are selected globally by sex in the configuration. Classic UNP Renewal and vanilla bodies are not supported by this version.
+
+[b]Requirements and installation[/b]
+
+Install the matching SKSE, Address Library (VR Address Library for VR), RaceMenu/SKEE, Microsoft Visual C++ x64 runtime, and your chosen body's dependencies. Body assets are not included.
+
+Build your body and the clothing you use in BodySlide with [b]Build Morphs[/b] enabled. Install Living Physique as a separate mod through MO2 or Vortex and launch the game through SKSE. The mod has no ESP.
+
+Before playing, open [font=Courier New]SKSE/Plugins/LivingPhysique/settings.json[/font]. The default profiles are [font=Courier New]himbo[/font] for men and [font=Courier New]3ba[/font] for women. Change [font=Courier New]femaleProfile[/font] to [font=Courier New]cbbe[/font] or [font=Courier New]bhunp[/font] when appropriate. Only the player is enabled by default; [font=Courier New]companions[/font] and [font=Courier New]allNPCs[/font] are independent switches. Nutrition starts in [font=Courier New]off[/font] mode.
+
+[b]Nutrition[/b]
+
+[font=Courier New]standalone[/font] mode uses elapsed game time, configured activity expenditure and consumed food to change a separate body reserve. Daily muscle limits do not stop activity from spending that reserve. Ordinary potions do not count as food. This changes body appearance, without applying health or stamina penalties or changing ActorBase weight.
+
+The optional [font=Courier New]survival[/font] and [font=Courier New]auto[/font] modes include a read-only adapter for Bethesda Survival Mode. Its live timing has not yet been qualified; nutrition can remain off independently of muscle development. Third-party survival mods are not automatically detected as compatible providers.
+
+[b]Compatibility and current scope[/b]
+
+The DLL is built with CommonLibSSE-NG for SE, AE and VR. Current actual-game acceptance covers Skyrim SE; AE and VR execution remain unverified. Current focused tests also do not establish compatibility with every female body preset, outfit or companion framework.
+
+Living Physique adds and removes only its own morph contribution. Other mods' contributions are preserved, although RaceMenu's aggregation mode determines how the combined result looks. Changes can appear after the calculation and morph-application intervals; API requests are queued rather than applied synchronously.
+
+Walking, running, sprinting, sneaking, swimming and combat adapters are implemented. Current focused combat acceptance covers real unarmed hits; armed, power-attack, archery and block delivery still need equivalent in-game qualification. Smithing is available through the included Papyrus integration API and has no automatic craft detector in this version.
+
+Condition and nutrition are stored with your save. Temporarily disabling a selected actor group removes Living Physique's contribution while retaining its saved condition; re-enabling excludes the disabled interval. Back up your saves before removing the mod.
+
+See the included [font=Courier New]USER.md[/font] for configuration and the Papyrus API. No Morphbench plugin is required to play.

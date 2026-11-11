@@ -1,0 +1,11 @@
+Initial release.
+
+- Add activity-driven development and detraining for arms, shoulders, chest, core, back and legs, with configurable growth, grace periods and daily regional limits.
+- Add editable body profiles for HIMBO, CBBE, CBBE 3BA and BHUNP.
+- Support separate player, companion and all-NPC scopes, with per-actor condition and save data. Only the player is enabled by default.
+- Add optional body-reserve nutrition, including exercise expenditure and consumed-food classification. Nutrition is disabled by default; ordinary potions do not provide food credit.
+- Preserve other mods' RaceMenu contributions and ActorBase weight. Remove this mod's own morph key completely when its contribution reaches zero.
+- Suspend training during temporary nonhumanoid forms while retaining human morph inputs for mods such as CLAW. Resume saved condition after returning to human form, including across save/load.
+- Include a compiled Papyrus API for reporting actual activities and querying condition and nutrition. Smithing currently requires an integration.
+
+Actual-game qualification currently covers SE. AE/VR execution, Bethesda Survival timing and additional combat/outfit combinations remain unverified.
