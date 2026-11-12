@@ -4,6 +4,9 @@ Scriptname LivingPhysiqueMCM extends SKI_ConfigBase
 Int _selectedMode = -1
 Int _modeOption
 String[] _choices
+Int _requestSerial = 0
+Bool _restorePending = False
+Bool _menuOpen = False
 
 Int Function GetVersion()
     Return 1
@@ -24,27 +27,67 @@ Function InitializeChoices()
 EndFunction
 
 Event OnGameReload()
+    ; Invalidate any confirmation suspended across a load.
+    _requestSerial += 1
+    _restorePending = False
+    _menuOpen = False
     Parent.OnGameReload()
     If _selectedMode >= 0 && _selectedMode <= 2
         ; Ordinary post-load script update; no default mode is applied on load.
+        _restorePending = True
         RegisterForSingleUpdate(1.0)
     EndIf
 EndEvent
 
 Event OnUpdate()
-    If _selectedMode >= 0 && _selectedMode <= 2
-        LivingPhysique.SetNutritionMode(_selectedMode)
+    If _restorePending
+        _restorePending = False
+        RequestMode(_selectedMode)
     EndIf
 EndEvent
 
-String Function CurrentModeLabel()
-    Int current = LivingPhysique.GetNutritionMode()
+Event OnConfigOpen()
+    _menuOpen = True
+EndEvent
+
+Event OnConfigClose()
+    _menuOpen = False
+EndEvent
+
+String Function ModeLabel(Int current)
     If current >= 0 && current <= 2
         Return _choices[current]
     ElseIf current == 3
         Return "Automatic"
     EndIf
     Return "Unavailable"
+EndFunction
+
+String Function CurrentModeLabel()
+    Return ModeLabel(LivingPhysique.GetNutritionMode())
+EndFunction
+
+Function RequestMode(Int wanted)
+    _requestSerial += 1
+    Int serial = _requestSerial
+    If LivingPhysique.SetNutritionMode(wanted)
+        ; This is one menu-time readback, not a retry or a task-completion fence.
+        Utility.WaitMenuMode(0.1)
+        If serial != _requestSerial
+            Return
+        EndIf
+        Int actual = LivingPhysique.GetNutritionMode()
+        If actual == wanted
+            _selectedMode = wanted
+        Else
+            Debug.Notification("Living Physique: mode change unconfirmed. Current mode: " + ModeLabel(actual))
+        EndIf
+    Else
+        Debug.Notification("Living Physique: mode request could not be queued.")
+    EndIf
+    If _menuOpen
+        ForcePageReset()
+    EndIf
 EndFunction
 
 Event OnPageReset(String page)
@@ -71,10 +114,8 @@ EndEvent
 
 Event OnOptionMenuAccept(Int option, Int index)
     If option == _modeOption && index >= 0 && index <= 2
-        If LivingPhysique.SetNutritionMode(index)
-            _selectedMode = index
-            SetMenuOptionValue(_modeOption, _choices[index])
-        EndIf
+        _restorePending = False
+        RequestMode(index)
     EndIf
 EndEvent
 

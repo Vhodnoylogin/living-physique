@@ -15,9 +15,14 @@ has only Skyrim.esm as a master and no ESM/ESL flag. No VR ESL support dependenc
 is introduced. Compilation and record checks do not qualify an SE/AE/VR menu.
 
 The menu's selected-mode sentinel starts at -1. Initialization and an untouched
-save load do not write a mode. Only an explicit accepted selection stores 0..2
-in the quest script, and its ordinary OnGameReload callback schedules one
-post-load restoration through the same native setter. There is no smoothing,
+save load do not write a mode. A selection queues the native request, then makes
+one applied-mode readback after a short menu-time delay. Only an equal readback
+stores 0..2 in the quest script. An unconfirmed request retains the previous
+confirmed choice and displays the actual mode; it does not retry. This delay is
+not a game-task completion fence. The ordinary OnGameReload callback schedules
+one post-load restoration of the last confirmed choice through the same setter
+and readback. Stale confirmations are invalidated on another request or load;
+page refresh occurs only while the menu is open. There is no smoothing,
 retry loop, physiological reset, nutrition-clock rebase, or new state codec.
 Legacy JSON auto remains accepted and API-readable as 3. Its label is Automatic;
 the three-choice list only highlights its current effective source until the
