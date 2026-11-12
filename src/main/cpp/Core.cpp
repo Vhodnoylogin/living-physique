@@ -27,6 +27,17 @@ bool nonnegativeFinite(double value) noexcept
     return std::isfinite(value) && value >= 0.0;
 }
 
+bool sameMorphIdentity(std::string_view left, std::string_view right) noexcept
+{
+    if (left.size() != right.size()) return false;
+    constexpr auto foldAscii = [](char value) {
+        return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
+    };
+    for (std::size_t index = 0; index < left.size(); ++index)
+        if (foldAscii(left[index]) != foldAscii(right[index])) return false;
+    return true;
+}
+
 double attenuation(double rate, double interval) noexcept
 {
     if (rate == 0.0 || interval == 0.0) {
@@ -308,7 +319,7 @@ bool valid(const Profile& profile) noexcept
             return false;
         }
         for (std::size_t previous = 0; previous < index; ++previous) {
-            if (profile.morphs[previous].name == morph.name) {
+            if (sameMorphIdentity(profile.morphs[previous].name, morph.name)) {
                 return false;
             }
         }

@@ -75,6 +75,8 @@ State train(const State& state, double day, double units,
             const Regions& weights, const Rules& rules);
 
 struct MorphRule {
+    // Preserve authored spelling; one profile must have distinct ASCII-casefold
+    // output identities because SKEE treats those names as the same control.
     std::string name;
     Regions below{}; // morph contribution at condition -1, scaled by abs(condition)
     Regions above{}; // morph contribution at condition +1

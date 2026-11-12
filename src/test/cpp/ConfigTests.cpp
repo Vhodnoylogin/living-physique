@@ -32,6 +32,13 @@ struct Fixture {
         change(data);
         std::ofstream file(path / "settings.json"); file << data;
     }
+    void editProfile(const std::string& name, const auto& change) {
+        const auto filePath = path / "profiles" / (name + ".json");
+        nlohmann::json data;
+        { std::ifstream file(filePath); file >> data; }
+        change(data);
+        std::ofstream file(filePath); file << data;
+    }
 };
 void rejected(const auto& change) {
     Fixture f;
@@ -100,6 +107,34 @@ int main() {
             bool failed = false;
             try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
             check(failed, "Duplicate profile IDs rejected");
+        }
+        for (const bool zeroAlias : {false, true}) {
+            Fixture f;
+            f.editProfile("himbo", [&](auto& data) {
+                auto first = data["morphs"][0]; first["name"] = "Muscle";
+                auto alias = first; alias["name"] = "muscle";
+                if (zeroAlias) {
+                    alias["below"] = nlohmann::json::object();
+                    alias["above"] = nlohmann::json::object();
+                    alias["nutritionBelow"] = alias["nutritionAbove"] = 0.0;
+                }
+                data["morphs"] = nlohmann::json::array({first, alias});
+            });
+            bool failed = false;
+            try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
+            check(failed, "Case-only output aliases survived profile loading");
+        }
+        {
+            Fixture f;
+            f.editProfile("himbo", [](auto& data) {
+                auto first = data["morphs"][0]; first["name"] = "Muscle";
+                auto distinct = first; distinct["name"] = "mUsClE2";
+                data["morphs"] = nlohmann::json::array({first, distinct});
+            });
+            const auto profile = lp::loadConfiguration(f.path).profiles.at("himbo");
+            const auto values = lp::evaluate(lp::initialState(0), profile);
+            check(values.size() == 2 && values.contains("Muscle") && values.contains("mUsClE2") &&
+                !values.contains("muscle2"), "Profile loading changed distinct authored output names");
         }
         lp::MovementSample sample{1, 100, true, false, false, false, false, false, true, true};
         check(lp::movementActivity(sample, 1) == "run", "Running sample");

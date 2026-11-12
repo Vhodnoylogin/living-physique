@@ -451,6 +451,35 @@ void morphExtremeFiniteCoefficients()
     near(lp::evaluate(state, profile).at("Muscle"), 0.25);
 }
 
+void morphProviderIdentityValidation()
+{
+    for (const auto* alias : {"muscle", "MUSCLE"}) {
+        for (const bool zero : {false, true}) {
+            auto profile = exampleProfile();
+            auto duplicate = profile.morphs.front();
+            duplicate.name = alias;
+            if (zero) {
+                duplicate.below.fill(0.0); duplicate.above.fill(0.0);
+                duplicate.nutritionBelow = duplicate.nutritionAbove = 0.0;
+            }
+            profile.morphs.push_back(duplicate);
+            check(!lp::valid(profile), "case-only output aliases accepted");
+            rejects([&] { (void)lp::evaluate(lp::initialState(0), profile); });
+        }
+    }
+    auto profile = exampleProfile();
+    auto distinct = profile.morphs.front();
+    distinct.name = "mUsClE2";
+    profile.morphs.push_back(distinct);
+    check(lp::valid(profile), "distinct provider output name rejected");
+    auto state = lp::initialState(0);
+    state.regions[0].condition = .5;
+    const auto values = lp::evaluate(state, profile);
+    check(values.size() == 2 && values.contains("Muscle") && values.contains("mUsClE2") &&
+        !values.contains("muscle2"), "valid authored output spelling changed");
+    near(values.at("Muscle"), values.at("mUsClE2"));
+}
+
 void sharedProjectionBindingRegression()
 {
     const double huge = std::numeric_limits<double>::max();
@@ -805,6 +834,7 @@ int main()
         {"morph signs sums clamps and zeros", morphSignsSumsClampsAndZeros},
         {"profile validation and unsupported", profileValidationAndUnsupported},
         {"morph extreme finite coefficients", morphExtremeFiniteCoefficients},
+        {"provider output-name identity", morphProviderIdentityValidation},
         {"shared projection named bindings and numeric preservation", sharedProjectionBindingRegression},
         {"serialization round trip and layout", serializationRoundTripAndStableLayout},
         {"serialization truncation corruption atomicity", serializationRejectsTruncationTrailingAndCorruptionAtomically},
