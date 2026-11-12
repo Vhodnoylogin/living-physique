@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,math,os,time
 from skyrim_autotest import native,runner
 from . import projection_oracle as oracle
-from .protocol import enum_is
+from .protocol import enum_is, queued_result
 
 ACTOR={'reference':'0x0D000901','base':'0x0D000801'}
 REF={'form':ACTOR['reference']}
@@ -55,6 +55,15 @@ class Batch:
             if predicate(value):return value
             if time.monotonic()>=until:raise TimeoutError(label+'; no replay or wider bound')
             time.sleep(.15)
+    def submit_activity(self,label,name,units):
+        def request():
+            self.require(not self.state['unknownMutation'],'Unknown mutation blocks activity submission')
+            try:
+                return queued_result(self.pap(label,'SubmitActivityFor',[REF,name,units],write=True))
+            except BaseException:
+                self.state['unknownMutation']=True;self.save()
+                raise
+        return self.poll(request,lambda queued:queued,5,label+' admission')
     def mode(self,wanted,label):
         admitted=self.pap(label+'-request','SetNutritionMode',[wanted],write=True)
         self.require(admitted is True,'Nutrition mode request rejected: '+label)
@@ -168,7 +177,9 @@ class Batch:
         self.save();return self.state['snapshots'][label]
     def signed(self):
         self.files('signed');self.mode(1,'signed-standalone')
-        self.require(self.pap('S-training','SubmitActivityFor',[REF,'smithing',400.],write=True) is True,'S activity not queued')
+        # Config changes invalidate the cached form witness until safe collection.
+        # Native False means NOT queued; an unknown/nonboolean result never retries.
+        self.submit_activity('S-training','smithing',400.)
         positive=self.poll(lambda:self.pap('S-positive-condition','GetConditionFor',[REF,0]),lambda x:.15<=x<=.45,6,'Positive interior condition')
         self.force('S-positive-force');a=self.snapshot('S-positive',1,True)
         # Proven actual apple consumption/event path from20261111-175015-ad752e.

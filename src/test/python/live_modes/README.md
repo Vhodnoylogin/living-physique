@@ -15,6 +15,9 @@ MCM coverage. Papyrus source enums compare without case; raw observations and
 visible MCM labels remain exact. A failed owned file mutation latches unknown
 and prevents further subject writes. The original failed 12F packet is unchanged;
 these source changes require their own reviewed future packet and game run.
+After configuration invalidates an observed form witness, the signed test may
+retry its activity only after a typed native False (not queued), within five
+seconds. True ends submission; an exception or a nonboolean result stops it.
 
 `projection_oracle` reconstructs only the documented portable LPST projection
 input from float32 getters, then calls the actual pinned native CLI and private

@@ -157,8 +157,10 @@ game-thread eligibility and incarnation checks.
 
 The new per-save LPAS/LPDF schema 2 checkpoint stores independent actor/base IDs,
 committed states, all pending commands (including in-flight prefixes), selection,
-held nutrition observations and durable cutoff commands. A separate LPIN record
-stores unresolved scalar receipts. Snapshotting both under the runtime mutex
+held nutrition observations and durable cutoff commands. A separate LPIN schema 2 record stores unresolved scalar receipts with observed
+ActorBase/race provenance. Schema 1 origins remain unknown and cannot receive
+credit. See [event-form-boundary.md](event-form-boundary.md) for permanent
+per-participant invalidation, remapping and the unknown first-action limit. Snapshotting both under the runtime mutex
 prevents gaps and duplicate replay. Legacy player LPST schemas 1/2 still migrate;
 the portable 192-byte core codec used by Morphbench is unchanged. Actor/base IDs
 are remapped on load, then resolved/checked on game tasks. No actor pointer,
@@ -191,9 +193,10 @@ Living Physique neither reads CLAW outputs nor changes ActorBase weight.
 Tracked nonhumanoid suspension retains the human contributions and excludes the
 paused interval from physiology. Resume, source removal/zero, foreign-key
 preservation, case-insensitive identity and independent save/load are joint
-regression boundaries. Delayed raw event receipts crossing form changes need
-their separately reviewed admission fence; retained successful tests do not
-prove that unfinished edge. Once these boundaries and the first RC are checked,
+regression boundaries. Delayed raw event receipts now use the separately tested
+observed/notified-form fence, including the post-load starting window. Its native
+adapter and actual notification delivery still need game qualification; retained
+older game checks do not establish that new edge. Once these boundaries and the first RC are checked,
 the products can be maintained in separate chats; shared-source changes still
 require updating and testing the consumer pins.
 

@@ -84,8 +84,29 @@ double number(const Json& value) {
 }
 } // namespace
 
+bool valid(const ObservationOrigin& origin) noexcept {
+    switch (origin.state) {
+    case OriginState::unknown: return !origin.base && !origin.race;
+    case OriginState::eligible:
+    case OriginState::ineligible: return origin.base && origin.race;
+    case OriginState::invalidated: return (!origin.base) == (!origin.race);
+    }
+    return false;
+}
+bool eligible(const ObservationOrigin& origin) noexcept {
+    return origin.state == OriginState::eligible && valid(origin);
+}
+bool sameEligibleOrigin(const ObservationOrigin& captured, const ObservationOrigin& current) noexcept {
+    return eligible(captured) && eligible(current) && captured == current;
+}
+void invalidate(ObservationOrigin& origin) noexcept {
+    origin.state = OriginState::invalidated;
+}
 bool valid(const Observation& observation) noexcept {
-    if (!std::isfinite(observation.day) || (observation.day != -1.0 &&
+    if (!valid(observation.actorOrigin) || !valid(observation.targetOrigin) ||
+        (!observation.actor && observation.actorOrigin.state != OriginState::unknown) ||
+        (!observation.target && observation.targetOrigin.state != OriginState::unknown) ||
+        !std::isfinite(observation.day) || (observation.day != -1.0 &&
         (observation.day < 0 || observation.day >= maximumDayExclusive)) ||
         !std::isfinite(observation.units) || observation.units <= 0 || observation.units > 10000)
         return false;
@@ -172,6 +193,17 @@ std::size_t ObservationInbox::pendingFor(std::uint32_t actor) const noexcept {
     const auto found = counts_.find(actor);
     return found == counts_.end() ? 0 : found->second;
 }
+std::size_t ObservationInbox::invalidateOrigins(std::uint32_t actor) noexcept {
+    if (!actor) return 0;
+    std::size_t changed{};
+    for (auto& receipt : pending_) {
+        const auto mark = [&](std::uint32_t id, ObservationOrigin& origin) {
+            if (id == actor && origin.state != OriginState::invalidated) { invalidate(origin); ++changed; }
+        };
+        mark(receipt.actor, receipt.actorOrigin); mark(receipt.target, receipt.targetOrigin);
+    }
+    return changed;
+}
 
 std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observations) {
     if (observations.size() > ObservationInbox::capacity)
@@ -179,16 +211,20 @@ std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observ
     auto payload = Json::array();
     for (const auto& observation : observations) {
         if (!valid(observation)) throw std::invalid_argument("Invalid observation");
+        const auto origin = [](const ObservationOrigin& value) {
+            return Json::array({static_cast<unsigned>(value.state), value.base, value.race});
+        };
         payload.push_back(Json::array({static_cast<unsigned>(observation.kind), observation.actor,
             observation.target, observation.source, observation.blocked, observation.power,
-            observation.bash, observation.activity, observation.units, observation.day}));
+            observation.bash, observation.activity, observation.units, observation.day,
+            origin(observation.actorOrigin), origin(observation.targetOrigin)}));
     }
     const auto json = payload.dump();
     if (json.size() > maximumBytes - 16) throw std::invalid_argument("Observation record exceeds 1 MiB");
     std::vector<std::uint8_t> bytes;
     bytes.reserve(json.size() + 16);
     bytes.insert(bytes.end(), {'L', 'P', 'I', 'N'});
-    append32(bytes, 1);
+    append32(bytes, 2);
     append32(bytes, static_cast<std::uint32_t>(json.size()));
     bytes.insert(bytes.end(), json.begin(), json.end());
     append32(bytes, checksum(bytes));
@@ -197,17 +233,18 @@ std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observ
 bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observation>& observations) noexcept {
     try {
         if (bytes.size() < 16 || bytes.size() > maximumBytes || bytes[0] != 'L' || bytes[1] != 'P' ||
-            bytes[2] != 'I' || bytes[3] != 'N' || read32(bytes, 4) != 1 ||
+            bytes[2] != 'I' || bytes[3] != 'N' || (read32(bytes, 4) != 1 && read32(bytes, 4) != 2) ||
             read32(bytes, 8) != bytes.size() - 16 ||
             read32(bytes, bytes.size() - 4) != checksum(bytes.first(bytes.size() - 4))) return false;
         const auto payload = bytes.subspan(12, bytes.size() - 16);
         if (!boundedDepth(payload)) return false;
         const auto root = Json::parse(payload.begin(), payload.end());
+        const auto schema = read32(bytes, 4);
         if (!root.is_array() || root.size() > ObservationInbox::capacity) return false;
         std::vector<Observation> candidate;
         candidate.reserve(root.size());
         for (const auto& row : root) {
-            if (!row.is_array() || row.size() != 10) return false;
+            if (!row.is_array() || row.size() != (schema == 1 ? 10 : 12)) return false;
             const auto kind = unsigned32(row[0]);
             if (kind > static_cast<unsigned>(ObservationKind::activity)) return false;
             Observation observation;
@@ -221,6 +258,15 @@ bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observa
             observation.activity = row[7].get<std::string>();
             observation.units = number(row[8]);
             observation.day = number(row[9]);
+            if (schema == 2) {
+                const auto origin = [](const Json& value) {
+                    if (!value.is_array() || value.size() != 3) throw std::invalid_argument("Invalid observation origin");
+                    const auto state = unsigned32(value[0]);
+                    if (state > static_cast<unsigned>(OriginState::invalidated)) throw std::invalid_argument("Invalid origin state");
+                    return ObservationOrigin{static_cast<OriginState>(state), unsigned32(value[1]), unsigned32(value[2])};
+                };
+                observation.actorOrigin = origin(row[10]); observation.targetOrigin = origin(row[11]);
+            }
             if (!valid(observation)) return false;
             candidate.push_back(std::move(observation));
         }

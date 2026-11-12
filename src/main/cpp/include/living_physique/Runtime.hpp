@@ -6,7 +6,8 @@
 namespace lp {
 // Engine adapter. All observation/application runs in SKSE game tasks; the
 // numerical owner contains no engine objects and has its own worker lifetime.
-class Runtime final : public RE::BSTEventSink<RE::TESHitEvent>, public RE::BSTEventSink<RE::TESEquipEvent> {
+class Runtime final : public RE::BSTEventSink<RE::TESHitEvent>, public RE::BSTEventSink<RE::TESEquipEvent>,
+    public RE::BSTEventSink<RE::TESSwitchRaceCompleteEvent> {
 public:
     static Runtime& get();
     bool configure();
@@ -28,6 +29,7 @@ public:
     void queueReload();
     RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent*, RE::BSTEventSource<RE::TESHitEvent>*) override;
     RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent*, RE::BSTEventSource<RE::TESEquipEvent>*) override;
+    RE::BSEventNotifyControl ProcessEvent(const RE::TESSwitchRaceCompleteEvent*, RE::BSTEventSource<RE::TESSwitchRaceCompleteEvent>*) override;
 private:
     Runtime();
     ~Runtime();

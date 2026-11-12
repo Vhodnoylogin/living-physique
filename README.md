@@ -61,5 +61,8 @@ game coverage. The initial Nexus draft remains unpublished.
 [Papyrus integrations](src/main/docs/integration-api.md) can report actual actions
 for the player or a selected NPC and read cached condition/nutrition snapshots.
 Bounded numerical backpressure retains event receipts; a blocked hit's two actor
-commands are admitted atomically before its receipt is acknowledged.
+commands are admitted atomically before its receipt is acknowledged. The
+[observed-form event fence](src/main/docs/event-form-boundary.md) rejects stale or
+unknown participant origins and preserves valid LPIN schema 2 receipts across
+save/load. Newly seen actors can lose an action before their first safe sample.
 

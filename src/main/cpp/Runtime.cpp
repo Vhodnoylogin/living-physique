@@ -7,6 +7,7 @@
 #include "living_physique/PapyrusActivity.hpp"
 #include "living_physique/SessionClock.hpp"
 #include "living_physique/Skee.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -97,6 +98,7 @@ struct Runtime::Impl {
         std::uint64_t projectionToken{};
         std::uint64_t resultToken{};
         bool projectedNutrition{};
+        ObservationOrigin receiptOrigin{}; // Safe game-task witness; callback threads only copy/invalidate it.
         std::uint64_t motionEpoch{};
         Clock::time_point observed{}, applied{};
     };
@@ -124,6 +126,8 @@ struct Runtime::Impl {
     bool wasPaused{};
     SurvivalSample playerSurvival;
     std::uint64_t backpressure{};
+    std::uint64_t unknownOriginRejections{}, staleOriginRejections{};
+    Clock::time_point lastOriginWarning{};
     std::set<std::string_view> reportedActivityOutcomes;
     SessionClock sessionClock;
     Clock::time_point lastCapture{}, lastApplication{}, lastWarning{};
@@ -143,6 +147,57 @@ struct Runtime::Impl {
     bool selectedActor(RE::Actor* actor) const {
         return config->settings.enabled && selected(config->settings.actors,
             actor->GetFormID() == playerID, actor->IsPlayerTeammate());
+    }
+    void rejectOrigin(const ObservationOrigin& origin) {
+        if (origin.state == OriginState::unknown) ++unknownOriginRejections; else ++staleOriginRejections;
+        const auto now = Clock::now();
+        if (now - lastOriginWarning < std::chrono::seconds(10)) return;
+        lastOriginWarning = now;
+        SKSE::log::warn("Event participant not admitted: unknown form origin={}, ineligible/stale origin={}; no retrospective classification",
+            unknownOriginRejections, staleOriginRejections);
+    }
+    void invalidateOrigins(ActorId id) {
+        inbox.invalidateOrigins(id);
+        if (const auto it = views.find(id); it != views.end()) lp::invalidate(it->second.receiptOrigin);
+    }
+    ObservationOrigin cachedOrigin(ActorId id) const {
+        const auto it = views.find(id);
+        return it == views.end() ? ObservationOrigin{} : it->second.receiptOrigin;
+    }
+    bool stampOrigins(Observation& receipt) {
+        receipt.actorOrigin = cachedOrigin(receipt.actor);
+        receipt.targetOrigin = receipt.target ? cachedOrigin(receipt.target) : ObservationOrigin{};
+        const bool defender = receipt.kind == ObservationKind::hit && receipt.blocked && receipt.target != receipt.actor &&
+            eligible(receipt.targetOrigin);
+        if (eligible(receipt.actorOrigin) || defender) return true;
+        rejectOrigin(receipt.actor ? receipt.actorOrigin : receipt.targetOrigin);
+        return false;
+    }
+    // Existing SKSE game-task collection only. No actor/race/selection queries
+    // are added to an engine event or Papyrus callback.
+    ObservationOrigin observeOrigin(RE::Actor* actor) {
+        if (!actor) return {};
+        const auto id = actor->GetFormID();
+        const auto it = views.find(id);
+        if (it == views.end()) return {};
+        auto& view = it->second;
+        const auto* base = actor->GetActorBase(); const auto* race = actor->GetRace();
+        if (!base || !race) { invalidateOrigins(id); return view.receiptOrigin; }
+        const bool identity = (!view.baseId || view.baseId == base->GetFormID()) &&
+            (!view.handle || view.handle == actor->GetHandle().native_handle());
+        const bool wanted = identity && view.desired && usable(actor) &&
+            eligibility(actor, true, *config) == ActorEligibility::active;
+        const ObservationOrigin current{wanted ? OriginState::eligible : OriginState::ineligible,
+            base->GetFormID(), race->GetFormID()};
+        if (view.receiptOrigin.state != OriginState::unknown && view.receiptOrigin != current)
+            invalidateOrigins(id);
+        view.receiptOrigin = current;
+        return current;
+    }
+    bool acceptOrigin(const ObservationOrigin& captured, RE::Actor* actor) {
+        const auto current = observeOrigin(actor);
+        if (sameEligibleOrigin(captured, current)) return true;
+        rejectOrigin(captured); return false;
     }
     void warnBackpressure() {
         ++backpressure;
@@ -187,6 +242,7 @@ struct Runtime::Impl {
         auto state = calculation.state(id);
         auto found = views.find(id);
         if (state && state->baseId && state->baseId != baseId) {
+            invalidateOrigins(id);
             // A different reference base cannot inherit the previous body state.
             calculation.removeActor(id);
             applications.remove(id);
@@ -199,6 +255,7 @@ struct Runtime::Impl {
             state.reset();
             SKSE::log::warn("Retired changed actor incarnation {:08X}", id);
         } else if (state && found != views.end() && found->second.handle && found->second.handle != handle) {
+            invalidateOrigins(id);
             // Engine weak handles are transient. Rebinding a stable saved reference
             // preserves physiology/events while invalidating old numerical jobs.
             calculation.renewActor(id);
@@ -222,6 +279,7 @@ struct Runtime::Impl {
         transition(id, view, policy, day);
         if (policy == ActorEligibility::excluded && actor->Is3DLoaded() && view.clearedRoot != actor->Get3D())
             applications.put({id, std::nullopt});
+        (void)observeOrigin(actor);
         return &view;
     }
     void clearExcluded(RE::Actor* actor) {
@@ -262,6 +320,7 @@ struct Runtime::Impl {
     }
     void capture(RE::Actor* actor, double day, Clock::time_point now, bool forced = false) {
         clearExcluded(actor);
+        (void)observeOrigin(actor); // Form invalidation must not wait behind this actor's inbox head.
         // Do not advance beyond receipts still waiting for this actor. They keep
         // their original scalar clock sample even across a save or a midnight.
         if (actor && inbox.pendingFor(actor->GetFormID())) return;
@@ -323,9 +382,11 @@ struct Runtime::Impl {
                 std::array<ActorCommand, 2> commands;
                 if (receipt.kind == ObservationKind::hit) {
                     if (receipt.target && receipt.target != receipt.actor && receipt.blocked &&
+                        acceptOrigin(receipt.targetOrigin, RE::TESForm::LookupByID<RE::Actor>(receipt.target)) &&
                         !prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.target), "block", 1, capturedDay,
                             commands, projections, count)) return false;
-                    if (receipt.actor && receipt.target != receipt.actor) {
+                    if (receipt.actor && receipt.target != receipt.actor &&
+                        acceptOrigin(receipt.actorOrigin, RE::TESForm::LookupByID<RE::Actor>(receipt.actor))) {
                         const auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(receipt.source);
                         const auto name = combatActivity(weapon && weapon->IsRanged(), weapon && weapon->IsMelee(),
                             receipt.source == 0, receipt.power, receipt.bash);
@@ -335,12 +396,13 @@ struct Runtime::Impl {
                 } else if (receipt.kind == ObservationKind::activity) {
                     // Explicit integrations report completed actions, including a
                     // craft in a paused menu. They never synthesize movement time.
-                    if (!prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), receipt.activity,
+                    if (acceptOrigin(receipt.actorOrigin, RE::TESForm::LookupByID<RE::Actor>(receipt.actor)) &&
+                        !prepareActivity(RE::TESForm::LookupByID<RE::Actor>(receipt.actor), receipt.activity,
                         receipt.units, capturedDay, commands, projections, count)) return false;
                 } else {
                     auto* actor = RE::TESForm::LookupByID<RE::Actor>(receipt.actor);
                     const auto* food = RE::TESForm::LookupByID<RE::AlchemyItem>(receipt.source);
-                    if (!usable(actor) || eligibility(actor, false, *config) != ActorEligibility::active ||
+                    if (!acceptOrigin(receipt.actorOrigin, actor) || !usable(actor) || eligibility(actor, false, *config) != ActorEligibility::active ||
                         !food || !food->IsFood()) return true;
                     auto* view = observeIdentity(actor, capturedDay);
                     if (!view || !view->desired) return false;
@@ -461,6 +523,7 @@ struct Runtime::Impl {
         config = std::move(candidate);
         ++configToken;
         for (auto& [id, view] : views) {
+            view.receiptOrigin = {}; // New configuration needs a safe collection witness.
             view.force = true; view.position.reset(); view.resultToken = 0;
             if (const auto state = calculation.state(id)) view.desired = state->active;
             if (!view.desired) applications.put({id, std::nullopt});
@@ -586,6 +649,7 @@ void Runtime::startTimer() {
     if (impl_->timerStarted.exchange(true)) return;
     RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESHitEvent>(this);
     RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESEquipEvent>(this);
+    RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESSwitchRaceCompleteEvent>(this);
     impl_->timer = std::jthread([this](std::stop_token stop) {
         while (!stop.stop_requested()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -624,7 +688,7 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
         if (!impl_->inbox.stampUnassigned(impl_->sessionClock.day())) throw std::runtime_error("Invalid observation clock at save");
         const auto receipts = impl_->inbox.snapshot();
         const auto inboxBytes = encodeObservations(receipts);
-        if (!serial->OpenRecord(inboxRecord, 1) ||
+        if (!serial->OpenRecord(inboxRecord, 2) ||
             !serial->WriteRecordData(inboxBytes.data(), static_cast<std::uint32_t>(inboxBytes.size()))) {
             failed = true;
             SKSE::log::error("Could not write pending observations");
@@ -663,7 +727,7 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
             seenClock = true; continue;
         }
         if (type == inboxRecord) {
-            if (seenInbox || !read || version != 1 || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
+            if (seenInbox || !read || (version != 1 && version != 2) || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
             seenInbox = true; continue;
         }
         if (seen || !read) { impl_->corrupt = true; continue; }
@@ -695,8 +759,15 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
     for (auto receipt : receipts) {
         auto remap = [serial](std::uint32_t& id) { RE::FormID next{}; if (!id) return true;
             if (!serial->ResolveFormID(id, next)) return false; id = next; return id != 0; };
-        if (remap(receipt.actor) && remap(receipt.target) && remap(receipt.source)) remappedReceipts.push_back(std::move(receipt));
+        if (remap(receipt.actor) && remap(receipt.target) && remap(receipt.source)) {
+            remapOrigin(receipt.actorOrigin, remap); remapOrigin(receipt.targetOrigin, remap);
+            remappedReceipts.push_back(std::move(receipt));
+        }
     }
+    const auto unknown = std::count_if(remappedReceipts.begin(), remappedReceipts.end(), [](const auto& receipt) {
+        return receipt.actorOrigin.state == OriginState::unknown && receipt.targetOrigin.state == OriginState::unknown;
+    });
+    if (unknown) SKSE::log::warn("Restored {} raw receipts without observed form provenance; unknown participants cannot receive credit", unknown);
     if (!impl_->inbox.restore(remappedReceipts)) impl_->corrupt = true;
 }
 bool Runtime::submit(std::string name, double units, RE::FormID actor) {
@@ -719,6 +790,7 @@ bool Runtime::submit(std::string name, double units, RE::FormID actor) {
     Observation receipt;
     receipt.kind = ObservationKind::activity; receipt.actor = actor;
     receipt.activity = configured; receipt.units = units; receipt.day = impl_->sessionClock.day();
+    if (!impl_->stampOrigins(receipt)) return report("unavailable observed human origin", false, configured);
     if (impl_->inbox.push(std::move(receipt)))
         return report(name == configured ? "accepted" : "accepted after case folding", true, configured);
     if (impl_->inbox.size() < ObservationInbox::capacity) return report("invalid receipt", false, configured);
@@ -799,6 +871,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESHitEvent* event, RE:
     if (!scope.allNPCs && !scope.companions &&
         (!scope.player || (receipt.actor != playerID && receipt.target != playerID))) return RE::BSEventNotifyControl::kContinue;
     receipt.day = impl_->sessionClock.day();
+    if (!impl_->stampOrigins(receipt)) return RE::BSEventNotifyControl::kContinue;
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();
     return RE::BSEventNotifyControl::kContinue;
 }
@@ -813,7 +886,20 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESEquipEvent* event, R
     const auto& scope = impl_->config->settings.actors;
     if (receipt.actor == playerID ? !scope.player : !scope.allNPCs && !scope.companions) return RE::BSEventNotifyControl::kContinue;
     receipt.day = impl_->sessionClock.day();
+    if (!impl_->stampOrigins(receipt)) return RE::BSEventNotifyControl::kContinue;
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();
+    return RE::BSEventNotifyControl::kContinue;
+}
+RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESSwitchRaceCompleteEvent* event,
+    RE::BSTEventSource<RE::TESSwitchRaceCompleteEvent>*) {
+    const auto epoch = impl_->generation.load();
+    if (!event || !event->subject) return RE::BSEventNotifyControl::kContinue;
+    // Owned event reference; GetFormID is an inline scalar field read in the pinned SDK.
+    // Never query current race, actor state, selection or engine services here.
+    const auto id = event->subject->GetFormID();
+    std::scoped_lock lock(impl_->mutex);
+    if (mayInvalidateNotifiedOrigins(impl_->ready, impl_->starting, epoch, impl_->generation))
+        impl_->invalidateOrigins(id);
     return RE::BSEventNotifyControl::kContinue;
 }
 } // namespace lp

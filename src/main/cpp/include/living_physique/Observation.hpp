@@ -11,6 +11,34 @@
 namespace lp {
 enum class ObservationKind : std::uint8_t { hit, food, activity };
 
+// Stable observed/notified-form provenance, never an engine pointer or OS/session
+// identity. Unknown includes legacy LPIN v1 and actors not safely observed yet.
+enum class OriginState : std::uint8_t { unknown, eligible, ineligible, invalidated };
+struct ObservationOrigin {
+    OriginState state{OriginState::unknown};
+    std::uint32_t base{}, race{};
+    bool operator==(const ObservationOrigin&) const = default;
+};
+bool valid(const ObservationOrigin& origin) noexcept;
+bool eligible(const ObservationOrigin& origin) noexcept;
+bool sameEligibleOrigin(const ObservationOrigin& captured, const ObservationOrigin& current) noexcept;
+void invalidate(ObservationOrigin& origin) noexcept;
+// Starting sessions already retain an inbox even before Views are rebound.
+// Suspended/staging sessions and callbacks from an older world stay excluded.
+constexpr bool mayInvalidateNotifiedOrigins(bool ready, bool starting,
+    std::uint64_t callbackEpoch, std::uint64_t currentEpoch) noexcept {
+    return (ready || starting) && callbackEpoch == currentEpoch;
+}
+template<class Remap> void remapOrigin(ObservationOrigin& origin, Remap&& remap) {
+    if (!origin.base && !origin.race) return;
+    auto base = origin.base, race = origin.race;
+    if (!remap(base) || !remap(race) || !base || !race) {
+        origin = {OriginState::invalidated};
+        return;
+    }
+    origin.base = base; origin.race = race;
+}
+
 // An engine-free receipt, not an accepted physiological action. The adapter
 // resolves IDs, eligibility and source, then stamps the game day before enqueue.
 // Neither an engine pointer nor wall-clock time is persisted. An unstamped
@@ -22,6 +50,7 @@ struct Observation {
     std::string activity;
     double units{1.0};
     double day{-1.0};
+    ObservationOrigin actorOrigin{}, targetOrigin{};
     bool operator==(const Observation&) const = default;
 };
 bool valid(const Observation& observation) noexcept;
@@ -46,6 +75,9 @@ public:
     // Assign originals before checkpoint capture so continuing and reloading the
     // same save use identical receipt times. Assigned timestamps never change.
     bool stampUnassigned(double day) noexcept;
+    // A notification or a safely observed form/identity change permanently
+    // fences that participant's pending receipts, without deleting its partner.
+    std::size_t invalidateOrigins(std::uint32_t actor) noexcept;
     // Expected O(1): prevent a later idle/movement observation from overtaking
     // older receipts for either participant of an undrained hit.
     std::size_t pendingFor(std::uint32_t actor) const noexcept;
@@ -58,7 +90,10 @@ private:
     std::unordered_map<std::uint32_t, std::size_t> counts_;
 };
 
-// LPIN schema 1: magic, u32 schema, u32 JSON byte length (little endian),
+// LPIN schema 2: schema1's ten fields plus two [state,base,race] origin arrays.
+// Read schema1 as explicitly unknown origins; write schema2. No change to the
+// independent LPST/LPDF physiology codecs. Stable origin FormIDs need remapping.
+// Magic, u32 schema, u32 JSON byte length (little endian),
 // UTF-8 array payload, u32 FNV-1a checksum over all preceding bytes. <= 1 MiB.
 // Corruption detection is not authentication. Decode commits only on success.
 std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observations);
