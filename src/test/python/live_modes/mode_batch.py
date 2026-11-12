@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,math,os,time
 from skyrim_autotest import native,runner
 from . import projection_oracle as oracle
-from .protocol import enum_is, queued_result
+from .protocol import enum_is, queued_result, gfx_integer
 
 ACTOR={'reference':'0x0D000901','base':'0x0D000801'}
 REF={'form':ACTOR['reference']}
@@ -99,28 +99,32 @@ class Batch:
         mods=self.poll(lambda:self.gfx('get',MODLIST+'.entryList',depth=3,limit=128),
             lambda rows:isinstance(rows,list) and len([r for r in rows if r.get('modName')=='Living Physique'])==1,8,'MCM actual registration')
         index,entry=next((i,r) for i,r in enumerate(mods) if r.get('modName')=='Living Physique')
-        self.require(type(entry.get('modIndex')) is int and 0<=entry['modIndex']<128,'MCM actual modIndex invalid')
+        gfx_integer(entry.get('modIndex'),0,127,'MCM modIndex')
         self.gfx('call',ROOT+'.startPage',args=[])
         self.gfx('batch',ops=[{'op':'set','path':MODLIST+'.selectedIndex','value':index},
             {'op':'call','path':ROOT+'.selectMod','args':[entry]}])
         pages=self.poll(lambda:self.gfx('get',PAGES+'.entryList',depth=3,limit=128),
             lambda rows:isinstance(rows,list) and len([r for r in rows if r.get('pageName')=='General'])==1,5,'MCM General page')
         page_index,page=next((i,r) for i,r in enumerate(pages) if r.get('pageName')=='General')
-        self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:v==0,5,'MCM ready')
+        gfx_integer(page.get('pageIndex'),0,127,'MCM pageIndex')
+        self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:gfx_integer(v,0,7,'MCM _state')==0,5,'MCM ready')
         self.gfx('batch',ops=[{'op':'set','path':PAGES+'.selectedIndex','value':page_index},
             {'op':'call','path':ROOT+'.selectPage','args':[page]}])
         for choice in [0,1,2,1]:
             self.require(time.monotonic()<deadline,'MCM total25s admission expired')
-            self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:v==0,5,'MCM ready before choice')
+            self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:gfx_integer(v,0,7,'MCM _state')==0,5,'MCM ready before choice')
             options=self.gfx('get',OPTIONS+'.entryList',depth=3,limit=128)
-            matches=[(i,r) for i,r in enumerate(options) if r.get('text')=='Mode' and r.get('optionType')==5]
+            matches=[(i,r) for i,r in enumerate(options) if r.get('text')=='Mode']
             self.require(len(matches)==1,'Actual single Mode menu row unavailable')
-            option,row=matches[0];self.require(not int(row.get('flags',0))&1,'Mode option disabled')
+            option,row=matches[0]
+            self.require(gfx_integer(row.get('optionType'),0,255,'Mode optionType')==5,'Actual Mode row is not a menu option')
+            self.require(not gfx_integer(row.get('flags'),0,255,'Mode flags')&1,'Mode option disabled')
             self.gfx('batch',ops=[{'op':'set','path':OPTIONS+'.selectedIndex','value':option},
                 {'op':'call','path':ROOT+'.selectOption','args':[option]}])
             menu=self.poll(lambda:self.gfx('get',ROOT+'.dialog.menuList.entryList',depth=3,limit=8),
                 lambda rows:isinstance(rows,list) and len(rows)==3,5,'Actual MCM choice dialog')
-            self.require([r.get('text') for r in menu]==CHOICES and [r.get('itemIndex') for r in menu]==[0,1,2],'Actual MCM choices differ')
+            self.require([r.get('text') for r in menu]==CHOICES and
+                [gfx_integer(r.get('itemIndex'),0,2,'MCM choice itemIndex') for r in menu]==[0,1,2],'Actual MCM choices differ')
             self.gfx('batch',ops=[{'op':'call','path':ROOT+'.dialog.setActiveMenuIndex','args':[choice]},
                 {'op':'set','path':ROOT+'.dialog.menuList.selectedIndex','value':choice},
                 {'op':'call','path':ROOT+'.dialog.onExitPress','args':[]}])

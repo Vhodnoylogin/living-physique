@@ -28,3 +28,10 @@ Run focused offline checks with `python -m unittest discover -s src/test/python
 -p test_live_mode_protocol.py -v`. Set `LP_MODE_PACKET_ROOT` to an existing pinned
 packet to include the actual native/WASM oracle check; its omission is a skip.
 All first-RC form-fence, event delivery and MCM game coverage remains separate.
+
+GFx numeric identities are ActionScript Numbers: finite integral JSON floats and
+integers are both admitted within the source-defined bounds. Booleans, fractions,
+missing values and nonfinite/out-of-range fields fail; missing option flags never
+default to enabled. Raw rows and visible labels remain unchanged. This boundary
+repair follows the retained failed12J MCM observation and grants no game retry or
+MCM acceptance; its old pinned helper sources are preserved externally.

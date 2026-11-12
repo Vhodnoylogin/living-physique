@@ -1,5 +1,6 @@
 """Offline transport and real native/WASM oracle checks; never launch Skyrim."""
 import math
+import copy
 import importlib.util
 import time
 from types import ModuleType
@@ -10,7 +11,7 @@ import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 from live_modes import projection_oracle as oracle
-from live_modes.protocol import enum_is, queued_result
+from live_modes.protocol import enum_is, queued_result, gfx_integer
 
 def batch_type():
     # Isolated controller unit test: native/runner are never called. Do not replace
@@ -23,6 +24,49 @@ def batch_type():
     return module.Batch
 
 class ProtocolTests(unittest.TestCase):
+    def test_gfx_finite_integral_numbers_and_rejected_coercions(self):
+        for value in (0,0.,1,1.,127,127.):
+            self.assertEqual(gfx_integer(value,0,127,'modIndex'),int(value))
+        for value in (None,True,False,-1,128,1.5,math.nan,math.inf,-math.inf,'1',{},[],1<<2048):
+            with self.subTest(value=value),self.assertRaises(ValueError):gfx_integer(value,0,127,'modIndex')
+        for value in (0.5,None,False,256.):
+            with self.subTest(flags=value),self.assertRaises(ValueError):gfx_integer(value,0,255,'flags')
+        self.assertEqual(gfx_integer(5.,0,255,'optionType'),5)
+        self.assertEqual(gfx_integer(0.,0,7,'_state'),0)
+        self.assertEqual([gfx_integer(x,0,2,'itemIndex') for x in (0.,1.,2.)],[0,1,2])
+
+    def test_actual_retained_gfx_mod_row_reaches_next_controller_step(self):
+        # Exact observed LP row from12J20261113-002110-1638e1; this is a
+        # controller boundary fixture, not simulated UI/game acceptance.
+        actual={'align':'right','clipIndex':0.0,'enabled':True,'itemIndex':0.0,
+            'modIndex':1.0,'modName':'Living Physique','text':'Living Physique'}
+        class NextUIRead(Exception):pass
+        Batch=batch_type()
+        def make(row):
+            b=Batch.__new__(Batch);b.end=time.monotonic()+30;b.journal=False
+            calls=[]
+            def tool(label,name,args,write=False):
+                calls.append((label,name,copy.deepcopy(args),write))
+                if name=='menu':return {'ok':True}
+                if name=='gfx' and args.get('op')=='get':
+                    if 'modListFader.list.entryList' in args['path']:return {'ok':True,'value':[row]}
+                    raise NextUIRead(args['path'])
+                return {'ok':True}
+            b.tool=tool;b.journal_open=lambda:True
+            return b,calls
+        raw=copy.deepcopy(actual);b,calls=make(raw)
+        with self.assertRaises(NextUIRead):b._mcm()
+        self.assertEqual(raw,actual)
+        mod_select=[args for _,name,args,_ in calls if name=='gfx' and args.get('op')=='batch']
+        self.assertEqual(len(mod_select),1)
+        self.assertEqual(mod_select[0]['ops'][1]['args'],[actual])
+        self.assertTrue(any('subListFader.list.entryList' in args.get('path','') for _,_,args,_ in calls))
+        for value in (None,True,1.25,math.nan,math.inf,-1.,128.):
+            row={**actual,'modIndex':value}
+            b,calls=make(row)
+            with self.subTest(modIndex=value),self.assertRaises(ValueError):b._mcm()
+            self.assertFalse(any(name=='gfx' and args.get('op')!='get' for _,name,args,_ in calls))
+
     def test_only_typed_enums_ignore_case(self):
         for raw in ('unavailable', 'Unavailable', 'UNAVAILABLE'):
             self.assertTrue(enum_is(raw, 'unavailable'))
