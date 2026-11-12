@@ -35,3 +35,17 @@ missing values and nonfinite/out-of-range fields fail; missing option flags neve
 default to enabled. Raw rows and visible labels remain unchanged. This boundary
 repair follows the retained failed12J MCM observation and grants no game retry or
 MCM acceptance; its old pinned helper sources are preserved externally.
+
+The later independent MCM run exposed a second source-version boundary: the
+installed SkyUI6.11 configpanel.swf defines READY0, seven wait states1..7 and
+DIALOG8; the older retained primary source defined DIALOG7. The test now waits
+on finite integral states1..8 and advances only on READY0, under the existing
+five-second poll and twenty-five-second MCM bound. The enum is not a bitmask.
+Exact installed archive/loose-file winner evidence and decompiled ActionScript
+are retained externally. Controller tests use a hypothetical8.0-to0.0 sequence;
+the failed game's eventual READY transition and remaining choices/save/load are
+still unqualified. Old pinned131b helper bytes were preserved before this edit.
+The actual installed option-selection guard also refuses both disabled and
+hidden flags (mask3). A hidden Mode row is now refused before selection. The
+failed game had flags0; this separate source-contract correction did not cause
+its observed failure.

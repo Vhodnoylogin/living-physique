@@ -11,7 +11,7 @@ import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 from live_modes import projection_oracle as oracle
-from live_modes.protocol import enum_is, queued_result, gfx_integer
+from live_modes.protocol import enum_is, queued_result, gfx_integer, mcm_ready
 
 def batch_type():
     # Isolated controller unit test: native/runner are never called. Do not replace
@@ -34,6 +34,56 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(gfx_integer(5.,0,255,'optionType'),5)
         self.assertEqual(gfx_integer(0.,0,7,'_state'),0)
         self.assertEqual([gfx_integer(x,0,2,'itemIndex') for x in (0.,1.,2.)],[0,1,2])
+
+    def test_installed_mcm_state_enum_busy_is_not_ready_or_a_bitmask(self):
+        self.assertTrue(mcm_ready(0));self.assertTrue(mcm_ready(0.))
+        for state in range(1,9):
+            self.assertFalse(mcm_ready(state));self.assertFalse(mcm_ready(float(state)))
+        for state in (None,False,True,-1,9,16,255,8.5,math.nan,math.inf,-math.inf,'8',{},[],1<<2048):
+            with self.subTest(state=state),self.assertRaises(ValueError):mcm_ready(state)
+        # A valid but persistent DIALOG does not extend the existing poll bound.
+        Batch=batch_type();batch=Batch.__new__(Batch);batch.end=100.
+        with patch('time.monotonic',side_effect=[0.,0.,6.]),patch('time.sleep',return_value=None):
+            with self.assertRaises(TimeoutError):batch.poll(lambda:8.,mcm_ready,5,'MCM ready')
+
+    def test_actual_controller_waits_for_ready_after_retained_dialog_state(self):
+        Batch=batch_type();batch=Batch.__new__(Batch);batch.end=time.monotonic()+25
+        batch.journal=False;events=[];states=iter((0.,0.,8.,0.,0.,0.));selected=0;option_flags=0.
+        choices=['Fitness only','Fitness + Living Physique nutrition','Fitness + Bethesda Survival hunger']
+        actual_mod={'align':'right','clipIndex':0.,'enabled':True,'itemIndex':0.,
+            'modIndex':1.,'modName':'Living Physique','text':'Living Physique'}
+        def tool(label,name,args,write=False):
+            nonlocal selected
+            if name=='gfx' and args['op']=='get':
+                path=args['path']
+                if path.endswith('._state'):
+                    value=next(states);events.append(('state',value));return {'ok':True,'value':value}
+                if 'modListFader.list.entryList' in path:return {'ok':True,'value':[actual_mod]}
+                if 'subListFader.list.entryList' in path:return {'ok':True,'value':[{'pageName':'General','pageIndex':0.}]}
+                if 'optionsList.entryList' in path:
+                    return {'ok':True,'value':[{'text':'Mode','optionType':5.,'flags':option_flags,'strValue':choices[selected]}]}
+                if 'dialog.menuList.entryList' in path:
+                    return {'ok':True,'value':[{'text':text,'itemIndex':float(i)} for i,text in enumerate(choices)]}
+                raise AssertionError(path)
+            events.append(('write',copy.deepcopy(args)))
+            if name=='gfx' and args['op']=='batch':
+                for op in args['ops']:
+                    if op['path'].endswith('dialog.setActiveMenuIndex'):selected=op['args'][0]
+            return {'ok':True}
+        batch.tool=tool;batch.journal_open=lambda:True
+        batch.pap=lambda *args,**kwargs:selected
+        batch.close_journal=lambda:events.append(('closed',None))
+        with patch('time.sleep',return_value=None):batch._mcm()
+        busy=events.index(('state',8.));self.assertEqual(events[busy+1],('state',0.))
+        accepted=[op['args'][0] for kind,args in events if kind=='write' and args.get('op')=='batch'
+            for op in args['ops'] if op['path'].endswith('dialog.setActiveMenuIndex')]
+        self.assertEqual(accepted,[0,1,2,1]);self.assertEqual(events[-1][0],'closed')
+        for option_flags in (1.,2.,3.):
+            events.clear();states=iter((0.,0.));selected=0;batch.end=time.monotonic()+25
+            with self.subTest(flags=option_flags),self.assertRaisesRegex(ValueError,'disabled or hidden'):
+                batch._mcm()
+            self.assertFalse(any(op['path'].endswith('.selectOption')
+                for kind,args in events if kind=='write' and args.get('op')=='batch' for op in args['ops']))
 
     def test_actual_retained_gfx_mod_row_reaches_next_controller_step(self):
         # Exact observed LP row from12J20261113-002110-1638e1; this is a

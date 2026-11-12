@@ -9,6 +9,17 @@ def gfx_integer(value, lower, upper, field):
         raise ValueError('Invalid finite integral GFx field: ' + field)
     return int(value)
 
+
+def mcm_ready(value):
+    """SkyUI6.11 ConfigPanel enum: READY0, waits1..7, DIALOG8; not flags.
+
+    The installed/pinned configpanel.swf adds WAIT_FOR_INPUT_DATA5 compared with
+    the older retained primary source. A known busy state must keep polling;
+    only READY permits the next UI action. No type coercion or wider wait.
+    """
+    return gfx_integer(value, 0, 8, 'MCM _state') == 0
+
+
 def enum_is(actual, expected):
     """Compare a Papyrus enum while keeping its original spelling in evidence."""
     return isinstance(actual, str) and actual.casefold() == expected.casefold()

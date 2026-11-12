@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,math,os,time
 from skyrim_autotest import native,runner
 from . import projection_oracle as oracle
-from .protocol import enum_is, queued_result, gfx_integer
+from .protocol import enum_is, queued_result, gfx_integer, mcm_ready
 
 ACTOR={'reference':'0x0D000901','base':'0x0D000801'}
 REF={'form':ACTOR['reference']}
@@ -107,18 +107,18 @@ class Batch:
             lambda rows:isinstance(rows,list) and len([r for r in rows if r.get('pageName')=='General'])==1,5,'MCM General page')
         page_index,page=next((i,r) for i,r in enumerate(pages) if r.get('pageName')=='General')
         gfx_integer(page.get('pageIndex'),0,127,'MCM pageIndex')
-        self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:gfx_integer(v,0,7,'MCM _state')==0,5,'MCM ready')
+        self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),mcm_ready,5,'MCM ready')
         self.gfx('batch',ops=[{'op':'set','path':PAGES+'.selectedIndex','value':page_index},
             {'op':'call','path':ROOT+'.selectPage','args':[page]}])
         for choice in [0,1,2,1]:
             self.require(time.monotonic()<deadline,'MCM total25s admission expired')
-            self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),lambda v:gfx_integer(v,0,7,'MCM _state')==0,5,'MCM ready before choice')
+            self.poll(lambda:self.gfx('get',ROOT+'._state',depth=1),mcm_ready,5,'MCM ready before choice')
             options=self.gfx('get',OPTIONS+'.entryList',depth=3,limit=128)
             matches=[(i,r) for i,r in enumerate(options) if r.get('text')=='Mode']
             self.require(len(matches)==1,'Actual single Mode menu row unavailable')
             option,row=matches[0]
             self.require(gfx_integer(row.get('optionType'),0,255,'Mode optionType')==5,'Actual Mode row is not a menu option')
-            self.require(not gfx_integer(row.get('flags'),0,255,'Mode flags')&1,'Mode option disabled')
+            self.require(not gfx_integer(row.get('flags'),0,255,'Mode flags')&3,'Mode option disabled or hidden')
             self.gfx('batch',ops=[{'op':'set','path':OPTIONS+'.selectedIndex','value':option},
                 {'op':'call','path':ROOT+'.selectOption','args':[option]}])
             menu=self.poll(lambda:self.gfx('get',ROOT+'.dialog.menuList.entryList',depth=3,limit=8),
