@@ -1,6 +1,6 @@
 # First-release readiness
 
-Reviewed on 2026-11-11. Living Physique 0.2.0 remains an unpublished development
+Reviewed on 2026-11-12. Living Physique 0.2.0 remains an unpublished development
 candidate. The existing runtime-only packager produces a private installation
 archive, including the native DLL, compiled Papyrus API, settings, four supported
 profile files, required notices and user instructions. Supported authored morph
@@ -9,6 +9,30 @@ entry remains a source input for the development workbench's disabled option and
 configuration rejection tests. It is omitted from the runtime archive.
 Body selection is global by sex. No body assets, source archive, compiler,
 test scene or Morphbench plugin belongs in that runtime archive.
+
+## Current private candidate
+
+RC7 uses the native DLL from source `3cfc8c89149dccbf1a6099f6cbf312c43a455c32`,
+SHA256 `04e1640d128ef859082d041400dac0222407d74fe1d299939e94345e39ceb258`.
+Its numerical projection compiles the same pinned, domain-neutral evaluator as
+CLAW. Profile validation rejects duplicate definitions of one RaceMenu morph
+under different letter case; valid authored spellings and coefficients are
+unchanged. Six offline suites passed, and all 16,384 outputs from 256 retained
+requests kept their exact earlier JSONL response bytes.
+
+SE run `20261112-162527-512364` qualified this exact DLL alongside CLAW's current
+minimal native cut. All 120 assertions/observations completed, including positive,
+small and exact-zero owned morph contributions, foreign-key preservation,
+human/wolf transitions and save/load. The native case-variant checks establish
+provider-compatible morph identity; they do not establish runtime rejection of
+an invalid profile file. That rejection is covered by the actual offline parser
+and core tests. The game closed normally and the test environment was restored.
+
+The unchanged compiled Papyrus API and other runtime payloads retain RC6's
+source/accounting checks. RC7 is a private runtime-only archive under
+`Builds/living-physique-first-release-rc7-20261112`; it is not a public release
+or proof of the remaining gameplay and AE/VR boundaries listed below. Raw
+native, workbench and game receipts remain in the dated external build packets.
 
 ## Current evidence
 
@@ -25,7 +49,7 @@ test scene or Morphbench plugin belongs in that runtime archive.
   foreign key preservation and save/load. Their manifests retain the earlier DLL
   identity, so they are inherited feature evidence rather than an exact-package
   retest of the current build.
-- Current DLL SHA256
+- Previously qualified RC6 DLL SHA256
   `2f7da01df92d7342dd5722c031b6f76ce975f055c5564e654b0f860fadb5e8b1`
   passed SE run `20261111-161842-ee13ea`. The owned ArmsBiceps contribution
   decreased from `0.0035000001080334187` through `0.0014960457338020205` to zero.
@@ -100,8 +124,9 @@ independently access Nexus. Storage access was blocked and no upload is claimed.
 
 Canonical draft description, changelog, short file text and publication steps
 are under `src/main/resources/publication/nexus/0.2.0`. No public release is
-authorized by this first-release preparation task. RC6 supersedes the earlier
-RC4 archive, whose DLL predates the exact-zero and form-suspension fixes.
+authorized by this first-release preparation task. RC7 supersedes RC6 with the
+shared evaluator and provider-name validation changes above; the older RC4 DLL
+also predates the exact-zero and form-suspension fixes.
 Publish released sources on `main`, verify draft inputs and apply the canonical
 texts before an eventual owner-authorized publication. The current checkout has
 no remote; source publication is a remaining delivery step, not an accomplished
