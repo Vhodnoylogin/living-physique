@@ -176,7 +176,7 @@ zero simulation time. The next forward tick advances from the new calendar
 origin. An optional LPCK co-save record preserves the resulting offset. On load
 the adapter still rejects an actor history newer than the translated game clock.
 
-## Contract with CLAW
+## Shared source and independent provider use
 
 The common evaluator is a source dependency hosted in CLAW, compiled separately
 into each DLL and private WASM consumer. A hash-pinned dependency update requires
@@ -184,11 +184,14 @@ numerical compatibility checks; no shared runtime DLL or direct product calls
 are introduced. Input collection, physiology/time, configuration and save records
 remain owned by each product.
 
-The gameplay connection is one-way through SKEE: Living Physique writes its human
-morph key; CLAW reads the provider's effective aggregate for declared inputs.
-RaceMenu's aggregation policy remains authoritative. CLAW output names must not
-overlap its human sources; its source-conflict check rejects that feedback.
-Living Physique neither reads CLAW outputs nor changes ActorBase weight.
+There is no product-specific gameplay integration between Living Physique and
+CLAW. Living Physique writes ordinary human morph contributions to SKEE. CLAW
+reads human morph values from that provider regardless of which mod supplied
+them. This is ordinary third-party compatibility, not an LP-to-CLAW interface.
+RaceMenu's aggregation policy remains authoritative. CLAW rejects feedback from
+its own output names into human sources; LP neither reads CLAW outputs nor
+changes ActorBase weight. Joint scenarios are compatibility regression tests,
+not coupled release requirements or a new shared gameplay subsystem.
 
 Tracked nonhumanoid suspension retains the human contributions and excludes the
 paused interval from physiology. Resume, source removal/zero, foreign-key
