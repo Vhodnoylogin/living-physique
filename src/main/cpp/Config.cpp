@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 
 namespace lp {
@@ -36,14 +37,31 @@ void schema(const Json& data) {
     require(data.is_object() && data.at("schema").is_number_integer() && data.at("schema") == 1,
             "Expected schema 1");
 }
+void keys(const Json& object, std::initializer_list<std::string_view> allowed) {
+    require(object.is_object(), "Expected configuration object");
+    for (const auto& [key, value] : object.items()) {
+        (void)value;
+        require(std::find(allowed.begin(), allowed.end(), key) != allowed.end(), "Unknown profile field: " + key);
+    }
+}
+Response response(const Json& value) {
+    const auto name = value.get<std::string>();
+    if (name == "linear") return Response::linear;
+    require(name == "signedSmoothstep", "Unknown profile response: " + name);
+    return Response::signedSmoothstep;
+}
 Profile profile(const Json& data) {
-    schema(data);
+    require(data.is_object() && data.at("schema").is_number_integer(), "Expected profile schema");
+    require(data.at("schema") == 1 || data.at("schema") == 2, "Expected profile schema 1 or 2");
     Profile p;
+    p.schemaVersion = data.at("schema").get<unsigned>();
     p.id = data.at("id").get<std::string>();
     p.description = data.at("description").get<std::string>();
     p.supported = data.at("supported").get<bool>();
-    require(data.at("morphs").is_array() && data.at("morphs").size() <= 512, "Invalid morph list");
-    for (const auto& entry : data.at("morphs")) {
+    if (p.schemaVersion == 1) {
+      require(!data.contains("outputs") && !data.contains("matrices"), "Mixed profile layouts");
+      require(data.at("morphs").is_array() && data.at("morphs").size() <= 512, "Invalid morph list");
+      for (const auto& entry : data.at("morphs")) {
         MorphRule m;
         m.name = entry.at("name").get<std::string>();
         m.below = regions(entry.value("below", Json::object()));
@@ -53,9 +71,56 @@ Profile profile(const Json& data) {
         if (entry.contains("minimum")) m.minimum = number(entry.at("minimum"));
         if (entry.contains("maximum")) m.maximum = number(entry.at("maximum"));
         p.morphs.push_back(std::move(m));
+      }
+    } else {
+        keys(data, {"schema", "id", "description", "supported", "outputs", "matrices"});
+        const auto& outputs = data.at("outputs");
+        require(outputs.is_array() && outputs.size() <= 512, "Invalid output list");
+        for (const auto& output : outputs) {
+            keys(output, {"name", "minimum", "maximum"});
+            MorphRule m;
+            m.name = output.at("name").get<std::string>();
+            m.minimum = number(output.at("minimum")); m.maximum = number(output.at("maximum"));
+            p.morphs.push_back(std::move(m));
+        }
+        const auto& matrices = data.at("matrices");
+        keys(matrices, {"athletic", "nutrition"});
+        require(matrices.size() == 2, "Both authoring matrices are required");
+        for (const bool nutrition : {false, true}) {
+            const auto& layer = matrices.at(nutrition ? "nutrition" : "athletic");
+            keys(layer, {"response", "rows"});
+            auto& defaultResponse = nutrition ? p.nutritionResponse : p.athleticResponse;
+            if (layer.contains("response")) defaultResponse = response(layer.at("response"));
+            const auto& rows = layer.at("rows");
+            require(rows.is_array() && rows.size() <= 512, "Invalid matrix rows");
+            std::set<std::size_t> seen;
+            for (const auto& row : rows) {
+                keys(row, {"output", "above", "below", "response"});
+                const auto name = row.at("output").get<std::string>();
+                const auto target = std::find_if(p.morphs.begin(), p.morphs.end(), [&](const auto& m) {
+                    return sameMorphIdentity(name, m.name);
+                });
+                require(target != p.morphs.end(), "Undeclared matrix output: " + name);
+                const auto index = static_cast<std::size_t>(target - p.morphs.begin());
+                require(seen.insert(index).second, "Duplicate output row in one matrix: " + name);
+                auto& overrideResponse = nutrition ? target->nutritionResponse : target->athleticResponse;
+                if (row.contains("response")) overrideResponse = response(row.at("response"));
+                for (const bool above : {false, true}) {
+                    const auto coefficients = row.value(above ? "above" : "below", Json::object());
+                    if (nutrition) {
+                        keys(coefficients, {"reserve"});
+                        auto& value = above ? target->nutritionAbove : target->nutritionBelow;
+                        if (coefficients.contains("reserve")) value = number(coefficients.at("reserve"));
+                    } else {
+                        (above ? target->above : target->below) = regions(coefficients);
+                    }
+                }
+            }
+        }
     }
     require(valid(p), "Invalid profile: " + p.id);
     require(!p.supported || !p.morphs.empty(), "Supported profile needs morphs: " + p.id);
+    compileProfile(p);
     return p;
 }
 Settings settings(const Json& data) {

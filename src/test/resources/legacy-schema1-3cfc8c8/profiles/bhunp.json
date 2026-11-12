@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "bhunp",
+  "description": "BHUNP 3.34 whole-body dedicated muscles, torso, back wings and glutes with independent fat/lean reserve morphs, calibrated on the existing NeverNude high-weight output. Broad Arms, Thighs, Legs, CalfSize, ChubbyLegs and ChubbyButt remain excluded for seam motion; ThighThicker and Butt provide reserve mass. Game and outfits remain unqualified.",
+  "supported": true,
+  "morphs": [
+    {"name": "Biceps", "below": {"arms": -0.65}, "above": {"arms": 1.25}, "minimum": -0.65, "maximum": 1.25},
+    {"name": "Triceps", "below": {"arms": -0.6}, "above": {"arms": 1.15}, "minimum": -0.6, "maximum": 1.15},
+    {"name": "Brachioradialis", "below": {"arms": -0.1}, "above": {"arms": 0.3}, "minimum": -0.1, "maximum": 0.3},
+    {"name": "ForearmSize", "below": {"arms": -0.45}, "above": {"arms": 0.8}, "minimum": -0.45, "maximum": 0.8},
+    {"name": "Deltoid", "below": {"shoulders": -0.35}, "above": {"shoulders": 1.0}, "minimum": -0.35, "maximum": 1.0},
+    {"name": "MusclePecs", "below": {"chest": -0.12}, "above": {"chest": 0.45}, "minimum": -0.12, "maximum": 0.45},
+    {"name": "RectusAbdominis", "below": {"core": -0.06}, "above": {"core": 0.45}, "minimum": -0.06, "maximum": 0.45},
+    {"name": "RectusOuterDetail", "below": {"core": 0}, "above": {"core": 0.12}, "minimum": 0, "maximum": 0.12},
+    {"name": "BackTrapezius", "below": {"back": -0.2}, "above": {"back": 0.75}, "minimum": -0.2, "maximum": 0.75},
+    {"name": "RectusFemoris", "below": {"legs": -0.45}, "above": {"legs": 0.9}, "minimum": -0.45, "maximum": 0.9},
+    {"name": "VastusLateralis", "below": {"legs": -0.4}, "above": {"legs": 0.8}, "minimum": -0.4, "maximum": 0.8},
+    {"name": "VastusMedialis", "below": {"legs": -0.4}, "above": {"legs": 0.8}, "minimum": -0.4, "maximum": 0.8},
+    {"name": "Hamstrings", "below": {"legs": -0.45}, "above": {"legs": 0.9}, "minimum": -0.45, "maximum": 0.9},
+    {"name": "Soleus", "below": {"legs": -0.5}, "above": {"legs": 1.0}, "minimum": -0.7, "maximum": 1.0, "nutritionBelow": -0.2},
+    {"name": "BigTorso", "above": {"chest": 0.15, "core": 0.18, "back": 0.18}, "below": {"chest": -0.1, "core": -0.1, "back": -0.1}, "nutritionAbove": 0.1, "nutritionBelow": -0.22, "minimum": -0.52, "maximum": 0.61},
+    {"name": "MuscleButt", "above": {"legs": 0.8, "core": 0.2}, "below": {"legs": -0.2, "core": -0.05}, "minimum": -0.25, "maximum": 1.0},
+    {"name": "Butt", "above": {"legs": 0.3}, "below": {"legs": -0.2}, "nutritionAbove": 0.45, "nutritionBelow": -0.25, "minimum": -0.45, "maximum": 0.75},
+    {"name": "BackWing", "above": {"back": 0.65}, "below": {"back": -0.25}, "minimum": -0.25, "maximum": 0.65},
+    {"name": "ChubbyArms", "above": {}, "below": {}, "nutritionAbove": 0.55, "nutritionBelow": -0.45, "minimum": -0.45, "maximum": 0.55},
+    {"name": "ChubbyWaist", "above": {}, "below": {}, "nutritionAbove": 0.65, "nutritionBelow": -0.45, "minimum": -0.45, "maximum": 0.65},
+    {"name": "Belly", "above": {}, "below": {}, "nutritionAbove": 0.6, "nutritionBelow": -0.35, "minimum": -0.35, "maximum": 0.6},
+    {"name": "LegsThin", "above": {}, "below": {}, "nutritionBelow": 0.45, "minimum": 0, "maximum": 0.45},
+    {"name": "RibsProminance", "above": {}, "below": {}, "nutritionBelow": 0.4, "minimum": 0, "maximum": 0.4},
+    {"name": "ThighThicker", "above": {}, "below": {}, "nutritionAbove": 0.45, "nutritionBelow": -0.2, "minimum": -0.2, "maximum": 0.45}
+  ]
+}

@@ -68,7 +68,7 @@ Json describe(const Configuration& config, const Profile& profile) {
                          {"minimum", morph.minimum}, {"maximum", morph.maximum}});
     const auto& rules = config.settings.rules;
     const auto& nutrition = config.settings.nutrition;
-    return {{"schema", 1}, {"ok", true}, {"profile", profile.id}, {"regionOrder", regionNames},
+    Json result{{"schema", 1}, {"ok", true}, {"profile", profile.id}, {"regionOrder", regionNames},
         {"activityMatrix", {{"rows", std::move(activities)}}},
         {"morphMatrix", {{"rows", std::move(morphs)}}},
         {"rules", {{"gain", rules.gain}, {"decay", rules.decay},
@@ -77,6 +77,38 @@ Json describe(const Configuration& config, const Profile& profile) {
             {"reserveDays", nutrition.reserveDays}, {"foodPortion", nutrition.foodPortion}, {"maxMeal", nutrition.maxMeal}}},
         {"stateCodec", {{"schema", 2}, {"bytes", 192}, {"legacySchemas", {1}}}},
         {"clock", {{"unit", "gameDays"}, {"mode", "explicit"}, {"activityAdvancesTime", false}}}};
+    if (profile.schemaVersion == 2) {
+        Json outputs = Json::array(), athletic = Json::array(), reserve = Json::array();
+        for (const auto& morph : profile.morphs) {
+            outputs.push_back({{"name", morph.name}, {"minimum", morph.minimum}, {"maximum", morph.maximum}});
+            Json above = Json::object(), below = Json::object();
+            for (std::size_t i = 0; i < regionCount; ++i) {
+                if (morph.above[i] != 0.0) above[regionNames[i]] = morph.above[i];
+                if (morph.below[i] != 0.0) below[regionNames[i]] = morph.below[i];
+            }
+            if (!above.empty() || !below.empty()) {
+                Json row{{"output", morph.name}};
+                if (!above.empty()) row["above"] = std::move(above);
+                if (!below.empty()) row["below"] = std::move(below);
+                if (morph.athleticResponse) row["response"] = responseName(*morph.athleticResponse);
+                athletic.push_back(std::move(row));
+            }
+            if (morph.nutritionAbove != 0.0 || morph.nutritionBelow != 0.0) {
+                Json row{{"output", morph.name}};
+                if (morph.nutritionAbove != 0.0) row["above"] = {{"reserve", morph.nutritionAbove}};
+                if (morph.nutritionBelow != 0.0) row["below"] = {{"reserve", morph.nutritionBelow}};
+                if (morph.nutritionResponse) row["response"] = responseName(*morph.nutritionResponse);
+                reserve.push_back(std::move(row));
+            }
+        }
+        // Preserve the legacy merged-row description for existing consumers.
+        // Export this definition to retain both authoring layers and responses.
+        result["profileDefinition"] = {{"schema", 2}, {"id", profile.id}, {"description", profile.description},
+            {"supported", profile.supported}, {"outputs", std::move(outputs)},
+            {"matrices", {{"athletic", {{"response", responseName(profile.athleticResponse)}, {"rows", std::move(athletic)}}},
+                          {"nutrition", {{"response", responseName(profile.nutritionResponse)}, {"rows", std::move(reserve)}}}}}};
+    }
+    return result;
 }
 Json effects(const State& before, const State& advanced, const State& after,
              const Rules& rules, const std::string& activity, double units, const Regions& requested = {}) {
@@ -163,7 +195,7 @@ Json dispatch(const Json& request) {
         regions[regionNames[i]] = {{"condition", r.condition}, {"lastActiveDay", r.lastActiveDay}, {"dailyLoad", r.dailyLoad}};
     }
     return {{"schema", 1}, {"ok", true}, {"state", encode(state)}, {"day", state.day},
-        {"regions", std::move(regions)}, {"morphs", evaluate(state, selected->second,
+        {"regions", std::move(regions)}, {"morphs", evaluate(state, *selected->second.projection,
             source == NutritionSource::standalone || source == NutritionSource::survival)}, {"profile", id},
         {"nutrition", {{"reserve", state.nutrition.reserve}, {"day", state.nutrition.day},
             {"source", nutritionSourceName(source)}}},

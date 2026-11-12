@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "himbo",
+  "description": "HIMBO 5.8 whole-body muscle, torso and glute development with independent fat/lean reserve morphs. ArmsBiceps is capped at 0.20 for combined torso/fat corner safety. Static high-weight Morphbench calibration; game and outfits remain unqualified.",
+  "supported": true,
+  "morphs": [
+    {"name": "ArmsBiceps", "below": {"arms": -0.65}, "above": {"arms": 0.2}, "minimum": -0.65, "maximum": 0.2},
+    {"name": "ArmsBicepsBack", "below": {"arms": -0.4}, "above": {"arms": 0.95}, "minimum": -0.4, "maximum": 0.95},
+    {"name": "ArmsFore", "below": {"arms": -0.55}, "above": {"arms": 1.0}, "minimum": -0.55, "maximum": 1.0},
+    {"name": "ArmsDelts", "below": {"shoulders": -0.55}, "above": {"shoulders": 1.1}, "minimum": -0.55, "maximum": 1.1},
+    {"name": "PecsMass", "below": {"chest": -0.65}, "above": {"chest": 1.2}, "minimum": -0.65, "maximum": 1.2},
+    {"name": "TorsoVLine", "below": {"core": 0}, "above": {"core": 0.12}, "minimum": 0, "maximum": 0.12},
+    {"name": "TorsoBackObliques", "below": {"core": -0.12}, "above": {"core": 0.35}, "minimum": -0.12, "maximum": 0.35},
+    {"name": "TorsoBackSize", "below": {"back": -0.6}, "above": {"back": 1.1}, "minimum": -0.6, "maximum": 1.1},
+    {"name": "TorsoBackDefinition", "below": {"back": -0.12}, "above": {"back": 0.25}, "minimum": -0.12, "maximum": 0.25},
+    {"name": "LegsThigh", "below": {"legs": -0.65}, "above": {"legs": 1.25}, "minimum": -0.65, "maximum": 1.25},
+    {"name": "LegsCalfSize", "below": {"legs": -0.6}, "above": {"legs": 1.15}, "minimum": -0.6, "maximum": 1.15},
+    {"name": "LegsGlutes", "above": {"legs": 0.75, "core": 0.15}, "below": {"legs": -0.4, "core": -0.05}, "minimum": -0.45, "maximum": 0.9},
+    {"name": "TorsoMass", "above": {"core": 0.12, "back": 0.05, "chest": 0.03}, "below": {"core": -0.08, "back": -0.05, "chest": -0.05}, "minimum": -0.18, "maximum": 0.2},
+    {"name": "Chubby", "above": {}, "below": {}, "nutritionAbove": 0.1, "minimum": 0, "maximum": 0.1},
+    {"name": "Lean", "above": {}, "below": {}, "nutritionBelow": 0.5, "minimum": 0, "maximum": 0.5},
+    {"name": "TorsoBellyChub", "above": {}, "below": {}, "nutritionAbove": 0.9, "minimum": 0, "maximum": 0.9},
+    {"name": "LegsChubby", "above": {}, "below": {}, "nutritionAbove": 0.3, "minimum": 0, "maximum": 0.3},
+    {"name": "TorsoWaistSize", "above": {}, "below": {}, "nutritionAbove": 0.45, "minimum": 0, "maximum": 0.45},
+    {"name": "TorsoMassSmooth", "above": {}, "below": {}, "nutritionAbove": 0.5, "minimum": 0, "maximum": 0.5},
+    {"name": "BellySmooth", "above": {}, "below": {}, "nutritionAbove": 0.6, "minimum": 0, "maximum": 0.6}
+  ]
+}

@@ -10,6 +10,11 @@
 
 namespace {
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+nlohmann::json legacyHimbo() {
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+    std::ifstream file(root / "src/test/resources/legacy-schema1-3cfc8c8/profiles/himbo.json");
+    nlohmann::json data; file >> data; return data;
+}
 struct Fixture {
     std::filesystem::path path;
     Fixture() {
@@ -111,6 +116,7 @@ int main() {
         for (const bool zeroAlias : {false, true}) {
             Fixture f;
             f.editProfile("himbo", [&](auto& data) {
+                data = legacyHimbo();
                 auto first = data["morphs"][0]; first["name"] = "Muscle";
                 auto alias = first; alias["name"] = "muscle";
                 if (zeroAlias) {
@@ -127,6 +133,7 @@ int main() {
         {
             Fixture f;
             f.editProfile("himbo", [](auto& data) {
+                data = legacyHimbo();
                 auto first = data["morphs"][0]; first["name"] = "Muscle";
                 auto distinct = first; distinct["name"] = "mUsClE2";
                 data["morphs"] = nlohmann::json::array({first, distinct});

@@ -15,6 +15,10 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
 
 - The sibling CLAW checkout provides the shared numerical matrix evaluator at
   `src/main/cpp/shared/Projection.h` and its CMake interface target. The required
+  signed endpoint S implementation comes from CLAW revision
+  `c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb` (header SHA256
+  `3004482a0bc1cd861f968678700650c1616666b78942fbf90352b5952a011790`);
+  the CMake interface target remains unchanged. The required
   source identities are the two SHA256 files below; the earlier primitive-only
   dependency from commit `48b8d4f5984b1eb4b7940af3330e88d97af08bd6` does not satisfy
   this evaluator pin. Native and

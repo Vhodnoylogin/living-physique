@@ -1,0 +1,12 @@
+{
+  "sourceCommit": "3cfc8c89149dccbf1a6099f6cbf312c43a455c32",
+  "sourcePrefix": "src/main/resources",
+  "sha256": {
+    "settings.json": "d6f5baf5771e2c7ac2aa5042adc17b0a08fdc23acda5b41f73ebcd67ab981a41",
+    "profiles/himbo.json": "3db21180c3937d495816a8ff8993aba6c964e9f9f4c165e6bf62508de918c789",
+    "profiles/3ba.json": "df2091b8068f9ab0596d26add17d5256a004a4d85c394b76d7c24b3b5bc22ed7",
+    "profiles/cbbe.json": "662a9b6207d444942382df4e1e2b8e74a91ff45369264a8883dd5ef40e1ac16a",
+    "profiles/bhunp.json": "fd73bd9e44129a13c43469b86c612bd7d5f39727a1680b6a864dd39e116c65d3",
+    "profiles/unp.json": "8fe2fb4cfa8e8877e10b684225790897f2adda20254406aa50671f2cec75e933"
+  }
+}

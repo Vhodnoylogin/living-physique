@@ -1,5 +1,10 @@
 # Morph profiles
 
+The current source uses the prospective [two-layer schema](matrix-layers.md)
+with signedSmoothstep responses. The coefficients/bounds below are retained
+endpoint tuning, not qualification of the new intermediate response. Historical
+calibration and RC7 evidence refer to the earlier linear profile format.
+
 The shipped JSON files map six condition regions to whole-body muscle mass and
 restrained definition, with independent reserve-fat and emaciation contributions.
 Identifiers were read from installed BodySlide slider sets and independently
@@ -20,14 +25,15 @@ user's body and outfits have been tested.
 
 ## Mapping and limits
 
-`below` is the signed contribution at condition -1, multiplied by the absolute
-negative condition; `above` is the contribution at condition +1. Zero condition
+`below` is the signed contribution at condition -1; `above` is the contribution
+at condition +1. Each layer/row chooses the response magnitude between endpoints
+(legacy schema 1 is linear). Zero condition
 produces zero contribution. Only the profile's named regions contribute, and the
 result is clamped to each rule's `minimum` and `maximum`. The names `arms`,
 `shoulders`, `chest`, `core`, `back`, and `legs` match `Core.hpp` exactly.
-`nutritionAbove` is the signed contribution at nutritional reserve +1;
-`nutritionBelow` is the signed contribution at reserve -1, scaled by its absolute
-value. Missing nutrition coefficients mean zero. These scalar columns share the
+In legacy schema 1, `nutritionAbove`/`nutritionBelow` are the signed contributions
+at reserve +1/-1. Schema 2 authors them as the nutrition matrix's reserve column.
+Missing nutrition coefficients mean zero. These scalar columns share the
 same final per-morph limits as the regional columns. Food reserve is independent
 of muscle condition: surplus can soften a trained body, and prolonged underfeeding
 can thin an inactive body without changing its skeleton or ActorBase weight.

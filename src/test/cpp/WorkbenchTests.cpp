@@ -46,6 +46,56 @@ int main() {
               !description.contains("state"), "Matrix description requires no fabricated state or time");
         check(description.at("activityMatrix").at("rows").size() == disk.settings.activities.size(),
               "Description includes configured integration activities");
+        check(description.at("profileDefinition").at("schema") == 2 &&
+              description.at("profileDefinition").at("matrices").size() == 2,
+              "Layered profile has a lossless authoring export alongside legacy merged rows");
+        auto exportedCatalog = catalog;
+        for (auto& entry : exportedCatalog["profiles"])
+            if (entry.at("id") == "himbo") entry = description.at("profileDefinition");
+        const auto exported = lp::parseConfiguration(exportedCatalog.dump());
+        auto exportProbe = lp::initialState(0);
+        exportProbe.regions[0].condition = .25; exportProbe.nutrition.reserve = -.4;
+        check(lp::evaluate(exportProbe, exported.profiles.at("himbo"), true) ==
+              lp::evaluate(exportProbe, disk.profiles.at("himbo"), true),
+              "Export preserves responses and both layer contributions");
+        auto overrideRequest = descriptionRequest;
+        auto overrideCatalog = catalog;
+        auto overrideProfile = description.at("profileDefinition");
+        overrideProfile["matrices"]["athletic"]["rows"][0]["response"] = "linear";
+        overrideProfile["matrices"]["nutrition"]["rows"][0]["response"] = "linear";
+        overrideProfile["outputs"].push_back({{"name", "ZeroOnly"}, {"minimum", 0}, {"maximum", 0}});
+        overrideProfile["matrices"]["athletic"]["rows"].push_back(
+            {{"output", "ZeroOnly"}, {"above", {{"arms", 0}}}, {"response", "linear"}});
+        overrideProfile["matrices"]["nutrition"]["rows"].push_back(
+            {{"output", "ZeroOnly"}, {"below", {{"reserve", 0}}}, {"response", "linear"}});
+        for (auto& entry : overrideCatalog["profiles"])
+            if (entry.at("id") == "himbo") entry = overrideProfile;
+        overrideRequest["config"] = overrideCatalog;
+        const auto overrideExport = call(overrideRequest).at("profileDefinition");
+        check(overrideExport.at("matrices").at("athletic").at("rows")[0].at("response") == "linear" &&
+              overrideExport.at("matrices").at("nutrition").at("rows")[0].at("response") == "linear",
+              "Export retains explicit row overrides independently in both layers");
+        check(overrideExport.at("outputs").back().at("name") == "ZeroOnly",
+              "Sparse export retains the complete common output definition");
+        for (const auto& layer : overrideExport.at("matrices")) for (const auto& row : layer.at("rows")) {
+            check(row.at("output") != "ZeroOnly", "No response-only all-zero exported row");
+            bool any = false;
+            for (const auto* side : {"above", "below"}) if (row.contains(side)) {
+                check(!row.at(side).empty(), "Sparse export omits empty side maps");
+                for (const auto& value : row.at(side)) { check(value.get<double>() != 0.0, "Sparse export omits zero links"); any = true; }
+            }
+            check(any, "Sparse export omits empty rows");
+        }
+        auto legacyRequest = descriptionRequest;
+        const auto frozen = resources.parent_path().parent_path() / "test/resources/legacy-schema1-3cfc8c8";
+        Json legacyCatalog{{"settings", read(frozen / "settings.json")}, {"profiles", Json::array()}};
+        for (const auto& path : std::filesystem::directory_iterator(frozen / "profiles"))
+            legacyCatalog["profiles"].push_back(read(path.path()));
+        legacyRequest["config"] = legacyCatalog;
+        const auto legacyDescription = call(legacyRequest);
+        check(legacyDescription.at("ok") && !legacyDescription.contains("profileDefinition") &&
+              legacyDescription.at("morphMatrix").at("rows").size() == disk.profiles.at("himbo").morphs.size(),
+              "Frozen schema1 describe retains its legacy export shape");
         descriptionRequest["profile"] = "cbbe";
         const auto cbbeDescription = call(descriptionRequest);
         bool inverseArms = false;

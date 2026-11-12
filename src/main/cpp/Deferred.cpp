@@ -244,7 +244,7 @@ struct Deferred::Impl {
             MorphValues morphs; bool success = true;
             try {
                 for (const auto& command : candidate.pending) apply(candidate, command);
-                if (candidate.active && profile) morphs = evaluate(candidate.state, *profile, nutrition);
+                if (candidate.active && profile) morphs = evaluate(candidate.state, *profile->projection, nutrition);
             } catch (...) { success = false; }
             const auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
             lock.lock(); inFlight = 0; computeMilliseconds += elapsed; ++jobs;
@@ -419,7 +419,15 @@ bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::mil
 }
 bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> profile, bool includeNutrition,
     std::uint64_t token, std::chrono::milliseconds delay) {
-    if (!profile || !valid(*profile) || profile->morphs.size() > 512) return false;
+    if (!profile || profile->morphs.size() > 512) return false;
+    try {
+        const auto plan = bindProjection(*profile);
+        if (plan != profile->projection) {
+            auto bound = std::make_shared<Profile>(*profile);
+            bound->projection = plan;
+            profile = std::move(bound);
+        }
+    } catch (...) { return false; }
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
     auto& actor = found->second;
     if (actor.profile != profile || actor.includeNutrition != includeNutrition || actor.token != token) {
