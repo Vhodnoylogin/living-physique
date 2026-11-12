@@ -7,6 +7,10 @@ used as the test oracle, so Release does not erase the checks.
 CoreTests covers exponential growth/decay, grace overlap, partition invariance,
 per-day regional caps and isolation, below-initial condition, invalid inputs,
 signed bounded morph projection, zero-preserving limits and stable serialization.
+The shared-evaluator binding regression checks named target order, positive and
+negative endpoints, asymmetric signed bounds, tiny unpruned coefficients,
+DBL_MAX cancellation with optional reserve, explicit neutral output/owned-key
+cleanup and empty checked matrices through the production `lp::evaluate` API.
 It also checks optional standalone/Survival reserve, food/exercise balance,
 partitioned time, unavailable providers, independent muscle quotas and activity
 expenditure after a quota is exhausted. Schema-1 records migrate to neutral

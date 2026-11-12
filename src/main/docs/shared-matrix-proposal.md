@@ -1,87 +1,74 @@
-# Proposal: a shared morph-matrix kernel for CLAW and Living Physique
+# Shared numerical matrix evaluator
 
-Status: concrete integration proposal, not an extracted dependency. Reviewed
-against CLAW's `src/main/cpp/shared/MatrixKernel.{h,cpp}` and
-`src/main/docs/matrix-contract.md` on 2026-11-02. CLAW is unchanged by this work.
-The 2026-11-03 [matrix/runtime design](matrix-runtime-design.md) adds actual
-profile sizes, matrix-vector complexity, compiled buffers and NPC scheduling.
+Status: implemented in the pinned `Projection.h` dependency on 2026-11-12.
+Both CLAW and Living Physique invoke the same `morph_matrix::evaluate` function.
+The existing filename is retained for incoming documentation links. A separate
+versioned repository and new C ABI remain proposals; neither is required by this
+source integration. The products retain their public APIs and configuration formats.
 
-## Why generalize
+## Boundary and binding
 
-There is no conceptual obstacle to sharing CLAW's mechanism. Its current public
-ABI deliberately fixes float32 parameters, a float32 `1e-6` gain cutoff, ordered
-binary64 accumulation, and `float32(clamp(sum, 0, 1) * cap)`. Living Physique
-needs signed morph ranges, binary64 authored coefficients and its existing
-overflow-safe compensated reduction. Replacing either contract silently would
-change saved characters. These are configurable numeric policies rather than
-reasons to maintain two permanent implementations.
+The evaluator transforms an indexed numeric input vector through ordered sparse
+edges into an indexed numeric output vector. Callers bind their input and output
+names to those indices. Names have no numerical meaning. The shared code has no
+Skyrim, SKEE, actor, body, activity, nutrition, UI, time, save or provider knowledge.
+Products parse and validate their configuration, produce numeric inputs, select
+numerical settings, and interpret or apply the completed outputs externally.
 
-## Proposed independent dependency
+Each edge supplies input and target indices, a transform, gain and transform
+parameters. Transforms are linear, positive part, negative magnitude, smoothstep,
+signed integer power, constant and signed endpoints. The endpoint transform uses
+one gain below zero and another at or above zero; it selects one product rather
+than expanding a signed value into two terms. Each target supplies finite lower
+and upper bounds and a post-clamp scale.
 
-Create one small, versioned `morph-matrix-core` repository containing portable
-C++ and a versioned C ABI. Both DLLs and both Morphbench WASM builds pin that
-repository's commit and content hashes. Product wrappers retain their existing
-public APIs and file formats; neither product depends on the other product.
-The kernel knows no Skyrim, SKEE, JSON/XML, actor identity, UI, time or save state.
+The numeric policy selects binary64 or binary32 parameter/result precision,
+ordered or scaled compensated reduction, and an optional absolute gain cutoff.
+It contains no product identifiers. The operation is:
 
-The normalized input has three parts:
+`output = roundResult(clamp(reduce(edgeContributions), lower, upper) * scale)`.
 
-| Part | Fields |
-|---|---|
-| Sources | finite numeric values indexed by the caller; availability validated by the product adapter |
-| Ordered sparse edges | source index (absent for constants), target index, gain, transform and transform parameters |
-| Targets | finite lower/upper limits containing the intended neutral, post-clamp scale and output precision |
+Caller-owned workspace and accessors avoid allocation inside the evaluator.
+Its cost is `O(inputs + edges + targets)`, including two edge traversals for
+scaled compensated reduction. Validation and all target calculations complete
+before local numeric output callbacks run. Invalid input or arithmetic failure
+publishes no outputs. Optional raw-sum diagnostics require representable sums;
+ordinary compensated evaluation can clamp an unrepresentable sum safely.
 
-Retain CLAW's finite, declarative `linear`, `positive`, `negative`, `smoothstep`,
-integer `power` and `constant` transforms. Do not introduce arbitrary expressions
-or executable configuration. Duplicate edges, reserved source namespaces,
-allowed source/target identities and profile budgets remain product validation.
+## Living Physique adapter
 
-The target operation is:
+`Core.cpp` binds six conditions in `regionNames` order and optional reserve to
+seven indices. Every profile morph binds one output index to its authored name,
+seven ordered endpoint edges and its signed bounds. Disabled reserve supplies
+an explicit positive-zero term. The adapter selects binary64 parameters, no
+cutoff, scaled compensated reduction, scale one and float32 results. It creates
+the public name map after successful numerical evaluation and retains zero
+outputs so the application adapter can clear old owned contributions.
 
-`output = roundOutput(clamp(reduce(edgeContributions), lower, upper) * scale)`.
+This preserves finite binary64 coefficients up to `DBL_MAX`, opposing-term
+cancellation, independent signed endpoints, asymmetric ranges and final float32
+rounding. Activity scaling, time, grace, daily quotas, diminishing growth,
+inactivity loss, food and expenditure remain in the simulation. These stateful
+operations are not folded into the projection matrix.
 
-The versioned numeric policy explicitly selects parameter normalization,
-inactive-gain cutoff and reduction. Do not encode a user's platform-dependent
-compiler defaults as a policy. Disable contraction/fast-math in both consumers.
+CLAW binds its own input/rule/output arrays to the same evaluator and selects its
+existing precision, gain cutoff, ordered reduction and target settings. Sharing
+the evaluator does not merge configuration validation or application ownership.
+The compatibility helpers in the header are not an alternate product evaluator;
+Living Physique has no local arithmetic fallback.
 
-| Policy | Parameter normalization | Inactive edges | Reduction | Targets |
-|---|---|---|---|---|
-| `claw-v1` | float32, then binary64 arithmetic | `abs(float32(gain)) <= float32(1e-6)` | ordered binary64, reject nonfinite arithmetic | lower=0, upper=1, scale=existing cap, output=float32 |
-| `living-physique-v1` | authored binary64 | exact zero only | existing scaled compensated sum | authored signed lower/upper, scale=1, output=float32 |
+## Dependency and verification
 
-The compatibility policies are named contracts, not a collection of freely
-combinable switches. A future policy requires a new name/version and test vectors.
-This keeps validation and reproducibility tractable. The ABI takes binary64
-buffers plus explicit policy/version fields; CLAW's existing 28-byte rule ABI
-continues through a wrapper and is not reinterpreted as a larger structure.
+Native CMake verifies the header and shared interface target against
+`src/main/dependencies/projection.sha256` and `projection.cmake.sha256`, then
+compiles the dependency in place. The independent Morphbench plugin separately
+pins its complete native-source closure; update and qualify that lock when
+adopting a changed source dependency. Neither DLL loads a shared runtime DLL.
 
-Living Physique's above/below mapping becomes two edges from the same condition:
-`positive(c) * above` and `negative(c) * below`. Nutrition reserve uses the same
-two-edge construction. Activity-to-region loads use the linear transform; daily
-quotas, diminishing gains, decay, food balance and elapsed time remain in the
-stateful simulation, outside the matrix evaluator.
-
-Diagnostics return each edge's active status/contribution, each target's raw
-sum, clamped value and final output. Reject malformed input before publishing
-any result. Caller-supplied buffers and explicit bounds avoid hidden ownership;
-native and WASM receive the same finite validation and diagnostics.
-
-## Safe adoption
-
-1. Freeze actual CLAW golden vectors, inactive-edge/cap conflicts, transform
-   cases and retained old assignments. Freeze Living Physique's signed inverse
-   CBBE targets, saturation/cancellation and regional/nutrition projection cases.
-2. Extract the existing arithmetic into the independent repository with both
-   named policies. Require bit-exact CLAW regression results and the established
-   native/WASM tolerance for Living Physique; verify native and WASM separately.
-3. Replace CLAW internals behind its unchanged ABI and parser, then replace
-   Living Physique's projection behind its unchanged configuration API. Pin both
-   consumers independently. Do not rewrite old saved matrices or change their
-   numeric policy during migration.
-4. Rebuild both offline plugins and run their real SDK comparison tests. Qualify
-   each native runtime separately before a public release.
-
-This proposal authorizes no CLAW repository changes or release. The current
-Living Physique DLL and WASM already share their actual portable C++; extraction
-is a separate, reviewable migration rather than a claim made by this document.
+`CoreTests.cpp` exercises the production binding with multiple named targets,
+signed endpoints and limits, tiny coefficients, huge cancellation with optional
+reserve, explicit zero cleanup and an empty matrix. Existing configuration,
+workbench and deferred suites continue to use the same production core. Native
+and WebAssembly need separate qualification; source tests establish no engine,
+provider, visual or game acceptance. Indexed immutable profiles and reusable
+result buffers remain future work described in [matrix-runtime-design.md](matrix-runtime-design.md).

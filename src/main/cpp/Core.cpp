@@ -86,17 +86,6 @@ std::uint32_t checksum(std::span<const std::uint8_t> bytes) noexcept
     }
     return hash;
 }
-
-double morphValue(const State& state, const MorphRule& rule, bool includeNutrition) noexcept
-{
-    std::array<double, regionCount + 1> terms{};
-    for (std::size_t i = 0; i < regionCount; ++i)
-        terms[i] = morph_matrix::endpointContribution(state.regions[i].condition, rule.below[i], rule.above[i]);
-    if (includeNutrition)
-        terms[regionCount] = morph_matrix::endpointContribution(state.nutrition.reserve,
-            rule.nutritionBelow, rule.nutritionAbove);
-    return morph_matrix::compensatedProjection(terms, rule.minimum, rule.maximum);
-}
 } // namespace
 
 bool valid(const Rules& rules) noexcept
@@ -340,8 +329,44 @@ MorphValues evaluate(const State& state, const Profile& profile, bool includeNut
     if (!profile.supported) {
         return values;
     }
-    for (const auto& morph : profile.morphs) {
-        values.emplace(morph.name, static_cast<float>(morphValue(state, morph, includeNutrition)));
+    // Bind product state/names to opaque numerical indices. The shared evaluator
+    // owns every endpoint product, reduction, bound and output rounding.
+    constexpr std::size_t inputCount = regionCount + 1;
+    require(profile.morphs.size() <= std::numeric_limits<std::size_t>::max() / inputCount,
+        "morph profile exceeds numerical index range");
+    std::array<double, inputCount> inputs{};
+    for (std::size_t index = 0; index < regionCount; ++index)
+        inputs[index] = state.regions[index].condition;
+    if (includeNutrition) inputs[regionCount] = state.nutrition.reserve;
+    std::vector<morph_matrix::Workspace> work(profile.morphs.size());
+    std::vector<double> outputs(profile.morphs.size());
+    const morph_matrix::NumericPolicy policy{
+        .reduction = morph_matrix::Reduction::scaledCompensated,
+        .result = morph_matrix::Precision::binary32};
+    const auto status = morph_matrix::evaluate(inputCount, profile.morphs.size() * inputCount,
+        profile.morphs.size(),
+        [&](std::size_t index) noexcept { return inputs[index]; },
+        [&](std::size_t index) noexcept {
+            const auto target = index / inputCount, input = index % inputCount;
+            const auto& morph = profile.morphs[target];
+            morph_matrix::Edge edge{.input = input, .target = target, .function = 6};
+            if (input < regionCount) {
+                edge.gain = morph.above[input];
+                edge.negativeGain = morph.below[input];
+            } else if (includeNutrition) {
+                edge.gain = morph.nutritionAbove;
+                edge.negativeGain = morph.nutritionBelow;
+            }
+            return edge;
+        },
+        [&](std::size_t index) noexcept {
+            const auto& morph = profile.morphs[index];
+            return morph_matrix::Target{morph.minimum, morph.maximum, 1.0};
+        }, work.data(), policy,
+        [&](std::size_t index, double value) noexcept { outputs[index] = value; });
+    require(status == morph_matrix::EvaluationStatus::ok, "invalid numerical projection");
+    for (std::size_t index = 0; index < profile.morphs.size(); ++index) {
+        values.emplace(profile.morphs[index].name, static_cast<float>(outputs[index]));
     }
     return values;
 }

@@ -37,8 +37,10 @@ explicit preview scenario, and exports native settings/profile JSON files.
 
 The source-grounded [matrix and actor-scheduling design](src/main/docs/matrix-runtime-design.md)
 compares CLAW and Living Physique and specifies numeric result storage. The
-background actor runtime uses CLAW's pinned portable projection primitives.
-Both the native simulation and Morphbench workbench consume the same header.
+background actor runtime binds its named state and morph outputs to the same
+pinned numerical matrix evaluator used by CLAW. Activity, nutrition and engine
+interpretation remain outside that evaluator. Native and Morphbench builds
+compile the shared header directly.
 
 The [first-release readiness record](src/main/docs/release-readiness-20261111.md)
 records the qualified SE scenarios, current private package scope and remaining

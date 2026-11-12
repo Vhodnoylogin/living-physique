@@ -3,9 +3,9 @@
 Status: source-grounded design reviewed 2026-11-03; the bounded background
 multi-actor runtime is now implemented. See [deferred-runtime.md](deferred-runtime.md)
 for exact switches, capture limits, persistence, actual numeric-map implementation
-and verified offline workloads. Indexed profile compilation and the shared matrix
-library described here remain proposals, rather than claims of implementation.
-The proposed shared evaluator is described in [shared-matrix-proposal.md](shared-matrix-proposal.md).
+and verified offline workloads. Indexed immutable profile compilation remains a
+proposal. CLAW and Living Physique now invoke one shared numerical matrix
+evaluator, described in [shared-matrix-proposal.md](shared-matrix-proposal.md).
 
 ## Matrix-vector work, not matrix-matrix work
 
@@ -88,10 +88,12 @@ Living Physique plain-UNP support claim.
 | 3BA | 20 | 34 | 15 |
 | BHUNP | 24 | 41 | 15 |
 
-The ten LP activities have 38 nonzero regional weights. The current projection
-does 114..144 regional products per supported profile, or 133..168 products when
-nutrition is included, followed by its bounded compensated reductions. These
-are counts, not a measured latency or a guarantee about game performance.
+The ten LP activities have 38 nonzero regional weights. The projection binds
+seven ordered edge slots per target, 133..168 across the supported profiles.
+Six slots bind regional values; the seventh binds reserve or an explicit zero.
+The shared compensated policy traverses contributions once to find each scale
+and once to reduce them before clamping. These are structural counts, not a
+measured latency or a guarantee about game performance.
 
 | CLAW profile | Active rule edges | Distinct nonconstant inputs | Numeric targets |
 |---|---:|---:|---:|
@@ -119,7 +121,7 @@ Do not simply remove validation from a public mutable `Profile` API.
 For six LP regions, fixed-size dense arrays are reasonable; a sparse structure
 is not automatically faster. For the shared source/target graph, target-major
 rows with contiguous edges give a small predictable representation. Preserve
-original edge order within a target. The existing compatibility policies still
+original edge order within a target. The caller-selected numerical settings still
 govern coefficient normalization, zero-edge treatment and reduction order.
 
 ## Objects and ownership
@@ -323,12 +325,13 @@ the evaluator, run workers or qualify engine behavior.
 The owner subsequently prioritized and authorized the bounded actor/event
 scheduler, migration, NPC capture and budgeted application; those are implemented
 and tested offline as described in deferred-runtime.md. Next qualify engine
-capture/streaming/provider costs separately. Indexed profiles and the shared
-versioned projection dependency still need their own implementation against both
-products' golden vectors; current small numeric maps remain on the worker.
+capture/streaming/provider costs separately. Indexed profiles and an independently
+versioned dependency repository remain proposals; the current pinned shared
+evaluator is compiled in place by both products and preserves their separate
+numerical settings. Current small numeric maps remain on the worker.
 Defaults stay player-only, with no estimated offscreen activity.
 
-Local primary sources: LP `Core.hpp`, `Core.cpp` (`morphValue`, `advance`, `train`,
+Local primary sources: LP `Core.hpp`, `Core.cpp` (`advance`, `train`,
 `valid(Profile)`, `evaluate`), `Config.cpp` (`trainActivity`), `Runtime.cpp`,
 `Deferred.cpp` and `Skee.cpp`; CLAW `shared/MatrixKernel.{h,cpp}`,
 `include/claw/MorphLink.h`, `include/claw/Preset.h`, `src/Plugin.cpp` and

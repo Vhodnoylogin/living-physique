@@ -23,7 +23,7 @@ add_library(living-physique-core STATIC
     src/main/cpp/Core.cpp
     src/main/cpp/Config.cpp)
 target_include_directories(living-physique-core PUBLIC src/main/cpp/include)
-set(LP_PROJECTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../claw/src/main/cpp/shared" CACHE PATH "CLAW portable projection include directory")
+set(LP_PROJECTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../claw/src/main/cpp/shared" CACHE PATH "Shared numerical matrix evaluator directory")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${LP_PROJECTION_DIR}/Projection.h" "${LP_PROJECTION_DIR}/CMakeLists.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256"

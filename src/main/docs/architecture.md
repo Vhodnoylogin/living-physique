@@ -210,17 +210,24 @@ The `describe` operation exposes both matrices and time rules from C++; activity
 and time operations also return regional decay/training deltas and accepted
 load. The game and workbench adapters share activity scaling rather than
 maintaining separate formulas. Both products perform source-to-target projection.
-The shared `Projection.h` provides transforms, signed endpoint contributions and
-compensated bounded reduction. Its source and CMake target are SHA256-pinned at
-configuration time. Living Physique retains its binary64 regional simulation
-and final float SKEE output; sharing primitives does not replace either product's
-validated numeric policy. Matrix-vector complexity, compiled-profile/result structures and
+The shared `Projection.h` owns one numerical matrix evaluator: transforms,
+products, reduction, target bounds, scaling and final precision conversion.
+`Core.cpp` binds six region values and optional reserve to seven opaque numeric
+indices, and maps target indices back to profile names after successful numeric
+evaluation. Its endpoint edges retain their seven-term order; a disabled reserve
+has an explicit positive-zero term. The caller selects binary64 coefficients,
+scaled compensated reduction, signed bounds, scale one and float32 results.
+These are numerical settings; the shared code knows no activity, nutrition,
+body, actor, engine, provider or application meaning. Workspace and output
+buffers belong to the caller; all numeric checks finish before output publication.
+Its source and CMake target are SHA256-pinned at configuration time.
+Matrix-vector complexity, compiled-profile/result structures and
 deferred actor work are described in [matrix-runtime-design.md](matrix-runtime-design.md).
 
 The implementation has editable JSON, a Morphbench matrix/rate editor with
 native-file exports, and an integration API. The earlier
 [shared-matrix-proposal.md](shared-matrix-proposal.md) records design considerations
-for broader unification; the pinned projection primitives above are implemented.
+for the implemented shared evaluator and the remaining repository/ABI proposal.
 A graphical
 MCM, authored exercise animations, automatic craft detectors and a morph-equipped
 plain-UNP asset set are subsequent work. The four supported profiles have static

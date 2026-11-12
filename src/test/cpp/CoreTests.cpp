@@ -451,6 +451,64 @@ void morphExtremeFiniteCoefficients()
     near(lp::evaluate(state, profile).at("Muscle"), 0.25);
 }
 
+void sharedProjectionBindingRegression()
+{
+    const double huge = std::numeric_limits<double>::max();
+    lp::MorphRule cancellation;
+    cancellation.name = "ZCancellation";
+    cancellation.above = {huge, -huge, 0, 0, 0, 0};
+    cancellation.below = cancellation.above;
+    cancellation.nutritionAbove = 0.5;
+    cancellation.nutritionBelow = -0.5;
+    lp::MorphRule signedRange;
+    signedRange.name = "ASignedRange";
+    signedRange.above = {-2, 0.4, 0, 0, 0, 0};
+    signedRange.below = {2, 0.4, 0, 0, 0, 0};
+    signedRange.minimum = -0.375;
+    signedRange.maximum = 0.625;
+    lp::MorphRule tiny;
+    tiny.name = "MTinyGain";
+    tiny.above[0] = 1e-7;
+    tiny.below[0] = -2e-7;
+    lp::MorphRule zero;
+    zero.name = "Zero";
+    zero.above.fill(-0.0);
+    zero.below.fill(-0.0);
+    zero.nutritionAbove = -0.0;
+    zero.nutritionBelow = -0.0;
+    const lp::Profile profile{"binding", "Numerical binding regression", true,
+        {cancellation, signedRange, tiny, zero}};
+    auto state = lp::initialState(0);
+    state.regions[0].condition = 1;
+    state.regions[1].condition = 1;
+    state.nutrition.reserve = 0.5;
+    const auto withoutNutrition = lp::evaluate(state, profile);
+    const auto withNutrition = lp::evaluate(state, profile, true);
+    check(withNutrition.size() == 4, "named outputs were omitted or duplicated");
+    check(withoutNutrition.at("ZCancellation") == 0.0F &&
+        withNutrition.at("ZCancellation") == 0.25F,
+        "optional seventh term changed large-coefficient cancellation");
+    check(withNutrition.at("ASignedRange") == -0.375F,
+        "target order or signed lower bound changed");
+    check(withNutrition.at("MTinyGain") == static_cast<float>(1e-7),
+        "binary64 coefficients were pruned or rounded before evaluation");
+    check(withNutrition.at("Zero") == 0.0F && !std::signbit(withNutrition.at("Zero")),
+        "explicit neutral output changed");
+    check(lp::morphWrite(0.001F, withNutrition.at("Zero"), 0.002, false) == lp::MorphWrite::clear,
+        "numerical zero no longer clears a previous owned contribution");
+
+    state.regions[0].condition = -1;
+    state.regions[1].condition = -1;
+    state.nutrition.reserve = -0.5;
+    const auto negative = lp::evaluate(state, profile, true);
+    check(negative.at("ZCancellation") == -0.25F &&
+        negative.at("ASignedRange") == 0.625F &&
+        negative.at("MTinyGain") == static_cast<float>(-2e-7),
+        "negative endpoint bindings or signed upper bound changed");
+    check(lp::evaluate(state, {"empty", "Empty checked profile", true, {}}).empty(),
+        "empty checked matrix produced output");
+}
+
 void write32(std::vector<std::uint8_t>& bytes, std::size_t offset, std::uint32_t value)
 {
     for (unsigned shift = 0; shift < 32; shift += 8) {
@@ -747,6 +805,7 @@ int main()
         {"morph signs sums clamps and zeros", morphSignsSumsClampsAndZeros},
         {"profile validation and unsupported", profileValidationAndUnsupported},
         {"morph extreme finite coefficients", morphExtremeFiniteCoefficients},
+        {"shared projection named bindings and numeric preservation", sharedProjectionBindingRegression},
         {"serialization round trip and layout", serializationRoundTripAndStableLayout},
         {"serialization truncation corruption atomicity", serializationRejectsTruncationTrailingAndCorruptionAtomically},
         {"serialization payload validation", serializationValidatesPayloadEvenWithValidChecksum},
