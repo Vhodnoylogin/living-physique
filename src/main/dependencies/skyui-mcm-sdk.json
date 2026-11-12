@@ -1,0 +1,10 @@
+{
+  "upstream": "https://github.com/schlangster/skyui",
+  "commit": "835428728e2305865e220fdfc99d791434955eb1",
+  "publicInterfacesPath": "dist/Data/Scripts/Headers",
+  "sha256": {
+    "SKI_ConfigBase.psc": "1c2f29784f4b88ff3125d6bae25d689d6334043c02cb531ecbb2f541be9fa718",
+    "SKI_QuestBase.psc": "9e30e7a87e7ac449542da201a5ed8e71353298996554a85e52b12868bdf7a177"
+  },
+  "scope": "Compiler-only external SDK; SkyUI implementation is neither copied nor redistributed."
+}

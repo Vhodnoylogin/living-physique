@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def run(arguments: list[str], *, cwd: Path = ROOT) -> None:
     subprocess.run(arguments, cwd=cwd, check=True)
 
 
-def build_papyrus(settings: dict) -> None:
+def build_papyrus(settings: dict, *, mcm: bool = False, destination: Path | None = None) -> None:
     if not settings.get("papyrusCompiler") or not settings.get("papyrusFlags"):
         raise ValueError("Set papyrusCompiler and papyrusFlags in ignored build.local.json")
     compiler = local_path(settings["papyrusCompiler"])
@@ -43,30 +44,57 @@ def build_papyrus(settings: dict) -> None:
     if not isinstance(external_imports, list) or any(not isinstance(value, str) or not value for value in external_imports):
         raise ValueError("papyrusImports must be an array of script-source directory paths")
     imports = [source, *(local_path(value) for value in external_imports)]
+    if mcm:
+        if not settings.get("skyuiHeaders"):
+            raise ValueError("Set skyuiHeaders to the external pinned SkyUI public interfaces for MCM")
+        sdk = local_path(settings["skyuiHeaders"])
+        pins = json.loads((ROOT / "src/main/dependencies/skyui-mcm-sdk.json").read_text(encoding="utf-8"))
+        for name, expected in pins["sha256"].items():
+            path = sdk / name
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"SkyUI public interface differs from its pin: {name}")
+        imports.append(sdk)
     if any(not path.is_dir() for path in imports):
         raise ValueError("Every papyrusImports path must be an existing script-source directory")
-    for path in (compiler, flags, source / "LivingPhysique.psc"):
+    scripts = ["LivingPhysique"] + (["LivingPhysiqueMCM"] if mcm else [])
+    for path in (compiler, flags, *(source / (name + ".psc") for name in scripts)):
         if not path.is_file():
             raise ValueError(f"Required Papyrus input is missing: {path}")
-    destination = output_path("target/papyrus")
+    destination = destination or output_path("target/papyrus")
     destination.mkdir(parents=True, exist_ok=True)
-    compiled = destination / "LivingPhysique.pex"
-    previous_write = compiled.stat().st_mtime_ns if compiled.exists() else None
-    run([str(compiler), "LivingPhysique.psc", f"-f={flags}",
-         f"-i={';'.join(str(path) for path in imports)}", f"-o={destination}"], cwd=source)
-    if not compiled.is_file():
-        raise ValueError(f"Papyrus compiler did not produce {compiled}")
-    if compiled.stat().st_mtime_ns == previous_write:
-        raise ValueError("Papyrus compiler did not refresh the existing API output")
-    data = compiled.read_bytes()
-    if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde":
-        raise ValueError("Papyrus compiler output is not a compiled Skyrim PEX")
-    print(f"Compiled Papyrus API into {destination}; no game files were installed.")
+    for name in scripts:
+        compiled = destination / (name + ".pex")
+        previous_write = compiled.stat().st_mtime_ns if compiled.exists() else None
+        run([str(compiler), name + ".psc", f"-f={flags}",
+             f"-i={';'.join(str(path) for path in imports)}", f"-o={destination}"], cwd=source)
+        if not compiled.is_file() or compiled.stat().st_mtime_ns == previous_write:
+            raise ValueError(f"Papyrus compiler did not refresh {compiled}")
+        data = compiled.read_bytes()
+        if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde":
+            raise ValueError("Papyrus compiler output is not a compiled Skyrim PEX")
+    print(f"Compiled authored Papyrus into {destination}; no game files were installed.")
+
+
+def build_mcm(settings: dict, build_dir: Path) -> None:
+    destination = build_dir / "mcm"
+    build_papyrus(settings, mcm=True, destination=destination / "Scripts")
+    compiler = settings.get("spriggit") or shutil.which("spriggit")
+    if not compiler:
+        raise ValueError("Set spriggit in build.local.json or add Spriggit CLI to PATH")
+    environment = os.environ.copy()
+    temporary = destination / "tool-temp"
+    temporary.mkdir(parents=True, exist_ok=True)
+    environment.update(TEMP=str(temporary), TMP=str(temporary))
+    subprocess.run([str(local_path(compiler)), "deserialize", "--InputPath",
+                    str(ROOT / "src/main/resources/plugins/LivingPhysiqueMCM"),
+                    "--OutputPath", str(destination / "LivingPhysiqueMCM.esp")],
+                   cwd=ROOT, env=environment, check=True)
+    print(f"Built optional ordinary MCM ESP/PEX in {destination}; nothing installed or released.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("configure", "build", "test", "papyrus", "package", "all"), nargs="?", default="all")
+    parser.add_argument("command", choices=("configure", "build", "test", "papyrus", "mcm", "package", "all"), nargs="?", default="all")
     parser.add_argument("--build-dir", default="target/native")
     parser.add_argument("--config", default="Release", choices=("Release", "RelWithDebInfo", "MinSizeRel", "Debug"))
     parser.add_argument("--generator", help="CMake generator; otherwise use build.local.json or CMake's default")
@@ -90,6 +118,9 @@ def main() -> int:
         raise ValueError("build.local.json must contain a JSON object")
     if args.command == "papyrus":
         build_papyrus(settings)
+        return 0
+    if args.command == "mcm":
+        build_mcm(settings, build_dir)
         return 0
     cmake_value = settings.get("cmake") or shutil.which("cmake")
     if not cmake_value:

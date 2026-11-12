@@ -1,4 +1,5 @@
 #include "living_physique/Runtime.hpp"
+#include "living_physique/ModeSelection.hpp"
 #include "living_physique/Activity.hpp"
 #include "living_physique/ActorEligibility.hpp"
 #include "living_physique/MorphQueue.hpp"
@@ -424,6 +425,48 @@ struct Runtime::Impl {
             tracked.size(), config->settings.actors.player,
             config->settings.actors.companions, config->settings.actors.allNPCs);
     }
+    // Called with mutex held by the existing configuration owner.
+    bool replaceConfiguration(std::shared_ptr<const Configuration> candidate) {
+        const auto day = ready ? sessionClock.observe(gameDay()).value_or(-1) : -1;
+        if (ready && day < 0) return false;
+        if (config && ready && day >= 0) {
+            drainObservations(ObservationInbox::capacity, std::numeric_limits<double>::infinity(), day);
+            if (!inbox.empty()) {
+                SKSE::log::warn("Configuration reload deferred: earlier receipts still await numerical admission");
+                return false;
+            }
+            // Ordered old-config barriers: accepted actions retain their own rules.
+            for (const auto id : tracked) {
+                const auto state = calculation.state(id);
+                if (state && state->active && !calculation.enqueue(id, boundary(day, id), delay())) {
+                    warnBackpressure();
+                    SKSE::log::warn("Configuration reload deferred: admission queue full"); return false;
+                }
+            }
+            std::vector<SelectionChange> changes;
+            for (const auto id : tracked) {
+                if (!calculation.state(id)) continue;
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                const bool wanted = candidate->settings.enabled && (id == playerID ?
+                    candidate->settings.actors.player : candidate->settings.actors.allNPCs ||
+                    (candidate->settings.actors.companions && actor && actor->IsPlayerTeammate()));
+                changes.push_back({id, actor ? eligibility(actor, true, *candidate) == ActorEligibility::active : wanted,
+                    boundary(day, id)});
+            }
+            if (!calculation.setActiveBatch(changes, delay())) {
+                warnBackpressure();
+                SKSE::log::warn("Configuration selection barrier refused; old settings retained"); return false;
+            }
+        }
+        config = std::move(candidate);
+        ++configToken;
+        for (auto& [id, view] : views) {
+            view.force = true; view.position.reset(); view.resultToken = 0;
+            if (const auto state = calculation.state(id)) view.desired = state->active;
+            if (!view.desired) applications.put({id, std::nullopt});
+        }
+        return true;
+    }
     void tick(std::uint64_t epoch, Clock::time_point queued) {
         std::scoped_lock lock(mutex);
         if (generation != epoch || (!ready && !starting) || !config) return;
@@ -530,45 +573,7 @@ bool Runtime::configure() {
     try {
         auto candidate = std::make_shared<const Configuration>(loadConfiguration(configPath));
         std::scoped_lock lock(impl_->mutex);
-        const auto day = impl_->ready ? impl_->sessionClock.observe(gameDay()).value_or(-1) : -1;
-        if (impl_->ready && day < 0) return false;
-        if (impl_->config && impl_->ready && day >= 0) {
-            impl_->drainObservations(ObservationInbox::capacity, std::numeric_limits<double>::infinity(), day);
-            if (!impl_->inbox.empty()) {
-                SKSE::log::warn("Configuration reload deferred: earlier receipts still await numerical admission");
-                return false;
-            }
-            // Ordered old-config barriers: accepted actions retain their own rules.
-            for (const auto id : impl_->tracked) {
-                const auto state = impl_->calculation.state(id);
-                if (state && state->active && !impl_->calculation.enqueue(id, impl_->boundary(day, id), impl_->delay())) {
-                    impl_->warnBackpressure();
-                    SKSE::log::warn("Configuration reload deferred: admission queue full"); return false;
-                }
-            }
-            std::vector<SelectionChange> changes;
-            for (const auto id : impl_->tracked) {
-                if (!impl_->calculation.state(id)) continue;
-                auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-                const bool wanted = candidate->settings.enabled && (id == playerID ?
-                    candidate->settings.actors.player : candidate->settings.actors.allNPCs ||
-                    (candidate->settings.actors.companions && actor && actor->IsPlayerTeammate()));
-                changes.push_back({id, actor ? eligibility(actor, true, *candidate) == ActorEligibility::active : wanted,
-                    impl_->boundary(day, id)});
-            }
-            if (!impl_->calculation.setActiveBatch(changes, impl_->delay())) {
-                impl_->warnBackpressure();
-                SKSE::log::warn("Configuration selection barrier refused; old settings retained"); return false;
-            }
-        }
-        impl_->config = std::move(candidate);
-        ++impl_->configToken;
-        for (auto& [id, view] : impl_->views) {
-            view.force = true; view.position.reset(); view.resultToken = 0;
-            if (const auto state = impl_->calculation.state(id)) view.desired = state->active;
-            if (!view.desired) impl_->applications.put({id, std::nullopt});
-        }
-        return true;
+        return impl_->replaceConfiguration(std::move(candidate));
     } catch (const std::exception& e) {
         SKSE::log::error("Configuration rejected; previous retained: {}", e.what()); return false;
     }
@@ -741,6 +746,32 @@ std::string Runtime::nutritionStatus(RE::FormID actor) {
     if (!selected(impl_->config->settings.actors, actor == playerID, companion)) return "off";
     return std::string(nutritionSourceName(nutritionSource(impl_->config->settings.nutrition,
         actor == playerID ? impl_->playerSurvival : SurvivalSample{})));
+}
+std::int32_t Runtime::nutritionMode() const {
+    std::scoped_lock lock(impl_->mutex);
+    return impl_->config ? static_cast<std::int32_t>(impl_->config->settings.nutrition.mode) : -1;
+}
+bool Runtime::queueNutritionMode(std::int32_t choice) {
+    const auto selected = selectedNutritionMode(choice);
+    auto* tasks = SKSE::GetTaskInterface();
+    if (!selected || !tasks) return false;
+    const auto epoch = impl_->generation.load();
+    try {
+        tasks->AddTask([this, epoch, mode = *selected] {
+            std::scoped_lock lock(impl_->mutex);
+            if (epoch != impl_->generation || !impl_->config) return;
+            if (impl_->config->settings.nutrition.mode == mode) return;
+            try {
+                auto candidate = std::make_shared<Configuration>(*impl_->config);
+                candidate->settings.nutrition.mode = mode;
+                if (!impl_->replaceConfiguration(std::move(candidate)))
+                    SKSE::log::warn("Nutrition mode request was not applied; current configuration retained");
+            } catch (const std::exception& e) {
+                SKSE::log::error("Nutrition mode rejected; current configuration retained: {}", e.what());
+            }
+        });
+        return true;
+    } catch (...) { return false; }
 }
 bool Runtime::hasState(RE::FormID actor) const { return actor && impl_->calculation.state(actor).has_value(); }
 bool Runtime::isReady() const { std::scoped_lock lock(impl_->mutex); return impl_->ready && impl_->skee.available(); }

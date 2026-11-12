@@ -65,7 +65,7 @@ endif()
 
 if(LP_BUILD_TESTS)
     enable_testing()
-    foreach(test IN ITEMS Core Config Layers)
+    foreach(test IN ITEMS Core Config Layers ModeSelection)
         string(TOLOWER "${test}" name)
         add_executable(living-physique-${name}-tests src/test/cpp/${test}Tests.cpp)
         target_link_libraries(living-physique-${name}-tests PRIVATE living-physique-core)

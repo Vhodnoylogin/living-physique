@@ -7,6 +7,11 @@ RaceMenu/SKEE supplies morph application and remains a separate dependency.
 Optional nutrition tracks visual depletion and fat independently of muscle
 condition. It can run alone or read Bethesda Survival Mode; it is off by default.
 
+The optional [SkyUI MCM](src/main/docs/mcm.md) adds one three-choice menu: fitness
+only, fitness with Living Physique nutrition, or fitness with official Bethesda
+Survival hunger. Its regular ESP/PEX component is separate from the core DLL and
+JSON configuration. This menu source has compilation checks, not game acceptance.
+
 One below-normal-priority numerical worker folds timestamped actions and projects
 morphs outside the game thread. A separate bounded queue applies ready results
 through SKEE on the game thread. Player-only remains the default; companions and

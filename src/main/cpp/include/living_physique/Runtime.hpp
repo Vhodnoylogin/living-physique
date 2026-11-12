@@ -21,6 +21,8 @@ public:
     float condition(std::int32_t index, RE::FormID actor = 0x14);
     float nutritionReserve(RE::FormID actor = 0x14);
     std::string nutritionStatus(RE::FormID actor = 0x14);
+    std::int32_t nutritionMode() const;
+    bool queueNutritionMode(std::int32_t choice);
     bool hasState(RE::FormID actor) const;
     bool isReady() const;
     void queueReload();

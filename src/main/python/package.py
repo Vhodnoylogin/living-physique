@@ -44,11 +44,24 @@ def validate_dll(data: bytes) -> None:
 def source_hashes() -> dict[str, str]:
     files = [ROOT / name for name in ("CMakeLists.txt", "README.md", "CLAUDE.md", ".gitignore")]
     files += sorted((ROOT / "src").rglob("*"))
-    suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".psc", ".md", ".txt", ".sha256"}
+    suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".yaml", ".yml", ".psc", ".md", ".txt", ".sha256"}
     return {path.relative_to(ROOT).as_posix(): digest(path.read_bytes())
             for path in files if path.is_file() and not path.is_symlink()
             and "__pycache__" not in path.parts
             and (path.suffix.casefold() in suffixes or path.name in {".gitignore", "NOTICES"})}
+
+
+def mcm_payload(directory: Path) -> dict[str, bytes]:
+    esp = read_required(directory / "LivingPhysiqueMCM.esp")
+    if len(esp) < 24 or esp[:4] != b"TES4" or struct.unpack_from("<I", esp, 8)[0] != 0:
+        raise ValueError("Optional MCM requires its ordinary ESP, without ESM/ESL flags")
+    payload = {"LivingPhysiqueMCM.esp": esp}
+    for name in ("LivingPhysique", "LivingPhysiqueMCM"):
+        data = read_required(directory / "Scripts" / (name + ".pex"))
+        if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde":
+            raise ValueError(f"Optional MCM requires compiled {name}.pex")
+        payload["Scripts/" + name + ".pex"] = data
+    return payload
 
 
 def main() -> int:
@@ -60,6 +73,7 @@ def main() -> int:
                         help="Optional compiled Papyrus API, never a source PSC")
     parser.add_argument("--require-api", action="store_true",
                         help="Fail if the optional Papyrus API has not been compiled")
+    parser.add_argument("--mcm-dir", help="Optional build.py mcm output directory; includes its matching API, MCM PEX and regular ESP")
     parser.add_argument("--output", default="target/package/Living Physique - Activity-Driven Body Morphs.zip")
     args = parser.parse_args()
     build_dir = output_path(args.build_dir)
@@ -127,8 +141,10 @@ def main() -> int:
     user_file = resources / "USER.md"
     if user_file.exists():
         payload["USER.md"] = read_required(user_file)
-    script = local_path(args.script)
-    if script.exists():
+    if args.mcm_dir:
+        payload.update(mcm_payload(local_path(args.mcm_dir)))
+        api_status = "compiled API included from matching MCM component; game behavior not tested"
+    elif (script := local_path(args.script)).exists():
         script_data = read_required(script)
         if len(script_data) < 4 or script_data[:4] != b"\xfa\x57\xc0\xde":
             raise ValueError("Papyrus API file does not have a compiled Skyrim PEX header")
@@ -150,6 +166,7 @@ def main() -> int:
         "runtimes": ["SE", "AE", "VR"],
         "runtimeStatus": "compile targets only; no game acceptance claimed",
         "papyrusApi": api_status,
+        "mcm": "optional SkyUI menu included; runtime/menu unqualified" if args.mcm_dir else "omitted: optional SkyUI menu not included",
         "dllSha256": digest(dll_data),
         "payloadSha256": {name: digest(data) for name, data in sorted(payload.items())},
         "sourceSha256": source_hashes(),

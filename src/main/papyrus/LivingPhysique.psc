@@ -13,6 +13,12 @@ Float Function GetNutritionReserve() Global Native
 ; "off", "standalone", "survival", or "unavailable"; synchronized snapshot.
 String Function GetNutritionSource() Global Native
 
+; Current configured mode: 0 off, 1 standalone, 2 official Survival, 3 legacy auto.
+Int Function GetNutritionMode() Global Native
+; Queue one of the three menu choices (0..2) on the configuration owner.
+; True means queued; GetNutritionMode reads the applied configuration.
+Bool Function SetNutritionMode(Int choice) Global Native
+
 ; Actor-targeted equivalents. None is rejected; the old calls target the player.
 ; Submission queues an actual action, including a craft in a paused menu.
 ; The game task still checks living/loaded humanoid identity and actor switches.

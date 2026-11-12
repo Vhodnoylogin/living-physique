@@ -1,0 +1,64 @@
+# Optional three-choice SkyUI menu
+
+LivingPhysiqueMCM is an optional regular ESP and authored PEX component. It has
+one start-game-enabled quest, one vanilla player alias using SkyUI's existing
+SKI_PlayerLoadGameAlias, one page, and one three-choice menu:
+
+1. Fitness only: nutrition mode off.
+2. Fitness + Living Physique nutrition: standalone.
+3. Fitness + Bethesda Survival hunger: survival.
+
+Other numeric/activity/actor settings remain unchanged. The native DLL and JSON
+configuration work without SkyUI or this component. The menu component requires
+SkyUI's runtime scripts; leave its ESP disabled when SkyUI is absent. Its plugin
+has only Skyrim.esm as a master and no ESM/ESL flag. No VR ESL support dependency
+is introduced. Compilation and record checks do not qualify an SE/AE/VR menu.
+
+The menu's selected-mode sentinel starts at -1. Initialization and an untouched
+save load do not write a mode. Only an explicit accepted selection stores 0..2
+in the quest script, and its ordinary OnGameReload callback schedules one
+post-load restoration through the same native setter. There is no smoothing,
+retry loop, physiological reset, nutrition-clock rebase, or new state codec.
+Legacy JSON auto remains accepted and API-readable as 3. Its label is Automatic;
+the three-choice list only highlights its current effective source until the
+user makes a selection. Automatic is not a fourth menu option.
+
+GetNutritionMode reads the mutex-protected current configuration. SetNutritionMode
+accepts only 0..2, returns queue admission without waiting, and captures the
+current session epoch. Its game task checks the epoch, copies the immutable
+configuration, changes only nutrition.mode, then reuses the existing configuration
+replacement/barrier/projection-token path. Equal modes are a no-op. JSON reload
+uses that same existing replacement body. Earlier accepted actions retain their
+rules, and old result tokens cannot publish against the new configuration.
+GetNutritionMode is applied readback; a true setter result means queued, not a
+synchronous game-thread acknowledgement. No VM thread accesses actors or SKEE.
+
+Fitness continues under the existing enabled/actor selection rules. Off hides
+nutrition contributions and preserves reserve. Standalone selects only LP's
+reserve balance. Survival selects only the verified official hunger adapter and
+does not silently fall back, change Bethesda's mode, or write its globals. The
+four existing local form IDs/editor IDs, normalization, held-sample timing,
+food-surplus approximation and exercise reserve cost are unchanged; see
+[nutrition.md](nutrition.md). The selector adds no second hunger simulation.
+
+Build the optional component with the existing build.py mcm command. Supply
+external papyrusCompiler/papyrusFlags/imports, skyuiHeaders and spriggit in ignored
+build.local.json. The two SkyUI public interface files are hash-pinned in
+src/main/dependencies/skyui-mcm-sdk.json to official source revision
+835428728e2305865e220fdfc99d791434955eb1. They are external compile-time interfaces,
+not copied implementation or redistributed files. Official primary sources:
+[MCM API](https://github.com/schlangster/skyui/wiki/MCM-API-Reference),
+[public interfaces](https://github.com/schlangster/skyui/tree/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Headers),
+[reload alias](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Source/SKI_PlayerLoadGameAlias.psc).
+
+```text
+python src/main/python/build.py mcm --build-dir <external-build>
+```
+
+This emits mcm/LivingPhysiqueMCM.esp and mcm/Scripts/LivingPhysique.pex plus
+LivingPhysiqueMCM.pex, without installing or launching anything. Spriggit0.41
+builds the source-authored YAML records. Existing core-only Papyrus compilation
+does not require SkyUI interfaces. For a later reviewed private runtime archive,
+package.py --mcm-dir <external-build>/mcm opts into these three matching files;
+without that flag the existing core package omits the optional menu. No SkyUI
+PEX, interface header, source PSC, compiler or plugin record source is packaged.

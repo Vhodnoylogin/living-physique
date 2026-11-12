@@ -13,6 +13,8 @@ requires the matching DLL. No quest or ESP belongs to the production API.
 | `HasStateFor(subject)` | Whether this save currently has a tracked numerical record, including a paused record |
 | `IsReady()` | Initialized session with the morph provider connected |
 | `ReloadConfiguration()` | Queue complete configuration validation/replacement |
+| `GetNutritionMode()` | Current configured mode: 0 off, 1 standalone, 2 Survival, 3 legacy auto; -1 if unavailable |
+| `SetNutritionMode(choice)` | Queue a menu mode 0..2 on the configuration owner; false rejects an invalid choice or unavailable task queue |
 
 Region indexes: 0 arms, 1 shoulders, 2 chest, 3 core, 4 back, 5 legs. Invalid
 indexes and untracked actors return zero; `HasStateFor` disambiguates an untracked

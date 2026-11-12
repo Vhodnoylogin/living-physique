@@ -1,0 +1,13 @@
+SpriggitSource:
+  PackageName: Spriggit.Yaml.Skyrim
+  Version: 0.41
+ModKey: LivingPhysiqueMCM.esp
+GameRelease: SkyrimSE
+ModHeader:
+  Flags: []
+  FormVersion: 39
+  Author: Living Physique
+  Description: Optional SkyUI MCM with three nutrition source choices
+  MasterReferences:
+  - Master: Skyrim.esm
+    FileSize: 0

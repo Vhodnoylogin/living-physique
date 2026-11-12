@@ -69,7 +69,12 @@ contract, including both matrices and worked examples, is
 
 RaceMenu stores this mod's contribution under `LivingPhysique.Morphs` and keeps
 the actor's base weight. Existing saves keep their Living Physique condition.
-The mod runs without an ESP. RaceMenu's morph aggregation mode affects how
+The core runs without an ESP. The optional SkyUI MCM component uses
+LivingPhysiqueMCM.esp and adds one Mode menu with three choices: Fitness only,
+Fitness + Living Physique nutrition, or Fitness + Bethesda Survival hunger.
+The last requires Bethesda Survival Mode already active. Your explicit menu
+choice is saved with the game; before a selection, settings.json stays in control.
+SkyUI is needed only for that optional menu. RaceMenu's morph aggregation mode affects how
 keys combine with your preset and other mods. Set enabled=false and reload the save
 to remove this mod's contribution while retaining its saved condition. Individual
 actor switches work the same way. Re-enabling rebases its clocks and grace so
