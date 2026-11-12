@@ -14,6 +14,15 @@ SkyUI's runtime scripts; leave its ESP disabled when SkyUI is absent. Its plugin
 has only Skyrim.esm as a master and no ESM/ESL flag. No VR ESL support dependency
 is introduced. Compilation and record checks do not qualify an SE/AE/VR menu.
 
+The unchanged MCM03 component and native03 DLL passed the scoped SE1.7.104 user
+flow in `20261113-020609-c8ae6d`: natural widget registration, real choices
+0, 1, 2, 1 with applied native values and visible labels, then confirmed choice 1
+save, native mode 0, owned load and restored native mode 1/visible label without
+reselection. Cleanup restored mode 0 and the owned game exited normally. Earlier failed test
+attempts remain failed. This is menu/persistence evidence, not active Survival
+hunger timing, physiological balance, or AE/VR acceptance. See
+[release readiness](release-readiness-20261111.md) for the private package pins.
+
 The menu's selected-mode sentinel starts at -1. Initialization and an untouched
 save load do not write a mode. A selection queues the native request, then makes
 one applied-mode readback after a short menu-time delay. Only an equal readback

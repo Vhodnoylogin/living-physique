@@ -10,7 +10,9 @@ condition. It can run alone or read Bethesda Survival Mode; it is off by default
 The optional [SkyUI MCM](src/main/docs/mcm.md) adds one three-choice menu: fitness
 only, fitness with Living Physique nutrition, or fitness with official Bethesda
 Survival hunger. Its regular ESP/PEX component is separate from the core DLL and
-JSON configuration. This menu source has compilation checks, not game acceptance.
+JSON configuration. Its scoped SE selection and saved-choice restoration case
+passed; [release readiness](src/main/docs/release-readiness-20261111.md) records
+the exact private candidate and the remaining runtime/visual limits.
 
 One below-normal-priority numerical worker folds timestamped actions and projects
 morphs outside the game thread. A separate bounded queue applies ready results
@@ -50,8 +52,9 @@ compile the shared header directly.
 The [two-layer profile format](src/main/docs/matrix-layers.md) authors athletic
 and nutrition coefficients separately over one shared output list. Current
 defaults use signed endpoint S responses with provisional endpoint coefficients.
-Native and private WASM builds have exact numerical parity checks; the current
-S responses and MCM still require their remaining game checks. Historical RC7
+Native and private WASM builds have exact numerical parity checks. Controlled SE
+cases exercised signed responses and the actual MCM; default pacing, outfits,
+active Survival timing and AE/VR remain unqualified. Historical RC7
 acceptance belongs to its retained linear profiles and exact DLL.
 
 The [first-release readiness record](src/main/docs/release-readiness-20261111.md)
