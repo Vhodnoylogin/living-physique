@@ -65,7 +65,7 @@ Export settings.json and each edited profile JSON to their named locations under
 SKSE/Plugins/LivingPhysique, then use ReloadConfiguration or reload the game.
 The report JSON is a workbench snapshot, not a replacement for settings.json. The full source
 contract, including both matrices and worked examples, is
-[activity-matrix.md](../docs/activity-matrix.md) in the source checkout.
+`src/main/docs/activity-matrix.md` in the source checkout.
 
 RaceMenu stores this mod's contribution under `LivingPhysique.Morphs` and keeps
 the actor's base weight. Existing saves keep their Living Physique condition.
