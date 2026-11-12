@@ -12,6 +12,27 @@ test scene or Morphbench plugin belongs in that runtime archive.
 
 ## Current private candidate
 
+RC8 is prepared locally with the two-layer S-response profiles and optional
+three-mode MCM. Its universal native DLL is
+`d77b41777ab96330e661be3e76824b56ada4d0c78b36699340c8d88b8091b97b`;
+the runtime-only archive is
+`2e4faabcebd15a6c245cd10a47f09111347d307df0f71bc137ac1c551947ea7b`
+(488,125 bytes, 23 members). Native/WASM numerical checks passed. The optional
+MCM03 scripts confirm the applied mode before saving a selection. The archive
+remains unqualified for its new game cases; it is not a checked first-release RC.
+Its immutable user guide is superseded in source to clarify disabling the optional
+ESP without SkyUI. A future package must include that clarification.
+
+Attempt `20261112-202722-aedaf8` completed its retained 120 joint checks and the
+postrun numerical comparisons, then failed on the Papyrus enum representation
+`Unavailable` versus an expected `unavailable`. Mode selections applied, but
+S-response, food and MCM cases were not reached. Keep that result failed; future
+checks use an explicit case-insensitive enum predicate with raw values retained.
+Delayed raw events crossing notified/observed form changes are also under review.
+Do not hand LP back until those known boundaries and the first RC are checked.
+
+## Retained RC7 acceptance
+
 RC7 uses the native DLL from source `3cfc8c89149dccbf1a6099f6cbf312c43a455c32`,
 SHA256 `04e1640d128ef859082d041400dac0222407d74fe1d299939e94345e39ceb258`.
 Its numerical projection compiles the same pinned, domain-neutral evaluator as
@@ -109,8 +130,8 @@ coverage.
   establish deformation of the exact external fixed-NIF fixtures.
 - Skyrim AE and VR execution, first-person views and room-scale movement.
 
-Automatic smithing completion, an MCM and an actor-specific body-family resolver
-remain future features. Smithing currently uses the explicit Papyrus integration
+Automatic smithing completion and an actor-specific body-family resolver remain
+future features. The optional MCM is implemented and compiled; game checks remain. Smithing currently uses the explicit Papyrus integration
 API. Plain UNP Renewal remains unsupported until suitable morph inputs exist.
 The first release can document those boundaries without adding these features.
 

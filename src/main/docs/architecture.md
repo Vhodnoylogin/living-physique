@@ -174,6 +174,29 @@ zero simulation time. The next forward tick advances from the new calendar
 origin. An optional LPCK co-save record preserves the resulting offset. On load
 the adapter still rejects an actor history newer than the translated game clock.
 
+## Contract with CLAW
+
+The common evaluator is a source dependency hosted in CLAW, compiled separately
+into each DLL and private WASM consumer. A hash-pinned dependency update requires
+numerical compatibility checks; no shared runtime DLL or direct product calls
+are introduced. Input collection, physiology/time, configuration and save records
+remain owned by each product.
+
+The gameplay connection is one-way through SKEE: Living Physique writes its human
+morph key; CLAW reads the provider's effective aggregate for declared inputs.
+RaceMenu's aggregation policy remains authoritative. CLAW output names must not
+overlap its human sources; its source-conflict check rejects that feedback.
+Living Physique neither reads CLAW outputs nor changes ActorBase weight.
+
+Tracked nonhumanoid suspension retains the human contributions and excludes the
+paused interval from physiology. Resume, source removal/zero, foreign-key
+preservation, case-insensitive identity and independent save/load are joint
+regression boundaries. Delayed raw event receipts crossing form changes need
+their separately reviewed admission fence; retained successful tests do not
+prove that unfinished edge. Once these boundaries and the first RC are checked,
+the products can be maintained in separate chats; shared-source changes still
+require updating and testing the consumer pins.
+
 ## Build and verification boundary
 
 One x64 DLL compiles CommonLib's SE/AE/VR paths together, with runtime-selected

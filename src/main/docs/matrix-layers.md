@@ -4,9 +4,9 @@ Profile schema 2 separates athletic and nutrition authoring over one common list
 of named outputs. These are two additive source layers in one numerical operation,
 not two morph results or application passes. The four current source profiles opt
 into signed S responses while retaining the previous endpoint coefficients and
-output bounds as provisional tuning. This is a prospective source change; RC7,
-its old profiles, DLL and qualification receipts remain immutable historical
-evidence. New native DLL, WASM, preview and game qualification remain outstanding.
+output bounds as provisional tuning. RC7, its old profiles, DLL and qualification receipts remain immutable historical
+evidence. New native and private WASM builds passed the offline checks recorded
+below; remaining game qualification is separate.
 
 ```json
 {
@@ -90,6 +90,13 @@ fixtures under src/test/resources/legacy-schema1-3cfc8c8 come from commit
 256-request/16384-value oracle inputs and outputs remain separate and unchanged.
 New defaults are checked for endpoint preservation and S response properties;
 they are not coerced to linear to pass the historical oracle.
+
+The 12 November native and private Workbench builds subsequently passed offline
+qualification, including 1,225 native/WASM requests with exact agreement and
+256 retained legacy requests / 16,384 float32 values unchanged. These checks do
+not establish game event delivery or MCM operation. Paired game attempt
+20261112-202722-aedaf8 stopped on a case-sensitive enum-string expectation after
+its retained 120 joint checks; S-response/food/MCM cases were not reached.
 
 Native describe keeps morphMatrix.rows for existing readers. For schema 2 it also
 returns profileDefinition, a complete schema-2 profile suitable for lossless

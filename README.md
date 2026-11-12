@@ -47,12 +47,12 @@ pinned numerical matrix evaluator used by CLAW. Activity, nutrition and engine
 interpretation remain outside that evaluator. Native and Morphbench builds
 compile the shared header directly.
 
-The prospective [two-layer profile format](src/main/docs/matrix-layers.md) authors
-athletic and nutrition coefficients separately over one shared output list.
-The current source defaults opt into signed endpoint S responses. Their endpoint
-coefficients remain provisional; this source change has not received native DLL,
-WASM or game qualification. Historical RC7 qualification belongs to its retained
-linear profiles and exact DLL, not to these new defaults.
+The [two-layer profile format](src/main/docs/matrix-layers.md) authors athletic
+and nutrition coefficients separately over one shared output list. Current
+defaults use signed endpoint S responses with provisional endpoint coefficients.
+Native and private WASM builds have exact numerical parity checks; the current
+S responses and MCM still require their remaining game checks. Historical RC7
+acceptance belongs to its retained linear profiles and exact DLL.
 
 The [first-release readiness record](src/main/docs/release-readiness-20261111.md)
 records the qualified SE scenarios, current private package scope and remaining
