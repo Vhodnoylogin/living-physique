@@ -106,6 +106,12 @@ sample, this pause witness may be stale during a stalled game task; it is not an
 engine-provided event timestamp. Explicit integration actions and consumed food
 are admitted in paused menus, where a real craft/meal may occur.
 
+For consumed food, the first eligible game-task preparation freezes a scalar
+nutrition-provider observation in the raw receipt. Numerical admission refusal
+retains it along with its original day and origin. A later provider change or
+co-save reload cannot change that prepared meal's surplus decision. This is a
+first-preparation witness, not a synchronized event-time hunger measurement.
+
 Configuration reload first resolves earlier inbox receipts and queues old-rule
 time barriers. Scope changes are preflighted/admitted as an atomic batch; a
 refused batch leaves the old configuration and selection active. Other queued
@@ -162,7 +168,8 @@ One SKSE `LPAS` record contains `LPDF` schema 2 (reads schema 1), bounded to
 committed sequence, every unapplied event and any emergency OFF cutoff. In-flight
 prefixes stay in the pending list until a valid commit. Save copies state without
 waiting for the numerical worker; it still pays bounded snapshot/encoding cost.
-`LPIN` schema 1 (1 MiB) preserves the pending scalar inbox. Both records have
+`LPIN` schema 3 (reads 1/2; 1 MiB) preserves the pending scalar inbox, its observed
+form origins and optional frozen food samples. Both records have
 length/schema/checksum validation; actor and event limits are enforced on load.
 An orphan inbox or incomplete new-format pair is rejected.
 

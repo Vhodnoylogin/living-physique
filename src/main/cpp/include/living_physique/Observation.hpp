@@ -1,8 +1,11 @@
 #pragma once
 
+#include "living_physique/Core.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -51,6 +54,8 @@ struct Observation {
     double units{1.0};
     double day{-1.0};
     ObservationOrigin actorOrigin{}, targetOrigin{};
+    // First eligible game-task food preparation, retained over admission retries.
+    std::optional<SurvivalSample> foodSample;
     bool operator==(const Observation&) const = default;
 };
 bool valid(const Observation& observation) noexcept;
@@ -63,7 +68,8 @@ public:
     bool push(Observation observation);
     // A deferred producer acknowledges the FIFO head only after all of its
     // numerical commands were accepted (or it deliberately rejects the source).
-    // False or an exception retains the original receipt and participant counts.
+    // False or an exception retains the FIFO head and participant counts,
+    // including any deliberate first food-sample freeze during preparation.
     template<class Accept> bool consumeFront(Accept&& accept) {
         if (pending_.empty() || !accept(static_cast<const Observation&>(pending_.front()))) return false;
         acknowledgeFront();
@@ -75,6 +81,9 @@ public:
     // Assign originals before checkpoint capture so continuing and reloading the
     // same save use identical receipt times. Assigned timestamps never change.
     bool stampUnassigned(double day) noexcept;
+    // Freeze only the food FIFO head's first valid game-task sample. Repeated
+    // preparation preserves it, including unavailable/disabled provider states.
+    bool freezeFoodSample(const SurvivalSample& sample) noexcept;
     // A notification or a safely observed form/identity change permanently
     // fences that participant's pending receipts, without deleting its partner.
     std::size_t invalidateOrigins(std::uint32_t actor) noexcept;
@@ -90,9 +99,11 @@ private:
     std::unordered_map<std::uint32_t, std::size_t> counts_;
 };
 
-// LPIN schema 2: schema1's ten fields plus two [state,base,race] origin arrays.
-// Read schema1 as explicitly unknown origins; write schema2. No change to the
-// independent LPST/LPDF physiology codecs. Stable origin FormIDs need remapping.
+// LPIN schema 3: schema1's ten fields, two [state,base,race] origin arrays,
+// then a nullable [available,enabled,hunger,threshold,modeKnown] food sample.
+// Read schema1 as unknown origins and schema1/2 as unsampled; write schema3.
+// Independent LPST/LPDF physiology codecs are unchanged. Stable origin FormIDs
+// need remapping; food samples contain only portable values.
 // Magic, u32 schema, u32 JSON byte length (little endian),
 // UTF-8 array payload, u32 FNV-1a checksum over all preceding bytes. <= 1 MiB.
 // Corruption detection is not authentication. Decode commits only on success.

@@ -55,6 +55,14 @@ feeding without an equipped food form (including werewolf/Namira feeding) is
 not an automatically detected meal. Food size/nutrition differences are not
 inferred from price, weight, healing or visual appearance.
 
+The first eligible game-task preparation, after identity registration and food
+classification, freezes the meal's `SurvivalSample` in its pending receipt.
+Admission retries retain that sample, including unavailable/disabled provider
+states, without changing its original day or form provenance. LPIN schema 3
+persists this optional scalar sample across save/load. A receipt first prepared
+after loading an older LPIN record acquires its sample then. Engine event callbacks
+still read no provider globals. An invalidated origin still prevents credit.
+
 ## Read-only Bethesda Survival linkage
 
 Official globals describe only the player. NPC standalone mode is independent;
@@ -97,7 +105,11 @@ modes and does not write or increment Bethesda hunger.
 This is a low-hunger surplus approximation, not proof of Bethesda's Well Fed
 bonus. Official NeedBase grants its private `hasBonus` at minimum hunger and
 clears it at the stage-1 boundary. NeedHunger uses a separately buffered Papyrus
-food queue, so the native event's sample may precede that meal's hunger relief.
+food queue, so the first game-task preparation may precede that meal's hunger
+relief. The frozen sample makes an already prepared receipt independent of later
+queue refusal, provider changes and save/load; it does not reconstruct event-time
+hunger or synchronize with Bethesda's queue. A receipt not yet prepared still
+has no hunger witness.
 The runtime holds its previous observed sample over the next interval; the first
 observation after session/configuration changes is used when history is absent.
 Sleep/travel/loading gaps do not provide a reconstructed hunger history. The

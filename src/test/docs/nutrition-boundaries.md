@@ -1,0 +1,95 @@
+# Nutrition boundary scenarios for Polygon
+
+Status: authored subject specification, not an installed/released test order.
+Use current schema-2 `polygon-actions/1` orders after actual installation and
+fixture pins are verified. Polygon owns its platform/qualification; do not copy
+the old schema-1 Papyrus provider selectors into new subject orders.
+
+## Common preparation and evidence
+
+Use test-role Skyrim SE, the verified active source profile, a safely observed
+player and an independent untrained control actor with `HasStateFor == true`
+under the declared actor-scope overlay. Pin the actual installed DLL,
+compiled API, configuration, profiles, RaceMenu/gameplay dependencies and initial
+save pair. Freeze the calendar in the owned fixture after retaining its original
+value. The fixture controls this for measurement; LP never writes Survival globals.
+Keep all six muscle conditions and reserve away from saturation; record them,
+the absolute day, configured nutrition source/mode and all relevant item counts.
+
+Read conditions and reserve through the public cached `LivingPhysique` functions,
+and read applied morph values through the owned `LivingPhysique.Morphs` SKEE key.
+These are distinct numerical/application checkpoints. A menu may prevent morph
+application while its actual food receipt still reaches the worker. Wait at most
+15 seconds for each asynchronous state checkpoint; retain intermediate reads.
+Do not retry a successful action submission or repeat consumption after a timeout.
+
+The semantic platform needs quantities for LP cached state (actor reference,
+six indexed conditions, reserve, source, ready), item counts/classification,
+calendar day, actual open/paused menu, and the four read-only official Survival
+globals listed in `src/main/docs/nutrition.md`. It also needs actual Inventory
+navigation/consumption and normal close/save/load. A missing or unqualified
+quantity is unavailable, never a fabricated pass or an API/menu substitution.
+
+## A. Actual player Inventory food, standalone
+
+1. Select standalone nutrition; wait for applied mode and a fresh safe witness.
+   Record a neutral baseline with the frozen day and a stationary player.
+2. Add exactly one verified apple (`Skyrim.esm:0x064B2E`, food). Open the actual
+   Inventory menu, select it and consume once through the menu input. Confirm
+   the menu is still open and the world is paused; retain the before/after item
+   counts and native receipt/state observations. An `Actor.EquipItem` call is a
+   different scenario and cannot satisfy this checkpoint.
+3. While still in the menu, require count minus one and reserve increase
+   `foodPortion / basalPerDay / reserveDays` (defaults `1/42`, tolerance `1e-6`).
+   All six conditions, simulation day and the control actor stay unchanged.
+4. Close the menu normally. Require eventual applied morphs to match the actual
+   native CLI with the pinned configuration and observed state (`1e-6` tolerance).
+   No extra reserve credit may appear over another 15-second idle observation.
+5. Repeat with one independently verified nonfood healing potion
+   (`Skyrim.esm:0x03EADD` in earlier retained evidence); count decreases but reserve
+   and conditions do not change. Verify its current classification in this run.
+   A nonconsumed equipment/unequip control must also give no meal credit.
+6. Save/load the resulting ordinary state and require identical cached nutrition
+   and conditions after recovery. This is not a pending-inbox persistence test.
+
+First factual subject checkpoint: the public LP ready/state response in step 1;
+menu/fixture startup remains preparation. Required subject checks are food credit,
+potion/equipment rejection, no muscle/movement credit, single consumption and
+state persistence. Menu state/item identity are separately declared fixture checks.
+
+## B. Bethesda Survival read-only sampling
+
+Use two naturally prepared player fixtures with Survival enabled through its
+actual game interface: one clearly above stage 1 and one below it. Pin each save
+pair. Never manufacture positive timing evidence by setting the hunger globals.
+Read and retain their raw finite values, normalized values and source availability.
+
+For each fixture, capture mode/source/conditions/reserve/day and all four globals,
+consume one verified food through Inventory, and retain a bounded timeline of
+Bethesda hunger relief and LP observations. Above-threshold ordinary relief must
+not be claimed as an LP surplus meal; below-threshold surplus is tested only when
+the first eligible LP preparation sample is known to be below the boundary.
+Ambiguous crossings are timing observations, not surplus-gate acceptance.
+No part of LP writes those globals or replaces Bethesda hunger processing.
+
+After closing menus, advance a bounded ordinary game-time interval and compare
+reserve depletion with the held observed hunger sample through the actual native
+calculation. A sleep/travel gap does not prove reconstructed hunger history.
+Exercise expenditure and muscle conditions remain independently checked.
+
+## C. Admission pressure and form provenance
+
+Offline production inbox/core tests cover first hungry/fed/unavailable/disabled/
+unknown snapshots, refused admission, changed provider, LPIN-3 save/load, exactly
+one meal and invalidated origins. A game pressure case needs a factual witness
+that this exact raw receipt is prepared but still pending; a slow visible morph
+or generic queue warning is insufficient. Do not force unsafe unbounded traffic.
+
+Unknown first actor events remain rejected until safe collection. Race-change
+notifications permanently invalidate pending origins; a frozen food sample never
+restores eligibility. Test actual notified human/wolf/human boundaries separately
+from hidden unnotified changes and ordinary post-admission save/load.
+
+All orders retain finite actions/deadlines, exact origin, factual test start,
+required subject/fixture/tooling checks and independent restoration/collection.
+No game launch or live installation follows merely from authoring this document.

@@ -48,6 +48,7 @@ struct SurvivalSample {
     double hunger{}; // normalized [0,1], 0 fully fed, 1 maximum hunger
     double wellFedThreshold{0.08}; // normalized official stage-1 boundary
     bool modeKnown{true}; // false: provider exists, but its enabled flag cannot be verified
+    bool operator==(const SurvivalSample&) const = default;
 };
 bool valid(const NutritionRules& rules) noexcept;
 bool valid(const NutritionState& state) noexcept;

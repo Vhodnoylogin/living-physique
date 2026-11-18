@@ -104,6 +104,7 @@ void invalidate(ObservationOrigin& origin) noexcept {
 }
 bool valid(const Observation& observation) noexcept {
     if (!valid(observation.actorOrigin) || !valid(observation.targetOrigin) ||
+        (observation.foodSample && (observation.kind != ObservationKind::food || !valid(*observation.foodSample))) ||
         (!observation.actor && observation.actorOrigin.state != OriginState::unknown) ||
         (!observation.target && observation.targetOrigin.state != OriginState::unknown) ||
         !std::isfinite(observation.day) || (observation.day != -1.0 &&
@@ -189,6 +190,12 @@ bool ObservationInbox::stampUnassigned(double day) noexcept {
         if (observation.day == -1.0) observation.day = day;
     return true;
 }
+bool ObservationInbox::freezeFoodSample(const SurvivalSample& sample) noexcept {
+    if (pending_.empty() || pending_.front().kind != ObservationKind::food || !valid(sample)) return false;
+    auto& frozen = pending_.front().foodSample;
+    if (!frozen) frozen = sample;
+    return true;
+}
 std::size_t ObservationInbox::pendingFor(std::uint32_t actor) const noexcept {
     const auto found = counts_.find(actor);
     return found == counts_.end() ? 0 : found->second;
@@ -214,17 +221,20 @@ std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observ
         const auto origin = [](const ObservationOrigin& value) {
             return Json::array({static_cast<unsigned>(value.state), value.base, value.race});
         };
+        const auto sample = observation.foodSample ? Json::array({observation.foodSample->available,
+            observation.foodSample->enabled, observation.foodSample->hunger,
+            observation.foodSample->wellFedThreshold, observation.foodSample->modeKnown}) : Json(nullptr);
         payload.push_back(Json::array({static_cast<unsigned>(observation.kind), observation.actor,
             observation.target, observation.source, observation.blocked, observation.power,
             observation.bash, observation.activity, observation.units, observation.day,
-            origin(observation.actorOrigin), origin(observation.targetOrigin)}));
+            origin(observation.actorOrigin), origin(observation.targetOrigin), sample}));
     }
     const auto json = payload.dump();
     if (json.size() > maximumBytes - 16) throw std::invalid_argument("Observation record exceeds 1 MiB");
     std::vector<std::uint8_t> bytes;
     bytes.reserve(json.size() + 16);
     bytes.insert(bytes.end(), {'L', 'P', 'I', 'N'});
-    append32(bytes, 2);
+    append32(bytes, 3);
     append32(bytes, static_cast<std::uint32_t>(json.size()));
     bytes.insert(bytes.end(), json.begin(), json.end());
     append32(bytes, checksum(bytes));
@@ -233,7 +243,7 @@ std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observ
 bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observation>& observations) noexcept {
     try {
         if (bytes.size() < 16 || bytes.size() > maximumBytes || bytes[0] != 'L' || bytes[1] != 'P' ||
-            bytes[2] != 'I' || bytes[3] != 'N' || (read32(bytes, 4) != 1 && read32(bytes, 4) != 2) ||
+            bytes[2] != 'I' || bytes[3] != 'N' || (read32(bytes, 4) != 1 && read32(bytes, 4) != 2 && read32(bytes, 4) != 3) ||
             read32(bytes, 8) != bytes.size() - 16 ||
             read32(bytes, bytes.size() - 4) != checksum(bytes.first(bytes.size() - 4))) return false;
         const auto payload = bytes.subspan(12, bytes.size() - 16);
@@ -244,7 +254,7 @@ bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observa
         std::vector<Observation> candidate;
         candidate.reserve(root.size());
         for (const auto& row : root) {
-            if (!row.is_array() || row.size() != (schema == 1 ? 10 : 12)) return false;
+            if (!row.is_array() || row.size() != (schema == 1 ? 10 : schema == 2 ? 12 : 13)) return false;
             const auto kind = unsigned32(row[0]);
             if (kind > static_cast<unsigned>(ObservationKind::activity)) return false;
             Observation observation;
@@ -258,7 +268,7 @@ bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observa
             observation.activity = row[7].get<std::string>();
             observation.units = number(row[8]);
             observation.day = number(row[9]);
-            if (schema == 2) {
+            if (schema >= 2) {
                 const auto origin = [](const Json& value) {
                     if (!value.is_array() || value.size() != 3) throw std::invalid_argument("Invalid observation origin");
                     const auto state = unsigned32(value[0]);
@@ -266,6 +276,13 @@ bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observa
                     return ObservationOrigin{static_cast<OriginState>(state), unsigned32(value[1]), unsigned32(value[2])};
                 };
                 observation.actorOrigin = origin(row[10]); observation.targetOrigin = origin(row[11]);
+            }
+            if (schema == 3 && !row[12].is_null()) {
+                const auto& sample = row[12];
+                if (!sample.is_array() || sample.size() != 5 || !sample[0].is_boolean() ||
+                    !sample[1].is_boolean() || !sample[4].is_boolean()) return false;
+                observation.foodSample = SurvivalSample{sample[0].get<bool>(), sample[1].get<bool>(),
+                    number(sample[2]), number(sample[3]), sample[4].get<bool>()};
             }
             if (!valid(observation)) return false;
             candidate.push_back(std::move(observation));

@@ -16,6 +16,7 @@
 #include <mutex>
 #include <limits>
 #include <set>
+#include <stdexcept>
 #include <thread>
 #include <unordered_set>
 
@@ -135,13 +136,16 @@ struct Runtime::Impl {
     std::chrono::milliseconds delay() const {
         return std::chrono::milliseconds{static_cast<std::int64_t>(config->settings.scheduling.computeDelaySeconds * 1000)};
     }
-    DeferredCommand boundary(double day, ActorId id) {
+    DeferredCommand boundary(double day, ActorId id, std::optional<SurvivalSample> observation = std::nullopt) {
         DeferredCommand command;
         command.day = day;
         command.rules = config->settings.rules;
         command.nutrition = config->settings.nutrition;
-        if (id == playerID) playerSurvival = survivalSample();
-        command.sample = id == playerID ? playerSurvival : SurvivalSample{};
+        if (observation) command.sample = *observation;
+        else {
+            if (id == playerID) playerSurvival = survivalSample();
+            command.sample = id == playerID ? playerSurvival : SurvivalSample{};
+        }
         return command;
     }
     bool selectedActor(RE::Actor* actor) const {
@@ -406,7 +410,13 @@ struct Runtime::Impl {
                         !food || !food->IsFood()) return true;
                     auto* view = observeIdentity(actor, capturedDay);
                     if (!view || !view->desired) return false;
-                    auto command = boundary(capturedDay, receipt.actor);
+                    auto command = boundary(capturedDay, receipt.actor, receipt.foodSample);
+                    // Freeze on the first eligible game-task preparation. Queue
+                    // retries and co-save reloads must not choose another side
+                    // of Survival's meal gate for the same consumed food.
+                    if (!inbox.freezeFoodSample(command.sample))
+                        throw std::logic_error("Invalid food observation sample");
+                    command.sample = *receipt.foodSample;
                     command.kind = CommandKind::food; command.units = config->settings.nutrition.foodPortion;
                     projections[count] = {receipt.actor, actor, command.sample};
                     commands[count++] = {receipt.actor, std::move(command)};
@@ -688,7 +698,7 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
         if (!impl_->inbox.stampUnassigned(impl_->sessionClock.day())) throw std::runtime_error("Invalid observation clock at save");
         const auto receipts = impl_->inbox.snapshot();
         const auto inboxBytes = encodeObservations(receipts);
-        if (!serial->OpenRecord(inboxRecord, 2) ||
+        if (!serial->OpenRecord(inboxRecord, 3) ||
             !serial->WriteRecordData(inboxBytes.data(), static_cast<std::uint32_t>(inboxBytes.size()))) {
             failed = true;
             SKSE::log::error("Could not write pending observations");
@@ -727,7 +737,7 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
             seenClock = true; continue;
         }
         if (type == inboxRecord) {
-            if (seenInbox || !read || (version != 1 && version != 2) || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
+            if (seenInbox || !read || (version != 1 && version != 2 && version != 3) || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
             seenInbox = true; continue;
         }
         if (seen || !read) { impl_->corrupt = true; continue; }
