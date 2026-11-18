@@ -49,6 +49,11 @@ pinned numerical matrix evaluator used by CLAW. Activity, nutrition and engine
 interpretation remain outside that evaluator. Native and Morphbench builds
 compile the shared header directly.
 
+Both builds acquire that exact source through an immutable commit/hash manifest
+and checked generated caches. A sibling CLAW checkout is unnecessary; offline
+builds accept a verified cache or explicit source directory. See
+[build instructions](src/main/docs/build.md) for the dependency boundary.
+
 The [two-layer profile format](src/main/docs/matrix-layers.md) authors athletic
 and nutrition coefficients separately over one shared output list. Current
 defaults use signed endpoint S responses with provisional endpoint coefficients.

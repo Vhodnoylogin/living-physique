@@ -20,6 +20,15 @@ checksum-valid malformed payloads without partially overwriting decoded state.
 ConfigTests parses the actual shipped JSON profiles, rejects invalid catalogue
 changes, and exercises locomotion exclusions and weapon-hit classification.
 
+## Frozen projection dependency
+
+Run `python -m unittest discover -s src/test/python -p test_projection_dependency.py`.
+These standard-library tests mock all network access and use temporary source
+fixtures. They check complete verified acquisition, offline cache reuse, corrupt
+or missing cache/override rejection without fallback, interrupted and oversized
+downloads, manifest/pin disagreement and simultaneous publication. No sibling
+CLAW checkout, compiler, game installation or external dependency prefix is used.
+
 ## Background runtime checks and load measurements
 
 CTest additionally runs `DeferredTests`, `ObservationTests` and `SchedulingTests`.

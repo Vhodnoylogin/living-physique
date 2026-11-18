@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/Vhodnoylogin/claw",
+  "revision": "c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb",
+  "directory": "src/main/cpp/shared",
+  "files": {
+    "Projection.h": "3004482a0bc1cd861f968678700650c1616666b78942fbf90352b5952a011790",
+    "CMakeLists.txt": "c2c6b24bf85212bae4e72ed822bfd2e97e0f6101b20647dcbd18d21f39e9eaef"
+  }
+}

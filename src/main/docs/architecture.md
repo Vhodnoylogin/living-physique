@@ -249,16 +249,21 @@ scaled compensated reduction, signed bounds, scale one and float32 results.
 These are numerical settings; the shared code knows no activity, nutrition,
 body, actor, engine, provider or application meaning. Workspace and output
 buffers belong to the caller; all numeric checks finish before output publication.
-Its source and CMake target are SHA256-pinned at configuration time.
+Its source and CMake target are SHA256-pinned at configuration time. Native CMake
+and the WASM builder use the native-owned frozen-source resolver, with immutable
+commit URLs and a checked generated cache. Neither defaults to a sibling CLAW
+checkout; explicit offline inputs must satisfy both pins. See [build.md](build.md).
 Matrix-vector complexity, compiled-profile/result structures and
 deferred actor work are described in [matrix-runtime-design.md](matrix-runtime-design.md).
 
 The implementation has editable JSON, a Morphbench matrix/rate editor with
-native-file exports, and an integration API. The earlier
+native-file exports, an integration API and an optional SkyUI MCM with three
+nutrition choices (fitness only, standalone nutrition, read-only Bethesda
+Survival). The scoped SE MCM evidence and remaining coverage are recorded in
+[release-readiness-20261111.md](release-readiness-20261111.md). The earlier
 [shared-matrix-proposal.md](shared-matrix-proposal.md) records design considerations
 for the implemented shared evaluator and the remaining repository/ABI proposal.
-A graphical
-MCM, authored exercise animations, automatic craft detectors and a morph-equipped
+Authored exercise animations, automatic craft detectors and a morph-equipped
 plain-UNP asset set are subsequent work. The four supported profiles have static
 Morphbench calibration; other presets, outfits, animation and game appearance
 remain separate verification work.

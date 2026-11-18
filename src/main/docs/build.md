@@ -4,7 +4,9 @@ Use Python 3.10 or newer, CMake 3.25 or newer and an x64 C++23 compiler. The
 SKSE DLL needs Windows/MSVC and the pinned external SDK below. Offline core and
 configuration tests can be built with `LP_BUILD_PLUGIN=OFF` without game SDKs.
 All builds require the header-only `nlohmann_json` CMake package. Dependencies
-remain external; these commands never download, install mods or launch Skyrim.
+remain external. Configuration downloads only the two frozen projection files
+when their generated cache is absent; use `--offline` to forbid this. Commands
+never install mods or launch Skyrim.
 
 Production sources and resources live in `src/main/`; test sources live in
 `src/test/`. Generated files belong under ignored `target/` or an explicit
@@ -13,7 +15,7 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
 
 ## External inputs
 
-- The sibling CLAW checkout provides the shared numerical matrix evaluator at
+- The CLAW-owned shared numerical matrix evaluator consists of
   `src/main/cpp/shared/Projection.h` and its CMake interface target. The required
   signed endpoint S implementation comes from CLAW revision
   `c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb` (header SHA256
@@ -22,13 +24,30 @@ or a game/mod/overwrite/download destination, is refused by the Python tools.
   source identities are the two SHA256 files below; the earlier primitive-only
   dependency from commit `48b8d4f5984b1eb4b7940af3330e88d97af08bd6` does not satisfy
   this evaluator pin. Native and
-  Morphbench WASM builds verify it against `src/main/dependencies/projection.sha256`
-  and compile that file in place. Native CMake also verifies the target definition
-  against `projection.cmake.sha256`. Both game DLLs link the same header-only
-  `morph-matrix-projection` target. By default the native build finds the sibling
-  `claw` checkout. Supply `--projection-dir <path/to/shared>` or the local
-  `projectionDir` setting for another checkout. With CMake directly use
-  `-DLP_PROJECTION_DIR=<path/to/shared>`. End users only need the compiled DLL.
+  Morphbench WASM builds verify both files against the two `.sha256` pins.
+  `projection-source.json` records the canonical repository, full commit and
+  file hashes, cross-checked against those pins. The native-owned standard-library
+  Python resolver `src/main/python/projection.py` is used by both consumers.
+  It downloads only these two files from immutable commit URLs, verifies the
+  complete pair, then atomically publishes a content-addressed cache generation.
+  Every reuse checks both files; corrupt/incomplete caches fail without fallback
+  or silent repair. A `source.json` receipt records upstream identity. No branch
+  tip, Git status or sibling repository is consulted. Both game DLLs still compile
+  the same header-only `morph-matrix-projection` target independently.
+  Native cache: `<build-dir>/_deps/projection/<manifest-digest>`; WASM cache:
+  `<output-parent>/dependencies/projection/<manifest-digest>`.
+  Supply `--projection-dir <path/to/shared>` or local `projectionDir` for explicit
+  read-only inputs containing **both** pinned files. This override never downloads
+  or repairs files. With CMake directly use `-DLP_PROJECTION_DIR=<path/to/shared>`;
+  `-DLP_DEPENDENCIES_OFFLINE=ON` requires a valid cache or override. A first
+  offline build without either fails clearly. To prepare an offline input:
+
+  ```text
+  python src/main/python/projection.py --cache-dir target/dependencies/projection
+  python src/main/python/build.py all --offline --projection-dir <printed-directory>
+  ```
+
+  For normal builds no CLAW checkout is required. End users only need the DLL.
 
 - CommonLibSSE-NG 9.1.0, revision
   `0c95630c29ff98f64caeea83c29ca373cf93e58b` in
@@ -120,13 +139,19 @@ To build only the independent simulation/configuration layer:
 python src/main/python/build.py all --core-only --build-dir target/core
 ```
 
-The direct CMake equivalents use `-DLP_BUILD_PLUGIN=OFF` and
+The direct CMake equivalents also require Python 3.10+ and use `-DLP_BUILD_PLUGIN=OFF` and
 `-DCMAKE_PREFIX_PATH=<prefix>`. Plugin builds additionally supply
 `LP_COMMONLIB_DIR`, `LP_SKEE_HEADER` and optionally `LP_COMMONLIB_LIBRARY`.
 Targets are `LivingPhysique`, `living-physique-core-tests` and
 `living-physique-config-tests`. CTest reports test failures and missing tests as
 errors. These are source-level tests; compilation and CTest do not establish
 SE, AE or VR game acceptance.
+
+This freezes projection acquisition and numerical inputs, not the entire Windows
+toolchain. SDK/prefix/compiler identity must still match the external inputs
+above. It does not promise bit-identical DLLs across compiler/linker versions or
+machine paths. Downloaded dependency source stays in generated output; no new
+source redistribution licence is implied.
 
 ## Runtime archive
 

@@ -23,22 +23,40 @@ add_library(living-physique-core STATIC
     src/main/cpp/Core.cpp
     src/main/cpp/Config.cpp)
 target_include_directories(living-physique-core PUBLIC src/main/cpp/include)
-set(LP_PROJECTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../claw/src/main/cpp/shared" CACHE PATH "Shared numerical matrix evaluator directory")
+set(LP_PROJECTION_DIR "" CACHE PATH "Explicit directory containing both pinned projection files; otherwise acquire frozen source")
+option(LP_DEPENDENCIES_OFFLINE "Forbid projection downloads; require verified cache or explicit source" OFF)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+set(projection_command "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/main/python/projection.py"
+    --cache-dir "${CMAKE_CURRENT_BINARY_DIR}/_deps/projection")
+if(LP_PROJECTION_DIR)
+    list(APPEND projection_command --source-dir "${LP_PROJECTION_DIR}")
+endif()
+if(LP_DEPENDENCIES_OFFLINE)
+    list(APPEND projection_command --offline)
+endif()
+execute_process(COMMAND ${projection_command} RESULT_VARIABLE projection_status
+    OUTPUT_VARIABLE projection_source OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE projection_error)
+if(NOT projection_status EQUAL 0)
+    message(FATAL_ERROR "${projection_error}")
+endif()
+message(STATUS "Verified frozen projection source: ${projection_source}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${LP_PROJECTION_DIR}/Projection.h" "${LP_PROJECTION_DIR}/CMakeLists.txt"
+    "${projection_source}/Projection.h" "${projection_source}/CMakeLists.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/python/projection.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection-source.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256")
-file(SHA256 "${LP_PROJECTION_DIR}/Projection.h" projection_sha256)
+file(SHA256 "${projection_source}/Projection.h" projection_sha256)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256" expected_projection)
 if(NOT projection_sha256 STREQUAL expected_projection)
     message(FATAL_ERROR "Portable projection dependency differs from the pinned source in the build instructions")
 endif()
-file(SHA256 "${LP_PROJECTION_DIR}/CMakeLists.txt" projection_cmake_sha256)
+file(SHA256 "${projection_source}/CMakeLists.txt" projection_cmake_sha256)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256" expected_projection_cmake)
 if(NOT projection_cmake_sha256 STREQUAL expected_projection_cmake)
     message(FATAL_ERROR "Portable projection CMake target differs from the pinned source")
 endif()
-add_subdirectory("${LP_PROJECTION_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/projection")
+add_subdirectory("${projection_source}" "${CMAKE_CURRENT_BINARY_DIR}/projection")
 target_link_libraries(living-physique-core PRIVATE morph-matrix-projection)
 
 target_link_libraries(living-physique-core PUBLIC nlohmann_json::nlohmann_json)
@@ -65,6 +83,9 @@ endif()
 
 if(LP_BUILD_TESTS)
     enable_testing()
+    add_test(NAME living-physique-projection-dependency COMMAND "${Python3_EXECUTABLE}" -I
+        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python"
+        -p test_projection_dependency.py -v)
     foreach(test IN ITEMS Core Config Layers ModeSelection)
         string(TOLOWER "${test}" name)
         add_executable(living-physique-${name}-tests src/test/cpp/${test}Tests.cpp)
