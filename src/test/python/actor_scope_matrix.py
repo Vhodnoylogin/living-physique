@@ -14,10 +14,10 @@ from stock_pacing import pin, read
 
 
 ROLES = ("player", "companion", "npc")
-SWITCHES = ("player", "companions", "allNPCs")
+SWITCHES = ("player", "companions", "otherNPCs")
 FORM = re.compile(r"0x[0-9A-F]{8}")
 STARTUP = re.compile(r"Deferred simulation ready: 0 saved actors; "
-                     r"player=(true|false), companions=(true|false), allNPCs=(true|false)$")
+                     r"player=(true|false), companions=(true|false), (otherNPCs|allNPCs)=(true|false)$")
 
 
 def static_form(value):
@@ -38,12 +38,11 @@ def validate_fixture(fixture):
 def configurations(stock):
     require(stock.get("enabled") is True and stock.get("nutrition", {}).get("mode") == "off",
             "Cold scope tests require enabled fitness-only settings")
-    for ranges in product((False, True), repeat=len(SWITCHES)):
-        player, companions, all_npcs = ranges
-        name = "scope-" + "".join(str(int(value)) for value in ranges)
+    for switches in product((False, True), repeat=len(SWITCHES)):
+        name = "scope-" + "".join(str(int(value)) for value in switches)
         overlay = deepcopy(stock)
-        overlay["actors"] = dict(zip(SWITCHES, ranges))
-        yield name, overlay, dict(zip(ROLES, (player, companions or all_npcs, all_npcs)))
+        overlay["actors"] = dict(zip(SWITCHES, switches))
+        yield name, overlay, dict(zip(ROLES, switches))
 
 
 def check_engine(raw, role, expected, cell):
@@ -85,14 +84,31 @@ def check_lp(observed, role, identity, selected):
     return observed["session"]
 
 
+def check_startup(line, switches, expected):
+    legacy = "otherNPCs" not in switches
+    third_key = "allNPCs" if legacy else "otherNPCs"
+    raw_flags = tuple(switches.get(key) for key in ("player", "companions", third_key))
+    require(all(type(flag) is bool for flag in raw_flags), "Scope settings need three boolean switches")
+    player, companions, others = raw_flags
+    effective = (player, companions or (legacy and others), others)
+    require(expected == dict(zip(ROLES, effective)), "Expected selection differs from the installed actor settings")
+
+    startup = STARTUP.search(line) if isinstance(line, str) else None
+    require(startup is not None,
+            "Startup should report an empty saved actor set and the exact installed scope")
+    log_player, log_companions, log_key, log_others = startup.groups()
+    # Old logs reported the raw inclusive switches. The current Runtime reports
+    # the effective independent switches, including after reading legacy JSON.
+    startup_flags = raw_flags if log_key == "allNPCs" else effective
+    observed = tuple(value == "true" for value in (log_player, log_companions, log_others))
+    require((log_key == "otherNPCs" or legacy) and observed == startup_flags,
+            "Startup should report an empty saved actor set and the exact installed scope")
+
+
 def compare_case(capture, fixture, overlay, checksum, expected):
     validate_fixture(fixture)
     require(capture.get("settingsSha256") == checksum, "Capture is not bound to the exact case settings")
-    line = capture.get("startupLine", "")
-    startup = STARTUP.search(line) if isinstance(line, str) else None
-    flags = tuple(overlay["actors"][key] for key in SWITCHES)
-    require(startup is not None and tuple(value == "true" for value in startup.groups()) == flags,
-            "Startup should report an empty saved actor set and the exact installed scope")
+    check_startup(capture.get("startupLine"), overlay["actors"], expected)
     actors = capture.get("actors", {})
     require(isinstance(actors, dict) and set(actors) == set(ROLES), "Capture is missing an independently observed role")
     sessions = set()

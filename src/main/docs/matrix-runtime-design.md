@@ -199,21 +199,20 @@ The UI should distinguish calculated and applied revisions when exposing this.
 
 ## Actor selection and scheduling tiers
 
-Implemented native scope switches are **Player**, **Companions** and **All
-NPCs** in settings.json. Player-only remains the default; companion and all-NPC
-opt-ins are off. Morphbench continues to preview one explicit actor scenario;
-its virtual clock does not run the native threaded scheduler.
+Implemented native scope switches are **Player**, **Companions** and **Other
+NPCs** in settings.json. Player-only is the default. Morphbench previews one
+explicit actor scenario with a virtual clock.
 
-Selection is `isPlayer ? playerEnabled : allNPCsEnabled ||
-(companionsEnabled && isCurrentCompanion)`. Thus All NPCs includes companions;
-Companions alone is the narrower option. For each actor that becomes unselected,
+Selection is `isPlayer ? playerEnabled :
+(isCurrentCompanion ? companionsEnabled : otherNPCsEnabled)`. For each actor
+that becomes unselected,
 stop admitting observations, fold already admitted events to an explicit cutoff
 (or persist those events and the cutoff), and clear only owned applied morphs.
 Retain physiology without charging the unselected interval later; resuming
-rebases its clocks and grace timestamps consistently. This also applies when a
-companion is dismissed while only Companions is selected. All three switches off
-performs that transition for every selected actor. Per-actor exclusions still apply
-for unsupported bodies, transformations and invalid actor lifetimes. The
+rebases its clocks and grace timestamps consistently. Recruiting or dismissing
+a companion can change admission when the two NPC switches differ. Disabling
+all three switches performs that transition for every selected actor. Per-actor
+exclusions still apply for unsupported bodies, transformations and invalid actor lifetimes. The
 implementation must define time rebasing on re-enable so it cannot invent
 disabled-period activity, food or decay. This is a new scheduling contract,
 not a claim about the existing global enabled flag.
@@ -229,8 +228,8 @@ be deferred, including player and companion work.
 
 Tier membership changes scheduling urgency, not physiological formulas or quotas.
 Promotion from incidental NPC to companion catches up the same state rather
-than resetting it. When All NPCs remains enabled, demotion only lowers observation
-urgency without discarding state. When demotion also removes selection, use the
+than resetting it. With both NPC switches enabled, demotion lowers observation
+urgency and retains the same state. When demotion also removes selection, use the
 cutoff/pause/resume rule above instead of charging the excluded interval.
 Loaded does not necessarily mean visible; 3D availability, distance and tier are
 separate scheduler facts. Companion classification needs a defined game/mod

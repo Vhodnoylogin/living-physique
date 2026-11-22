@@ -45,9 +45,9 @@ flowchart LR
   100 ms. An intervening load or actor-incarnation change invalidates the old
   attempt. Failed worker attempts are counted separately from admission refusals.
   The offline idle check also accounts for retained pending commands.
-* `MorphQueue` owns the latest ready result/clear per actor. It has a fair FIFO,
-  coalesces superseded results and rotates deferred actors without busy loops.
-  It resolves eligibility and identity immediately before a provider write.
+* `MorphQueue` owns the latest ready result or clear per actor. It coalesces
+  superseded results, rotates deferred actors and resolves eligibility and
+  identity immediately before a provider write.
 
 An engine weak-handle change invalidates jobs/results and renews numerical
 incarnation while retaining every physiological field and pending event. A
@@ -64,7 +64,7 @@ the ready result stays available to the next drain.
 ## Scope and defaults
 
 ```json
-"actors": {"player": true, "companions": false, "allNPCs": false},
+"actors": {"player": true, "companions": false, "otherNPCs": false},
 "scheduling": {
   "computeDelaySeconds": 2.0,
   "npcIntervalSeconds": 15.0,
@@ -75,9 +75,10 @@ the ready result stays available to the next drain.
 }
 ```
 
-Selection is `player ? actors.player : actors.allNPCs ||
-(actors.companions && actor.IsPlayerTeammate())`, also gated by `enabled`.
-All NPCs includes companions. Companion frameworks must expose teammate status.
+Selection is gated by `enabled`. The player uses `actors.player`. Player
+teammates use `actors.companions`, and other NPCs use `actors.otherNPCs`.
+Companion frameworks must expose teammate status. An older settings file with
+`allNPCs: true` and no `otherNPCs` enables both NPC groups.
 Living humanoid `ActorTypeNPC` references use the configured male/female profile.
 Race/body availability and actual TRI compatibility still require qualification.
 
@@ -89,6 +90,12 @@ actor count. Ordinary NPC movement is admitted no more often than
 `max(tickSeconds,npcIntervalSeconds)`. Oversized sampling gaps are rejected by the
 same movement classifier rather than credited as continuous exercise. Discovery
 latency under crowding is not a hard deadline. There is no full world-form scan.
+
+Appearance work has three bounded fair lanes for `player`, `companions` and
+`otherNPCs`. They share the same numerical worker and the existing per-pump
+check, application and time limits. While a restored NPC is unresolved, any
+fallback clear of owned morphs preserves its numerical checkpoint, and the
+next actual engine observation confirms its current teammate role.
 
 Selected unloaded actors retain checkpoints and receive no periodic projection
 or mesh refresh. Elapsed game time is folded on their next actual observation;

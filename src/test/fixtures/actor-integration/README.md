@@ -11,9 +11,9 @@ conditions must stay unchanged. Explicit skip/refusal/timeout traces are not a
 passing result; `API_OBSERVED_NOT_FULL_PASS` still needs the independent SKEE and
 numerical checks in the external subject plan. Nothing runs in the game here.
 
-Use a disposable **new game** and explicit test settings with all NPCs enabled,
-nutrition off and the intended male HIMBO profile. Ordinary production defaults
-do not enable NPCs. Keep those settings and oracle outside the fixture/runtime
+Use a disposable **new game** with `player` and `otherNPCs` enabled,
+`companions` and nutrition off, and the intended male HIMBO profile. Keep
+those settings and oracle outside the fixture/runtime
 package. Do not enable other activities, move the player or reuse a save with
 existing physiological state during this narrow case. A successful read of the
 `LivingPhysique.Morphs` key is storage evidence; it does not prove rendered geometry

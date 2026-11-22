@@ -17,9 +17,9 @@ Stage the actual numerical oracle, without Python formulas:
 python src/test/python/actor-integration-oracle.py --native <built-workbench-cli.exe> --output-dir <external-stage>
 ```
 
-The generated settings enable player/allNPCs, leave companions false and nutrition
-off, and preserve shipped matrices/rates/profiles. These are test settings, never
-an edit to the distributed defaults. Both fixtures are male, so the expected
+The fixture uses ordinary non-teammate NPCs. Its configuration enables
+`player` and `otherNPCs`, disables `companions` and nutrition, and uses
+the distributed matrices, rates and profiles. Both fixtures are male, so the expected
 profile is the configured HIMBO. The native CLI computes neutral and one-submission
 results. The arbitrary zero oracle day is valid only for a fresh game/fixture
 that remains within initial regional grace; use a fresh pinned fixture/save and

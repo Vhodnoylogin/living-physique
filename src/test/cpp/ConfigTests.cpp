@@ -1,4 +1,5 @@
 #include "living_physique/Activity.hpp"
+#include "living_physique/ActorEligibility.hpp"
 #include "living_physique/Config.hpp"
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -51,6 +52,61 @@ void rejected(const auto& change) {
     bool failed = false;
     try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
     check(failed, "Invalid config must be rejected");
+}
+void actorSwitchCompatibility() {
+    using Json = nlohmann::json;
+    struct Case { Json actors; bool player, companions, otherNPCs; };
+    const Case cases[]{
+        {Json::object(), true, false, false},
+        {{{"allNPCs", true}}, true, true, true},
+        {{{"allNPCs", true}, {"companions", false}}, true, true, true},
+        {{{"allNPCs", false}, {"companions", true}}, true, true, false},
+        {{{"allNPCs", false}}, true, false, false},
+        {{{"player", false}, {"companions", false}, {"otherNPCs", true}}, false, false, true},
+        {{{"player", false}, {"companions", true}, {"otherNPCs", false}}, false, true, false},
+        {{{"allNPCs", true}, {"otherNPCs", false}}, true, false, false},
+        {{{"allNPCs", true}, {"otherNPCs", false}, {"companions", true}}, true, true, false},
+        {{{"allNPCs", true}, {"otherNPCs", true}, {"companions", false}}, true, false, true},
+        {{{"allNPCs", false}, {"otherNPCs", true}, {"companions", true}}, true, true, true},
+        {{{"allNPCs", false}, {"otherNPCs", false}, {"companions", true}}, true, true, false},
+        {{{"player", true}, {"companions", false}, {"otherNPCs", false}}, true, false, false},
+    };
+    for (const auto& entry : cases) {
+        Fixture f;
+        f.edit([&](auto& j) { j["actors"] = entry.actors; });
+        const auto scope = lp::loadConfiguration(f.path).settings.actors;
+        check(scope.player == entry.player && scope.companions == entry.companions && scope.otherNPCs == entry.otherNPCs,
+            "Independent actor switches or inclusive legacy import changed");
+        check(lp::selected(scope, true, false) == entry.player && lp::selected(scope, true, true) == entry.player &&
+            lp::selected(scope, false, true) == entry.companions && lp::selected(scope, false, false) == entry.otherNPCs,
+            "Imported switches do not select exactly one actor category");
+    }
+    for (const auto* key : {"player", "companions", "otherNPCs", "allNPCs"}) {
+        for (const auto& value : {Json(0), Json(1), Json("true"), Json(nullptr), Json::array(), Json::object()}) {
+            rejected([&](auto& j) { j["actors"][key] = value; });
+        }
+    }
+}
+void unresolvedIndependentNPCSelection() {
+    using Eligibility = lp::ActorEligibility;
+    for (const bool admissionActive : {false, true}) {
+        const auto eligible = admissionActive ? Eligibility::active : Eligibility::suspended;
+        for (const bool companions : {false, true}) {
+            for (const bool others : {false, true}) {
+                check(lp::unresolvedNPCEligibility(companions, others, true, admissionActive) ==
+                    (companions ? eligible : Eligibility::excluded), "Known unloaded companion uses only companion switch");
+                check(lp::unresolvedNPCEligibility(companions, others, false, admissionActive) ==
+                    (others ? eligible : Eligibility::excluded), "Known unloaded incidental NPC uses only other-NPC switch");
+            }
+        }
+        check(lp::unresolvedNPCEligibility(false, false, std::nullopt, admissionActive) == Eligibility::excluded,
+            "Unknown NPC is excluded when both categories are disabled");
+        check(lp::unresolvedNPCEligibility(true, true, std::nullopt, admissionActive) == eligible,
+            "Unknown NPC preserves existing admission only when both categories are enabled");
+        check(lp::unresolvedNPCEligibility(true, false, std::nullopt, admissionActive) == Eligibility::suspended &&
+            lp::unresolvedNPCEligibility(false, true, std::nullopt, admissionActive) == Eligibility::suspended,
+            "Unknown NPC role cannot select a single enabled category or discard its history");
+    }
 }
 void movementCaptureTransitions() {
     // The runtime shares this stateful capture path across the player,
@@ -162,11 +218,13 @@ int main() {
         rejected([](auto& j) { j["nutrition"]["basalPerDay"] = -1; });
         rejected([](auto& j) { j["nutrition"]["foodPortion"] = 1001; });
         rejected([](auto& j) { j["nutrition"]["calories"] = 1; });
+        actorSwitchCompatibility();
+        unresolvedIndependentNPCSelection();
         {
             Fixture f;
             f.edit([](auto& j) { j.erase("actors"); j.erase("scheduling"); });
             const auto settings = lp::loadConfiguration(f.path).settings;
-            check(settings.actors.player && !settings.actors.companions && !settings.actors.allNPCs,
+            check(settings.actors.player && !settings.actors.companions && !settings.actors.otherNPCs,
                 "Legacy config preserves player-only default");
         }
         {

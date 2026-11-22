@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 namespace lp {
 enum class ActorEligibility { active, suspended, excluded };
 struct ActorEligibilityInputs {
@@ -20,5 +22,15 @@ constexpr ActorEligibility unresolvedActorEligibility(bool selected, bool admiss
     // A missing actor can keep an active clock, but cannot prove a return
     // to a supported form or otherwise reopen a paused admission boundary.
     return admissionActive ? ActorEligibility::active : ActorEligibility::suspended;
+}
+
+constexpr ActorEligibility unresolvedNPCEligibility(bool companionSelected, bool otherSelected,
+    std::optional<bool> lastObservedCompanion, bool admissionActive) noexcept
+{
+    if (lastObservedCompanion)
+        return unresolvedActorEligibility(*lastObservedCompanion ? companionSelected : otherSelected, admissionActive);
+    if (companionSelected != otherSelected)
+        return ActorEligibility::suspended;
+    return unresolvedActorEligibility(otherSelected, admissionActive);
 }
 } // namespace lp

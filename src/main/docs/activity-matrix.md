@@ -71,7 +71,7 @@ be added to JSON; doing so does not create an engine detector for them.
   in the menu is never submitted as exercise. See [the API](integration-api.md).
 
 Eligible selected living humanoids are observed while loaded. The player,
-companions and all NPCs have separate switches; all NPCs includes companions.
+companions and other NPCs have independent switches.
 Each actor has independent state, so NPC activity does not train the player.
 Unloaded actors catch up time lazily without invented actions; see
 [deferred-runtime.md](deferred-runtime.md). Skill levels, carried inventory weight,

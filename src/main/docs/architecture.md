@@ -3,9 +3,9 @@
 ## Scope and boundaries
 
 Living Physique — Activity-Driven Body Morphs is an independent multi-actor
-SKSE plugin with separate player, companion and all-NPC switches. It combines activity-dependent growth and inactivity-dependent loss
-through regional morphs. Initial form lies inside the possible range: losing
-condition can take the character below the appearance they began with.
+SKSE plugin with separate switches for the player, companions and other NPCs.
+It combines activity-dependent growth and inactivity-dependent loss through
+regional morphs. Loss of condition can take a character below its starting form.
 
 RaceMenu/SKEE remains an external provider. This product does not patch, rebuild
 or bundle RaceMenu. The background runtime and multi-actor persistence are

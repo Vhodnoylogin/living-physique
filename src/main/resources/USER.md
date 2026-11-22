@@ -20,11 +20,13 @@ training. Daily regional caps limit repetitive actions. After a grace period,
 inactivity gradually reduces form below its starting level. This is condition,
 not chronological aging. Gameplay-stat penalties are not applied.
 
-The actors switches independently select player, companions and allNPCs. All NPCs
-includes companions and never implicitly enables the player. Defaults are
-player=true, companions=false, allNPCs=false. Companions are living humanoids
-marked as player teammates by the game/follower mod. Other actors are discovered
-in the loaded high-process list; no activity is invented for unseen NPCs.
+The actors switches independently select the player (`player`), companions
+(`companions`) and other NPCs (`otherNPCs`). The defaults enable the player.
+Companions are living humanoids marked as player teammates by the game or
+follower mod. The `otherNPCs` switch selects eligible NPCs outside that group.
+For older settings that omit `otherNPCs`, `allNPCs: true` enables both NPC
+groups. Other actors are discovered in the loaded high-process list.
+Unseen NPCs accumulate activity only from actual observations.
 Each actor retains its own condition and quotas. Changing cells does not reset
 tracked progress. NPCs use the configured male/female body profiles too.
 

@@ -4,7 +4,7 @@
   "actors": {
     "player": true,
     "companions": false,
-    "allNPCs": false
+    "otherNPCs": false
   },
   "scheduling": {
     "computeDelaySeconds": 2.0,

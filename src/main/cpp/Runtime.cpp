@@ -61,6 +61,17 @@ ActorEligibility eligibility(RE::Actor* actor, bool trackedHuman, const Configur
         profile != config.profiles.end() && profile->second.supported,
         trackedHuman});
 }
+ActorEligibility unresolvedEligibility(const Settings& settings, ActorId id,
+    std::optional<bool> lastObservedCompanion, bool admissionActive) {
+    if (!settings.enabled || id == playerID)
+        return unresolvedActorEligibility(settings.enabled && settings.actors.player, admissionActive);
+    return unresolvedNPCEligibility(settings.actors.companions, settings.actors.otherNPCs,
+        lastObservedCompanion, admissionActive);
+}
+ServiceClass appearanceService(ActorId id, std::optional<bool> companion) noexcept {
+    if (id == playerID) return ServiceClass::player;
+    return companion.value_or(false) ? ServiceClass::companion : ServiceClass::ordinary;
+}
 double gameDay() {
     const auto* calendar = RE::Calendar::GetSingleton();
     return calendar && calendar->gameDaysPassed ? calendar->gameDaysPassed->value : -1;
@@ -96,7 +107,8 @@ SurvivalSample survivalSample() {
 struct Runtime::Impl {
     struct View {
         std::uint32_t handle{}, baseId{};
-        bool companion{}, desired{}, force{true};
+        std::optional<bool> companion;
+        bool desired{}, force{true};
         MovementCapture movement;
         const RE::NiAVObject* root{}; // comparison token only, game thread
         const RE::NiAVObject* clearedRoot{};
@@ -224,8 +236,20 @@ struct Runtime::Impl {
         lastWarning = Clock::now();
         SKSE::log::warn("Deferred admission backpressure ({} refusals); accepted events retained", backpressure);
     }
+    void observeRole(ActorId id, View& view, bool companion) {
+        if (view.companion == companion) return;
+        if (id != playerID) {
+            if (companion) companions.insert(id); else companions.erase(id);
+        }
+        view.companion = companion;
+        const auto service = appearanceService(id, view.companion);
+        calculation.setServiceClass(id, service);
+        applications.setServiceClass(id, service);
+    }
     void requestClear(ActorId id) {
-        if (!applications.put({id, std::nullopt})) warnBackpressure();
+        const auto view = views.find(id);
+        const auto companion = view == views.end() ? std::nullopt : view->second.companion;
+        if (!applications.put({id, std::nullopt}, appearanceService(id, companion))) warnBackpressure();
     }
     void publishResults(std::size_t maximum) {
         if (publicationCursor == pendingPublication.size()) {
@@ -236,7 +260,7 @@ struct Runtime::Impl {
             auto& result = pendingPublication[publicationCursor];
             const auto view = views.find(result.id);
             if (view != views.end() && result.token == view->second.resultToken && view->second.desired &&
-                !applications.put(result)) {
+                !applications.put(result, appearanceService(result.id, view->second.companion))) {
                 // The queue has not taken this result. Retry after draining
                 // older requests, with eligibility and token checks repeated.
                 warnBackpressure();
@@ -278,11 +302,11 @@ struct Runtime::Impl {
         if (policy == ActorEligibility::excluded) requestClear(id);
     }
     void pauseIneligiblePendingActor(ActorId id, View& view, RE::Actor* actor, double day) {
+        if (actor) observeRole(id, view, actor->IsPlayerTeammate());
         (void)observeOrigin(actor);
         const auto state = calculation.state(id);
         const auto policy = actor ? eligibility(actor, state.has_value(), *config) :
-            unresolvedActorEligibility(config->settings.enabled && config->settings.actors.allNPCs,
-                state && state->active);
+            unresolvedEligibility(config->settings, id, view.companion, state && state->active);
         if (policy == ActorEligibility::active) return;
         if (!actor) invalidateOrigins(id);
         // Earlier raw receipts keep their FIFO positions and timestamps. This
@@ -301,6 +325,7 @@ struct Runtime::Impl {
         const auto id = actor->GetFormID();
         const auto baseId = actor->GetActorBase()->GetFormID();
         const auto handle = actor->GetHandle().native_handle();
+        const bool companion = actor->IsPlayerTeammate();
         auto state = calculation.state(id);
         auto found = views.find(id);
         if (state && state->baseId && state->baseId != baseId) {
@@ -327,16 +352,14 @@ struct Runtime::Impl {
             if (!actor->Is3DLoaded() || eligibility(actor, false, *config) != ActorEligibility::active) return nullptr;
             if (found == views.end() && !canTrackNewActor(id)) { warnBackpressure(); return nullptr; }
             if (!calculation.addActor(id, initialState(day), true, baseId)) { warnBackpressure(); return nullptr; }
+            calculation.setServiceClass(id, appearanceService(id, companion));
         }
         auto [it, inserted] = views.try_emplace(id);
         auto& view = it->second;
         if (inserted) tracked.push_back(id);
         view.handle = handle;
         view.baseId = baseId;
-        view.companion = actor->IsPlayerTeammate();
-        if (id != playerID) {
-            if (view.companion) companions.insert(id); else companions.erase(id);
-        }
+        observeRole(id, view, companion);
         const auto policy = eligibility(actor, true, *config);
         transition(id, view, policy, day);
         if (policy == ActorEligibility::excluded && actor->Is3DLoaded() && view.clearedRoot != actor->Get3D())
@@ -357,6 +380,7 @@ struct Runtime::Impl {
         auto& view = found->second;
         view.baseId = actor->GetActorBase()->GetFormID();
         view.handle = actor->GetHandle().native_handle();
+        observeRole(id, view, actor->IsPlayerTeammate());
         if (view.clearedRoot != actor->Get3D()) requestClear(id);
     }
     void project(ActorId id, View& view, RE::Actor* actor, SurvivalSample sample) {
@@ -403,7 +427,7 @@ struct Runtime::Impl {
         auto* view = observeIdentity(actor, day);
         if (!view || !view->desired || !usable(actor)) return;
         const auto id = actor->GetFormID();
-        const double interval = id == playerID || view->companion ? config->settings.tickSeconds :
+        const double interval = id == playerID || view->companion.value_or(false) ? config->settings.tickSeconds :
             std::max(config->settings.tickSeconds, config->settings.scheduling.npcIntervalSeconds);
         const auto seconds = std::chrono::duration<double>(now - view->observed).count();
         if (!forced && view->observed != Clock::time_point{} && seconds < interval) return;
@@ -557,6 +581,7 @@ struct Runtime::Impl {
             for (const auto& actor : loaded->actors) {
                 auto& view = views[actor.id];
                 view.baseId = actor.baseId; view.desired = actor.admissionActive;
+                if (actor.id == playerID) calculation.setServiceClass(actor.id, ServiceClass::player);
                 tracked.push_back(actor.id);
             }
             loaded.reset();
@@ -569,9 +594,9 @@ struct Runtime::Impl {
         lastCapture = Clock::time_point{};
         lastApplication = Clock::now();
         ready = true;
-        SKSE::log::info("Deferred simulation ready: {} saved actors; player={}, companions={}, allNPCs={}",
+        SKSE::log::info("Deferred simulation ready: {} saved actors; player={}, companions={}, otherNPCs={}",
             tracked.size(), config->settings.actors.player,
-            config->settings.actors.companions, config->settings.actors.allNPCs);
+            config->settings.actors.companions, config->settings.actors.otherNPCs);
     }
     // Called with mutex held by the existing configuration owner.
     bool replaceConfiguration(std::shared_ptr<const Configuration> candidate) {
@@ -596,9 +621,10 @@ struct Runtime::Impl {
                 const auto state = calculation.state(id);
                 if (!state) continue;
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-                const auto policy = actor ? eligibility(actor, true, *candidate) : unresolvedActorEligibility(
-                    candidate->settings.enabled && selected(candidate->settings.actors, id == playerID, false),
-                    state->active);
+                auto& view = views.at(id);
+                if (actor) observeRole(id, view, actor->IsPlayerTeammate());
+                const auto policy = actor ? eligibility(actor, true, *candidate) :
+                    unresolvedEligibility(candidate->settings, id, view.companion, state->active);
                 changes.push_back({id, policy == ActorEligibility::active, boundary(day, id)});
             }
             if (!calculation.setActiveBatch(changes, delay())) {
@@ -653,7 +679,7 @@ struct Runtime::Impl {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
                 observeMovementAvailability(id, actor);
                 if (actor) {
-                    if (!actor->IsPlayerTeammate()) companions.erase(id);
+                    observeRole(id, views.at(id), actor->IsPlayerTeammate());
                     if (actor->Is3DLoaded()) capture(actor, day, now);
                 }
             }
@@ -683,12 +709,9 @@ struct Runtime::Impl {
                     applications.remove(id); views.erase(id); companions.erase(id);
                     tracked[index] = tracked.back(); tracked.pop_back(); continue;
                 }
-                const bool companion = actor && actor->IsPlayerTeammate();
-                if (companion) companions.insert(id); else companions.erase(id);
-                // The narrower companion switch requires a real teammate witness.
+                if (actor) observeRole(id, view, actor->IsPlayerTeammate());
                 const auto policy = actor ? eligibility(actor, state.has_value(), *config) :
-                    unresolvedActorEligibility(config->settings.enabled && config->settings.actors.allNPCs,
-                        state && state->active);
+                    unresolvedEligibility(config->settings, id, view.companion, state && state->active);
                 transition(id, view, policy, day);
                 if (actor && actor->Is3DLoaded()) capture(actor, day, now);
             }
@@ -877,7 +900,7 @@ bool Runtime::submit(std::string name, double units, RE::FormID actor) {
     if (!actor) return report("missing actor", false);
     if (!std::isfinite(units) || units <= 0 || units > 10000) return report("invalid units", false);
     const auto& settings = impl_->config->settings;
-    if (!settings.enabled || (actor == playerID ? !settings.actors.player : !settings.actors.companions && !settings.actors.allNPCs))
+    if (!settings.enabled || (actor == playerID ? !settings.actors.player : !settings.actors.companions && !settings.actors.otherNPCs))
         return report("disabled scope", false);
     const auto configured = papyrusActivityName(settings, name);
     if (configured.empty()) return report("unknown or ambiguous name", false);
@@ -908,8 +931,8 @@ std::string Runtime::nutritionStatus(RE::FormID actor) {
         if (!state || !state->active) return "off";
     }
     const auto found = impl_->views.find(actor);
-    const bool companion = found != impl_->views.end() && found->second.companion;
-    if (!selected(impl_->config->settings.actors, actor == playerID, companion)) return "off";
+    const auto companion = found == impl_->views.end() ? std::nullopt : found->second.companion;
+    if (unresolvedEligibility(impl_->config->settings, actor, companion, true) != ActorEligibility::active) return "off";
     return std::string(nutritionSourceName(nutritionSource(impl_->config->settings.nutrition,
         actor == playerID ? impl_->playerSurvival : SurvivalSample{})));
 }
@@ -1003,7 +1026,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESHitEvent* event, RE:
     if (!impl_->ready || epoch != impl_->generation || !impl_->config || !impl_->config->settings.enabled || impl_->wasPaused)
         return RE::BSEventNotifyControl::kContinue;
     const auto& scope = impl_->config->settings.actors;
-    if (!scope.allNPCs && !scope.companions &&
+    if (!scope.otherNPCs && !scope.companions &&
         (!scope.player || (receipt.actor != playerID && receipt.target != playerID))) return RE::BSEventNotifyControl::kContinue;
     receipt.day = impl_->sessionClock.day();
     if (!impl_->stampOrigins(receipt)) return RE::BSEventNotifyControl::kContinue;
@@ -1019,7 +1042,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESEquipEvent* event, R
     if (!impl_->ready || epoch != impl_->generation || !impl_->config || !impl_->config->settings.enabled ||
         impl_->config->settings.nutrition.mode == NutritionMode::off) return RE::BSEventNotifyControl::kContinue;
     const auto& scope = impl_->config->settings.actors;
-    if (receipt.actor == playerID ? !scope.player : !scope.allNPCs && !scope.companions) return RE::BSEventNotifyControl::kContinue;
+    if (receipt.actor == playerID ? !scope.player : !scope.otherNPCs && !scope.companions) return RE::BSEventNotifyControl::kContinue;
     receipt.day = impl_->sessionClock.day();
     if (!impl_->stampOrigins(receipt)) return RE::BSEventNotifyControl::kContinue;
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();

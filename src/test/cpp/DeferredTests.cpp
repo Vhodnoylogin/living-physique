@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #ifdef _WIN32
@@ -374,6 +375,55 @@ Json processMemory() {
     return nullptr;
 }
 double percentile(std::vector<double> values, double quantile) { std::sort(values.begin(), values.end()); return values[static_cast<std::size_t>((values.size() - 1) * quantile)]; }
+void foregroundReadyService(const lp::Configuration& config) {
+    lp::Deferred queue({.calculationPaused = true, .reservePlayer = true});
+    constexpr lp::ActorId player = lp::playerActorId, companion = 42, firstNPC = 0x1000;
+    const auto body = std::make_shared<const lp::Profile>(config.profiles.at("himbo"));
+    for (auto id = firstNPC; id < firstNPC + 4095; ++id)
+        check(queue.addActor(id, lp::initialState(0)) && queue.requestProjection(id, body, false, 1, 0ms), "Ready NPC backlog");
+    for (const auto id : {companion, player})
+        check(queue.addActor(id, lp::initialState(0)) && queue.requestProjection(id, body, false, 1, 0ms), "Ready foreground behind NPCs");
+    queue.setCalculationPaused(false); check(queue.waitIdle(10s), "Ready backlog settles");
+    const auto checkpoint = lp::encodeDeferred(queue.snapshot());
+    check(queue.setServiceClass(player, lp::ServiceClass::player) &&
+        queue.setServiceClass(companion, lp::ServiceClass::companion), "Classify already-ready foreground");
+    check(!queue.setServiceClass(999, lp::ServiceClass::player) &&
+        !queue.setServiceClass(firstNPC, static_cast<lp::ServiceClass>(99)), "Invalid ready class refused");
+    const auto first = queue.takeResults(2);
+    check(first.size() == 2 && first[0].id == player && first[1].id == companion && queue.stats().results == 4095,
+        "Foreground publication bypasses NPC backlog within the existing count limit");
+    std::set<lp::ActorId> ordinary;
+    std::uint64_t token = 1;
+    for (unsigned pass = 0; pass < 12; ++pass) {
+        ++token;
+        check(queue.requestProjection(player, body, false, token, 0ms) &&
+            queue.requestProjection(companion, body, false, token, 0ms) && queue.waitIdle(5s), "Continuous foreground publication");
+        const auto result = queue.takeResults(1);
+        check(result.size() == 1, "One-item publication remains bounded");
+        if (result[0].id >= firstNPC) check(ordinary.insert(result[0].id).second, "Ordinary publication repeats");
+    }
+    check(ordinary.size() == 4 && *ordinary.begin() == firstNPC, "Ordinary publication progresses with continuous foreground");
+    check(lp::encodeDeferred(queue.snapshot()) == checkpoint, "Output service never changes durable state/history");
+
+    queue.clear();
+    for (const auto id : {lp::ActorId{1}, lp::ActorId{2}, player}) {
+        check(queue.addActor(id, lp::initialState(0)) && queue.requestProjection(id, body, false, 1, 0ms) && queue.waitIdle(5s), "Default FIFO source");
+    }
+    const auto fifo = queue.takeResults(3);
+    check(fifo.size() == 3 && fifo[0].id == 1 && fifo[1].id == 2 && fifo[2].id == player,
+        "Old callers retain ordinary FIFO, including player ID without a role witness");
+    check(queue.setServiceClass(player, lp::ServiceClass::player) && queue.requestProjection(player, body, false, 2, 0ms) &&
+        queue.requestProjection(1, body, false, 2, 0ms) && queue.waitIdle(5s), "Restoration source");
+    auto saved = queue.snapshot();
+    check(queue.restore(saved), "Restore resets ready role state");
+    check(queue.setServiceClass(1, lp::ServiceClass::companion) && queue.setServiceClass(player, lp::ServiceClass::player), "Restore accepts fresh role witnesses");
+    check(queue.requestProjection(1, body, false, 3, 0ms) && queue.requestProjection(player, body, false, 3, 0ms) && queue.waitIdle(5s), "Fresh restored results");
+    const auto restored = queue.takeResults(1);
+    check(restored.size() == 1 && restored[0].id == player, "Restore resets lane cursor before fresh player publication");
+    check(queue.renewActor(1) && queue.removeActor(player), "Priority actor retirement");
+    check(queue.takeResults(8).empty() && queue.stats().results == 0, "Retirement removes ready lane entries");
+}
+
 Json benchmark(const lp::Configuration& config) {
     Json reports = Json::array();
     for (const unsigned actors : {1u, 16u, 256u, 4096u}) {
@@ -472,9 +522,10 @@ int main(int argc, char** argv) {
             const auto report = benchmark(config); std::ofstream output(argv[2]); check(static_cast<bool>(output), "benchmark report open failed");
             output << report.dump(2) << '\n'; check(static_cast<bool>(output), "benchmark report write failed"); std::cout << report.dump(2) << '\n'; return 0;
         }
+        foregroundReadyService(config);
         exactSequentialAndProfiles(config); inflightSaveAndLoad(); sessionTransitionsAndRetirement();
         projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); atomicOrdinaryAdmission(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
-        std::cout << "Deferred: 9 groups passed; 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
+        std::cout << "Deferred: 10 groups passed; bounded foreground publication, 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "Deferred test failure: " << e.what() << '\n'; return 1; }
 }

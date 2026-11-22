@@ -27,7 +27,8 @@ python src/test/python/prepare_live_acceptance.py --template <current-owned-scen
 
 Install only the generated `configuration/settings.json` and four profiles into
 a separately copied test profile. The settings are taken from production source
-and override `actors` to player=false, companions=false, allNPCs=true. Only the
+and override `actors` to player=false, companions=false, otherNPCs=true. Both
+fixture actors belong to the ordinary NPC scope. Only the
 nutrition case also overrides nutrition.mode to standalone. Production settings
 remain unchanged. The existing arms-only exact-zero fixture is incompatible with
 these plans because it omits stock activities and regional/nutrition mappings.

@@ -6,6 +6,7 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 void check(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
@@ -184,11 +185,76 @@ void pendingReceiptDoesNotMoveDurableOffCutoff()
     }
 }
 }
+void foregroundApplicationService()
+{
+    constexpr lp::ActorId player = 0x14, companion = 42, firstNPC = 0x1000;
+    lp::MorphQueue queue(4097);
+    for (lp::ActorId id = firstNPC; id < firstNPC + 4095; ++id)
+        check(queue.put({id, {}}), "Foreground backlog registration");
+    check(queue.put({companion, {}}, lp::ServiceClass::companion) &&
+        queue.put({player, {}}, lp::ServiceClass::player), "Foreground requests behind NPC backlog");
+    std::vector<lp::ActorId> served;
+    auto apply = [&](const auto& request) { served.push_back(request.id); return lp::ApplyDisposition::applied; };
+    const auto first = queue.drain(2, 32, 1, [] { return 0.; }, apply);
+    check(first.applied == 2 && first.checked == 2 && served == std::vector<lp::ActorId>{player, companion},
+        "Player and companion bypass ordinary backlog without raising pass limits");
+    std::set<lp::ActorId> ordinary;
+    for (unsigned pass = 0; pass < 12; ++pass) {
+        check(queue.put({player, {}}, lp::ServiceClass::player) &&
+            queue.put({companion, {}}, lp::ServiceClass::companion), "Continuous foreground coalescing");
+        served.clear();
+        const auto drained = queue.drain(1, 1, 1, [] { return 0.; }, apply);
+        check(drained.checked == 1 && drained.applied == 1, "One-item service budget remains bounded");
+        for (const auto id : served) if (id >= firstNPC) check(ordinary.insert(id).second, "Ordinary FIFO item applied twice");
+    }
+    check(ordinary.size() == 4 && *ordinary.begin() == firstNPC, "Continuous foreground preserves regular ordinary progress");
+
+    queue.clear(); served.clear();
+    check(queue.put({1, {}}) && queue.put({2, {}}) && queue.put({player, {}}), "Default ordinary queue");
+    queue.drain(3, 3, 1, [] { return 0.; }, apply);
+    check(served == std::vector<lp::ActorId>{1, 2, player}, "Unclassified callers retain original FIFO");
+    queue.put({1, {}}); queue.put({2, {}}); queue.put({player, {}});
+    check(queue.setServiceClass(player, lp::ServiceClass::player), "Reclassify an already pending actor");
+    check(!queue.setServiceClass(999, lp::ServiceClass::player) &&
+        !queue.setServiceClass(1, static_cast<lp::ServiceClass>(99)), "Invalid reclassification is refused");
+    served.clear(); queue.drain(1, 1, 1, [] { return 0.; }, apply);
+    check(served == std::vector<lp::ActorId>{player}, "Reclassification moves pending request without extra work");
+
+    queue.clear(); served.clear();
+    queue.put({player, {}}, lp::ServiceClass::player); queue.put({companion, {}}, lp::ServiceClass::companion);
+    queue.put({firstNPC, {}});
+    double clock = 0;
+    auto slow = [&](const auto& request) { served.push_back(request.id); clock += 2; return lp::ApplyDisposition::applied; };
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        const auto drained = queue.drain(9, 9, 1, [&] { return clock; }, slow);
+        check(drained.checked == 1 && drained.applied == 1, "Time cutoff retains lane cursor across passes");
+    }
+    check(served == std::vector<lp::ActorId>{player, companion, firstNPC}, "Time cutoffs cannot restart foreground priority forever");
+
+    queue.clear(); served.clear();
+    queue.put({player, {}}, lp::ServiceClass::player); queue.put({firstNPC, {}}); queue.put({firstNPC+1, {}});
+    const auto deferred = queue.drain(3, 3, 1, [] { return 0.; }, [&](const auto& request) {
+        served.push_back(request.id);
+        return request.id == player ? lp::ApplyDisposition::defer : lp::ApplyDisposition::applied;
+    });
+    check(deferred.checked == 3 && deferred.applied == 2 && served == std::vector<lp::ActorId>{player, firstNPC, firstNPC+1},
+        "Deferred foreground is checked at most once per pass and does not starve NPCs");
+    queue.clear(); served.clear();
+    queue.put({player, {}}, lp::ServiceClass::player); queue.put({companion, {}}, lp::ServiceClass::companion);
+    bool threw = false;
+    try { queue.drain(1, 1, 1, [] { return 0.; }, [](const auto&) -> lp::ApplyDisposition { throw std::runtime_error("controlled callback"); }); }
+    catch (const std::runtime_error&) { threw = true; }
+    check(threw && queue.size() == 2, "Throwing priority callback retains requests");
+    queue.drain(1, 1, 1, [] { return 0.; }, apply);
+    check(served == std::vector<lp::ActorId>{player}, "Throwing callback preserves next service turn");
+}
+
 int main() {
     try {
         temporaryFormSuspensionRetainsHistory();
         unresolvedScopeRetainsActiveClockAndHonorsOff();
         pendingReceiptDoesNotMoveDurableOffCutoff();
+        foregroundApplicationService();
         lp::SessionClock calendar;
         check(!calendar.observe(-1), "Unavailable engine calendar is skipped");
         check(calendar.observe(1) == 1, "Initial game day");
@@ -204,8 +270,9 @@ int main() {
         for (unsigned mask = 0; mask < 8; ++mask) {
             const lp::ActorSelection scope{bool(mask & 1), bool(mask & 2), bool(mask & 4)};
             check(lp::selected(scope, true, false) == bool(mask & 1), "Player independent");
+            check(lp::selected(scope, true, true) == bool(mask & 1), "Player wins over companion classification");
             check(lp::selected(scope, false, false) == bool(mask & 4), "Incidental NPC selection");
-            check(lp::selected(scope, false, true) == bool(mask & 6), "All NPCs includes companions");
+            check(lp::selected(scope, false, true) == bool(mask & 2), "Companion selection independent of other NPCs");
         }
         lp::MorphQueue queue;
         for (std::uint32_t id = 1; id <= 4096; ++id) check(queue.put({id, {}}), "Bounded queue admission");

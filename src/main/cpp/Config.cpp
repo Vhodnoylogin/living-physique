@@ -133,8 +133,15 @@ Settings settings(const Json& data) {
         for (const auto& [key, value] : actors.items()) {
             if (key == "player") s.actors.player = value.get<bool>();
             else if (key == "companions") s.actors.companions = value.get<bool>();
-            else if (key == "allNPCs") s.actors.allNPCs = value.get<bool>();
+            else if (key == "otherNPCs") s.actors.otherNPCs = value.get<bool>();
+            else if (key == "allNPCs") (void)value.get<bool>();
             else require(false, "Unknown actor switch: " + key);
+        }
+        // Old allNPCs was inclusive. An explicit independent switch opts into
+        // the new categories; still validate an unused legacy value above.
+        if (!actors.contains("otherNPCs") && actors.value("allNPCs", false)) {
+            s.actors.companions = true;
+            s.actors.otherNPCs = true;
         }
     }
     if (data.contains("scheduling")) {

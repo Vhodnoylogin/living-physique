@@ -16,10 +16,10 @@ Regions activityCoefficients(const Activity& activity) noexcept;
 struct ActorSelection {
     bool player{true};
     bool companions{};
-    bool allNPCs{};
+    bool otherNPCs{};
 };
 constexpr bool selected(const ActorSelection& scope, bool player, bool companion) noexcept {
-    return player ? scope.player : scope.allNPCs || (scope.companions && companion);
+    return player ? scope.player : companion ? scope.companions : scope.otherNPCs;
 }
 struct Scheduling {
     double computeDelaySeconds{2.0};

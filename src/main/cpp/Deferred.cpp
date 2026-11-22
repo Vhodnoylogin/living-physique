@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
-#include <deque>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -166,6 +165,8 @@ struct Deferred::Impl {
         bool includeNutrition{};
         std::uint64_t token{}, projectionRevision{};
         bool scheduled{}, inFlight{}, ready{};
+        ServiceClass service{ServiceClass::ordinary};
+        ServiceOrder<ActorId>::Position readyPosition;
         Clock::time_point retryAfter{Clock::time_point::min()};
         Due::iterator due;
         std::unique_ptr<DeferredResult> result;
@@ -295,7 +296,7 @@ struct Deferred::Impl {
             const bool publish = prepared && current.projectionRevision == projectionRevision;
             if (success && publish && !current.ready) {
                 // This is the last allocation before committing the prefix.
-                try { ready.push_back(id); }
+                try { current.readyPosition = ready.push(id, current.service); }
                 catch (const std::bad_alloc&) { success = false; }
             }
             if (!success) {
@@ -329,7 +330,7 @@ struct Deferred::Impl {
     std::condition_variable cv;
     std::unordered_map<ActorId, Record> actors;
     Due due;
-    std::deque<ActorId> ready;
+    ServiceOrder<ActorId> ready;
     std::vector<DeferredCommand> batch; // reserved before the worker starts, owned by that worker
     std::size_t pending{}, inFlight{};
     std::uint64_t generation{}, incarnation{}, commands{}, jobs{}, rejected{}, stale{}, workerFailures{};
@@ -535,6 +536,15 @@ std::optional<DeferredState> Deferred::state(ActorId id) const {
     return DeferredState{actor.checkpoint.state, actor.checkpoint.baseId, actor.checkpoint.admissionActive, actor.incarnation, actor.revision,
         actor.checkpoint.pending.size() + static_cast<std::size_t>(actor.checkpoint.pendingPause.has_value()), tailDay(actor.checkpoint)};
 }
+bool Deferred::setServiceClass(ActorId id, ServiceClass service) {
+    if (!validServiceClass(service)) return false;
+    std::scoped_lock lock(impl_->mutex);
+    const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
+    auto& actor = found->second;
+    if (actor.ready) impl_->ready.reclassify(actor.readyPosition, actor.service, service);
+    actor.service = service;
+    return true;
+}
 std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
     static_assert(std::is_nothrow_move_assignable_v<DeferredResult>);
     std::vector<DeferredResult> result;
@@ -542,7 +552,8 @@ std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
     catch (const std::bad_alloc&) { return result; }
     std::scoped_lock lock(impl_->mutex);
     while (result.size() < maximum && !impl_->ready.empty()) {
-        const auto found = impl_->actors.find(impl_->ready.front());
+        const auto next = *impl_->ready.front();
+        const auto found = impl_->actors.find(next.id);
         if (found != impl_->actors.end() && found->second.ready) {
             auto& actor = found->second;
             if (actor.result && actor.result->token == actor.token && actor.checkpoint.admissionActive) {
@@ -555,7 +566,8 @@ std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
             actor.ready = false;
             actor.result.reset();
         }
-        impl_->ready.pop_front();
+        impl_->ready.erase(next.position, next.service);
+        impl_->ready.serviced(next.service);
     }
     return result;
 }
@@ -571,14 +583,17 @@ bool Deferred::renewActor(ActorId id) {
     actor.incarnation = ++impl_->incarnation;
     actor.inFlight = false;
     actor.profile.reset(); actor.includeNutrition = false; actor.token = 0; ++actor.projectionRevision;
-    actor.result.reset(); actor.ready = false; std::erase(impl_->ready, id);
+    actor.result.reset();
+    if (actor.ready) impl_->ready.erase(actor.readyPosition, actor.service);
+    actor.ready = false;
     impl_->cv.notify_all(); return true;
 }
 bool Deferred::removeActor(ActorId id) {
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
     if (found->second.scheduled) impl_->due.erase(found->second.due);
-    impl_->pending -= found->second.checkpoint.pending.size() + static_cast<std::size_t>(found->second.checkpoint.pendingPause.has_value()); impl_->actors.erase(found);
-    std::erase(impl_->ready, id); impl_->cv.notify_all(); return true;
+    impl_->pending -= found->second.checkpoint.pending.size() + static_cast<std::size_t>(found->second.checkpoint.pendingPause.has_value());
+    if (found->second.ready) impl_->ready.erase(found->second.readyPosition, found->second.service);
+    impl_->actors.erase(found); impl_->cv.notify_all(); return true;
 }
 DeferredCheckpoint Deferred::snapshot() const {
     DeferredCheckpoint checkpoint; std::scoped_lock lock(impl_->mutex); checkpoint.actors.reserve(impl_->actors.size());

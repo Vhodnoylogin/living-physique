@@ -1,8 +1,8 @@
 # Fresh actor scope matrix
 
-The three switches are `player`, `companions` and `allNPCs`. The all-NPC
-scope includes companions and is independent of the player. A companion is a
-living humanoid reported by the engine as a player teammate.
+The independent switches are `player`, `companions` and `otherNPCs`. A
+companion is a living humanoid reported by the engine as a player teammate.
+An ordinary NPC belongs to the `otherNPCs` scope.
 
 Use an owned fresh save with the player, a recruited humanoid companion and
 an ordinary persistent NPC present in the same quiet cell. Pin the save pair,
@@ -17,14 +17,17 @@ actor have separate retention/cleanup checks.
 Prepare overlays with the current source resources. The fixture JSON has a
 canonical hex cell FormID in `cell` and three `actors` entries named
 `player`, `companion` and `npc`, each with `reference` and `base`.
-`scope-XYZ` encodes player, companions and allNPCs in that order.
+`scope-XYZ` encodes player, companions and other NPCs in that order. In
+`scope-001` only the ordinary NPC is selected. In `scope-101` the player
+and the ordinary NPC are selected.
 
 ```powershell
 python src/test/python/actor_scope_matrix.py --resources src/main/resources --fixture <fixture.json> --output <external-staging-directory>
 ```
 
 For each separate owned attempt, retain the settings file hash and the LP
-startup log line with the actual switches and zero saved actors. Independently
+startup log line with the actual `player=`, `companions=` and `otherNPCs=`
+values and zero saved actors. Independently
 observe each exact actor through the already-available DevBench
 `inspect kind=refs`, before and after capturing the LP actor through its
 `inspect kind=living_physique_actor` test extension. Confirm both NPC roles by
@@ -37,6 +40,11 @@ Each `scope-XYZ.json` capture contains `settingsSha256`, `startupLine` and
 engine observations and the raw LP `readback`. Rerun the command with
 `--captures <capture-directory>` to compare all eight runs. A missing or
 unloaded NPC cannot count as a successful switch-off observation.
+
+The comparator can also read an archived `allNPCs=` startup line when it
+receives the original legacy settings and their checksum. In those settings,
+`allNPCs: true` covered both NPC groups. Current matrix generation emits
+`otherNPCs` and uses the independent expectations above.
 
 ## Compare the applied workload across all three roles
 

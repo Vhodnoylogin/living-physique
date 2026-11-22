@@ -32,14 +32,14 @@ that training has already happened. Full inbox, disabled relevant scope, unknown
 activity, invalid units or an uninitialized/changing session returns false.
 Do not retry a successful submission while waiting for its visible result.
 
-At the game-task boundary, the actor must be a living, loaded humanoid and
-selected by the independent player/companion/all-NPC switches. A companion-only
-configuration may initially queue an NPC receipt and later reject it if the
-actual actor is not a player teammate. Excluded/deleted/unloaded actors do not
-receive invented training. An integration cannot enable a group or bypass the
-regional quota. Accepted numerical commands retain their original rules and day
-through queue delays and save/load. Default calculation delay is 2 seconds;
-morph application is a separate budgeted queue.
+At the game-task boundary, the actor must be a living, loaded humanoid in a
+selected group. The player, companions and other NPCs have independent switches.
+The callback uses the actor's cached eligible identity and the game task
+rechecks the role. A role change can make a pending receipt ineligible.
+Integrations remain subject to actor selection and regional quotas.
+Accepted numerical commands retain their original rules and day through queue
+delays and save/load. The default calculation delay is 2 seconds. Morph
+application uses a separate budgeted queue.
 
 Report completed actions, never time merely spent at a workstation. For example:
 

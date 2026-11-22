@@ -32,7 +32,7 @@ def main() -> None:
     resources = root / "src/main/resources"
     settings_path = resources / "settings.json"
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    settings["actors"] = {"player": True, "companions": False, "allNPCs": True}
+    settings["actors"] = {"player": True, "companions": False, "otherNPCs": True}
     settings["nutrition"]["mode"] = "off"
     profile_paths = sorted((resources / "profiles").glob("*.json"))
     profiles = [json.loads(path.read_text(encoding="utf-8")) for path in profile_paths]

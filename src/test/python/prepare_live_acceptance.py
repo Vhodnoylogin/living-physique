@@ -136,7 +136,8 @@ def main() -> None:
         "saveStem", "essSha256", "skseSha256")):
         raise ValueError("The current fixture must declare exact original save inputs")
     settings = json.loads((ROOT / "src/main/resources/settings.json").read_bytes())
-    settings["actors"] = dict(player=False, companions=False, allNPCs=True)
+    actors = dict(player=False, companions=False, otherNPCs=True)
+    settings["actors"] = actors
     profiles = [json.loads(path.read_bytes()) for path in sorted((ROOT / "src/main/resources/profiles").glob("*.json"))]
     profiles = [profile for profile in profiles if profile["supported"]]
     config = dict(settings=settings, profiles=profiles)
@@ -238,7 +239,7 @@ def main() -> None:
         sourceTemplate=str(arguments.template), templateSha256=hashlib.sha256(arguments.template.read_bytes()).hexdigest(),
         nativeCli=str(arguments.native_cli), nativeCliSha256=hashlib.sha256(arguments.native_cli.read_bytes()).hexdigest(),
         stockSettingsSha256=hashlib.sha256((ROOT / "src/main/resources/settings.json").read_bytes()).hexdigest(),
-        explicitOverrides=dict(actors=dict(player=False, companions=False, allNPCs=True),
+        explicitOverrides=dict(actors=actors,
                                nutritionModeForFoodScenario="standalone"),
         scenarios={name: dict(steps=len(data["steps"]), maximumMinutes=5) for name, data in scenarios.items()},
         reviewRequired=["Verify the two current actor reference/base identities and fresh inactive fixture records",

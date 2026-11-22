@@ -1,5 +1,6 @@
 #pragma once
 #include "Config.hpp"
+#include "ServiceOrder.hpp"
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -88,6 +89,9 @@ public:
     bool requestProjection(ActorId id, std::shared_ptr<const Profile> profile,
         bool includeNutrition, std::uint64_t token,
         std::chrono::milliseconds delay = std::chrono::milliseconds{2000});
+    // Transient engine-role witness, affecting ready publication only. Durable
+    // numerical scheduling/history and old callers' ordinary FIFO are unchanged.
+    bool setServiceClass(ActorId id, ServiceClass service);
     std::optional<DeferredState> state(ActorId id) const;
     std::vector<DeferredResult> takeResults(std::size_t maximum);
     // Renew a transient engine/3D incarnation without discarding physiology or
