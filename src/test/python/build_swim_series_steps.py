@@ -9,11 +9,11 @@ from build_checkpoint_steps import PLAYER, equals
 from collect_swim_attempt import PLAYER_ARGS
 from collect_swim_movement import EXTENSION, VERSION
 from compare_live_meal import require
+from swim_morph_storage import WITNESSES, storage_request
 
 
 HOLD_DURATION = 30
 MINIMUM_ADMITTED_SECONDS = 108
-WITNESSES = ("ArmsFore", "LegsThigh", "TorsoBackSize")
 
 
 def step(name, tool, args, checks, *, timeout=15, poll=False):
@@ -76,8 +76,7 @@ def build(cell, fixture):
     # can happen while polling them; no owned reload forces the morph update.
     for name in WITNESSES:
         checks = equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"], "actor.loaded3D": True})
-        steps.append(step("applied-" + name, "platform", {"operation": "world.read", "request": {
-            "quantity": "body-morph-storage", "actor": PLAYER, "morph": name, "key": "LivingPhysique.Morphs"}},
+        steps.append(step("applied-" + name, "platform", storage_request(name),
             checks + [("morph.value", "min", 0.002 - 1e-8)], timeout=30, poll=True))
     return {"schemaVersion": 1, "name": "LP stock HIMBO swimming over four fenced segments", "cell": cell,
             "fixture": dict(fixture), "steps": steps}

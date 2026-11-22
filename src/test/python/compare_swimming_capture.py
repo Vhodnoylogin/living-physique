@@ -10,6 +10,8 @@ from compare_live_meal import number, require
 from compare_observed_activity import checkpoint, saved_player
 from compare_save_checkpoint import check_snapshot, digest, verify_pair
 from live_modes.projection_oracle import REGIONS, projection_state
+from scenario_receipts import canonical
+from swim_morph_storage import compare_storage
 from stock_pacing import exchange, read
 
 
@@ -152,6 +154,8 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
                      "same process, fixture and absence of other actions need independent run evidence."}
     if "minimumRequiredAdmittedSeconds" in capture:
         result["minimumRequiredAdmittedSeconds"] = capture["minimumRequiredAdmittedSeconds"]
+    if "appliedMorphStorage" in capture:
+        result["observedRaceMenuStorage"] = compare_storage(capture["appliedMorphStorage"], live["morphs"], epsilon, sign=1)
     if positive_reserve:
         nutrition = config["settings"]["nutrition"]
         expected_cost = workout["effects"]["nutrition"]["energyPortions"] / (
@@ -183,6 +187,14 @@ def main():
     paths = (args.captures, args.native, args.inspector, evidence, *config_files, *pairs["before"], *pairs["after"])
     pins = {str(path.resolve()): digest(path) for path in paths}
     require(pins[str(evidence)] == capture["movement"]["evidenceSha256"], "Movement evidence changed or lacks an exact pin")
+    if "appliedMorphStorage" in capture:
+        originals = read(evidence)
+        require(canonical(originals["capture"].get("appliedMorphStorage")) == canonical(capture["appliedMorphStorage"]) and
+                bool(originals.get("acceptedStepReceipts")), "RaceMenu reads differ from the collected original attempts")
+        for path, expected in originals["inputs"].items():
+            path = str(Path(path).resolve())
+            require(pins.setdefault(path, expected) == expected and digest(Path(path)) == expected,
+                    "A collected original RaceMenu or attempt input changed")
     config = {"settings": read(config_files[0]), "profiles": [read(path) for path in config_files[1:]]}
     decoded = {}
     for key, (ess, skse) in pairs.items():

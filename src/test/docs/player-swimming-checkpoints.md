@@ -265,10 +265,33 @@ The fixture descriptor supplies `cell` and a `fixture` object with `saveStem`,
 `essSha256` and `skseSha256`. Use a checked stationary afloat save that gives the
 player sufficient room in both directions. The final three RaceMenu storage
 reads run after the attempt bracket and verify ordinary writes of `ArmsFore`,
-`LegsThigh` and `TorsoBackSize`. They do not use a reload. For below-start
-coverage after this dose, separately establish a normal exit, safe wait location
-and four quiet 24-hour waits with independent clock checks. A measured negative
-value must then be visible on the same owned key and in a matched game image.
+`LegsThigh` and `TorsoBackSize`. The collector binds their original
+`NiOverride.GetBodyMorph` calls and observer snapshots to the accepted request
+attempts, and excludes other writes and reloads in this interval. The Workbench
+compares each value to the native projection within the configured application
+deadband.
+
+### Four quiet days from an owned dry trained save
+
+Establish an ordinary exit to a dry same-character location where Skyrim
+permits waiting. Keep witnesses of the exit and record a separate owned
+post-exit ESS/SKSE pair. The active checkpoint is afloat. The idle subject
+requires the dry pair and verifies that loading it reaches the declared cell
+directly. Include the dry co-save's effective day from
+`living-physique-cosave-inspect --player-replay` as `fixtureDay` alongside
+`cell` and `fixture` in the idle descriptor. If the inspector reports queued
+standalone advances, use the last such command's day.
+
+`build_swim_idle_steps.py --fixture <dry-fixture.json> --output <scenario.json>`
+builds four independent 24-hour native waits. The cache checks poll through
+the day's minimum so a worker snapshot from before an elapsed wait cannot
+satisfy the check. Exact calendars still come from the engine. Use
+`collect_swim_idle.py --help` for the executor archive, original attempt,
+dry pair, signed RaceMenu storage comparison and native replay inputs.
+`--swim-skse` additionally compares the dry state to passive continuation
+from the supplied earlier co-save. Keep the original swim attempt and the
+ordinary exit witnesses with this comparison. Visual confirmation uses a
+matched game image from each achieved state.
 
 ### Optional positive-reserve expenditure evidence
 

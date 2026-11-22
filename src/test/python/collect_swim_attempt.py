@@ -18,6 +18,7 @@ from compare_save_checkpoint import digest
 from compare_swimming_capture import continuous_scene_days
 from scenario_receipts import accepted_response, canonical
 from swim_fenced_hold import RECEIPT_REVISION
+from swim_morph_storage import STORAGE_READS, WITNESSES, verify_storage
 from swim_save_evidence import LEGACY_SAVE_BASIS as SAVE_BASIS, verify_owned_save
 
 
@@ -52,7 +53,7 @@ def verify_inspect_admission(state, game, generation, modules):
     return admission
 
 
-def reject_extra_actions(journal, hold_edges, native_saves):
+def reject_extra_actions(journal, hold_edges, native_saves, *, storage_reads=False):
     for line, row in journal:
         if row.get("kind") not in {"tool", "tool-error"}:
             continue
@@ -61,7 +62,11 @@ def reject_extra_actions(journal, hold_edges, native_saves):
             require(action in {"down", "up"} and line in hold_edges, "Unlisted native input in the swim attempt interval")
         if tool == "game" and action != "list":
             require(action == "save" and line in native_saves, "Unlisted native game operation in the swim attempt interval")
-        require(tool not in {"driver", "papyrus", "console"} and (tool != "menu" or action == "list"),
+        if tool == "papyrus":
+            args = row["args"]
+            require(storage_reads and action == "call" and (args.get("script"), args.get("function")) in STORAGE_READS,
+                    "Unlisted Papyrus operation in the swim attempt interval")
+        require(tool not in {"driver", "console"} and (tool != "menu" or action == "list"),
                 "Unlisted game mutation in the swim attempt interval")
 
 
@@ -143,12 +148,16 @@ def collect(manifest_path):
 
     receipt_contexts = {}
 
+    def load_accepted(index):
+        response, context, receipt_path, response_path = accepted_response(state_path.parent, state, index, read_original)
+        receipt_contexts[index] = {"context": context, "receipt": str(receipt_path), "response": str(response_path)}
+        return response, context
+
     def receipt_context(index, result):
         if not modern:
             return None
-        response, context, receipt_path, response_path = accepted_response(state_path.parent, state, index, read_original)
+        response, context = load_accepted(index)
         require(same(response, result), "Original scenario receipt response differs from the chosen checkpoint")
-        receipt_contexts[index] = {"context": context, "receipt": str(receipt_path), "response": str(response_path)}
         return context
 
     physical_rows = movement["originalJournalRows"]
@@ -291,6 +300,32 @@ def collect(manifest_path):
         capture[key].update(ess=str(pair[0]), skse=str(pair[1]))
     if modern:
         reject_extra_actions(interval, hold_edges, native_saves)
+    if series and any(step["name"].startswith("applied-") for step in scenario["steps"]):
+        # The subject's ordinary writes are read after the observation bracket.
+        # Any intervening reload or setter invalidates the storage evidence.
+        storage_rows = {}
+        first = positions["outerAfter"]["stepIndex"] + 1
+        previous_line = positions["outerAfter"]["resultLine"]
+        for index, name in enumerate(WITNESSES, first):
+            require(index < len(scenario["steps"]), "Missing complete RaceMenu storage read sequence")
+            step = scenario["steps"][index]
+            require(step["name"] == "applied-" + name and step["tool"] == "platform" and bool(step.get("assert")),
+                    "Unexpected step in the post-swim RaceMenu storage sequence")
+            start, end = phase(step)
+            require(previous_line < start, "RaceMenu storage read escaped its scenario phase")
+            result, context = load_accepted(index)
+            phase_rows = [(line, row) for line, row in journal if start < line < end]
+            line, row = verify_storage(phase_rows, context, step["args"], result, name,
+                                       movement["actor"]["runtimeHandle"])
+            reject_extra_actions([(n, item) for n, item in journal if previous_line < n <= line], set(), set(),
+                                 storage_reads=True)
+            retain(line, row)
+            storage_rows[name] = row
+            positions[step["name"]] = {"stepIndex": index, "phaseLine": start, "resultLine": line, "phaseEnd": end}
+            previous_line = line
+        require(len({canonical(row["result"]["incarnation"]) for row in storage_rows.values()}) == 1,
+                "Post-swim storage reads crossed a native player load")
+        capture["appliedMorphStorage"] = storage_rows
     require(tags[0] != tags[1] and all(not paths["before"+ext].samefile(paths["after"+ext]) for ext in ("Ess", "Skse")),
             "Before and after must be distinct owned save tags and file pairs")
     require(all(digest(Path(path)) == expected for path, expected in inputs.items()), "An original changed during attempt collection")

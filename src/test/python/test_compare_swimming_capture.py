@@ -8,6 +8,8 @@ from unittest.mock import patch
 from compare_swimming_capture import continuous_scene_days, positive_reserve_comparison, swim_seconds
 from live_modes.projection_oracle import REGIONS
 from stock_pacing import ROOT, exchange, read
+from swim_morph_storage import WITNESSES, storage_request
+from build_checkpoint_steps import PLAYER
 
 
 class SwimmingCaptureTests(unittest.TestCase):
@@ -135,6 +137,14 @@ class PositiveReserveProjectionTests(unittest.TestCase):
         self.assertEqual(compare({**capture, "minimumRequiredAdmittedSeconds": 108}, *args[1:])["minimumRequiredAdmittedSeconds"], 108)
         with self.assertRaisesRegex(ValueError, "admitted-time coverage floor"):
             compare({**capture, "minimumRequiredAdmittedSeconds": 121}, *args[1:])
+        storage = {name: {"kind": "tool", "tool": "platform", "args": storage_request(name),
+                          "result": {"actor": {**PLAYER, "loaded3D": True},
+                                     "morph": {"value": latest["morphs"][name] - .001}}} for name in WITNESSES}
+        report = compare({**capture, "appliedMorphStorage": storage}, *args[1:])
+        self.assertEqual(set(report["observedRaceMenuStorage"]), set(WITNESSES))
+        storage["ArmsFore"]["result"]["morph"]["value"] = .010
+        with self.assertRaisesRegex(ValueError, "application deadband"):
+            compare({**capture, "appliedMorphStorage": storage}, *args[1:])
 
 
 if __name__ == "__main__":

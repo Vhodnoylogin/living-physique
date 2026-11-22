@@ -5,7 +5,9 @@ import json
 import unittest
 
 import collect_swim_attempt as attempt
+from build_checkpoint_steps import PLAYER
 from scenario_receipts import canonical
+from swim_morph_storage import WITNESSES, storage_request
 from swim_save_evidence import CELL_SAVE_BASIS
 import test_collect_fenced_swim as fenced_fixtures
 
@@ -127,4 +129,53 @@ class SwimSeriesAttemptTests(unittest.TestCase):
         self.fixture.state["inspectDependencyAdmission"]["modules"]["livingphysique.dll"]["sha256"] = "c" * 64
         self.save()
         with self.assertRaisesRegex(ValueError, "does not match the original module pin"):
+            self.collect()
+
+    def add_storage_steps(self):
+        f = self.fixture
+        for name in WITNESSES:
+            step = {"name": "applied-" + name, "tool": "platform", "args": storage_request(name), "poll": True,
+                    "assert": [{"path": "morph.value", "min": .002}]}
+            anchor = {"ok": True, "sessionId": "synthetic-native-observer", "loadGeneration": 1,
+                      "refs": [{"status": "available", "loaded3D": True, "disabled": False, "deleted": False,
+                                "identity": {"form": PLAYER["reference"], "runtimeHandle": 85, "loadGeneration": 1}}]}
+            result = {"actor": {**PLAYER, "loaded3D": True, "sex": "male"}, "morph": {"value": .004},
+                      "incarnation": {"sessionId": anchor["sessionId"], "loadGeneration": 1, "runtimeHandle": 85},
+                      "providerObservation": anchor}
+            f.scenario["steps"].append(step)
+            f.state["checks"].append({"name": step["name"], "result": "passed", "observation": result})
+            f.journal.append({"kind": "phase", "name": "scenario: " + step["name"]})
+            anchor_tool = {"kind": "tool", "tool": "inspect",
+                           "args": {"kind": "world_observer", "refs": [PLAYER["reference"]]}, "result": anchor}
+            f.journal.extend([{**anchor_tool}, {**anchor_tool},
+                              {"kind": "tool", "tool": "papyrus", "args": {"action": "call", "script": "NiOverride",
+                               "function": "GetBodyMorph", "args": [{"form": PLAYER["reference"]}, name,
+                                                                  "LivingPhysique.Morphs"]}, "result": {"returned": .004}},
+                              {**anchor_tool},
+                              {"kind": "tool", "tool": "platform", "args": step["args"], "result": result}])
+        self.save()
+        self.write_receipts()
+
+    def test_retains_actual_post_workout_racemenu_values_and_request_attempts(self):
+        self.add_storage_steps()
+        report = self.collect()
+        self.assertEqual(len(report["acceptedStepReceipts"]), 15)
+        self.assertEqual(set(report["capture"]["appliedMorphStorage"]), set(WITNESSES))
+        self.assertTrue(all(row["result"]["morph"]["value"] == .004 for row in report["capture"]["appliedMorphStorage"].values()))
+
+    def test_refuses_storage_value_with_native_response_from_an_earlier_poll(self):
+        self.add_storage_steps()
+        vm = next(row for row in self.fixture.journal if row.get("tool") == "papyrus")
+        vm["scenarioStep"]["requestAttempt"] = 0
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Missing original storage VM read"):
+            self.collect()
+
+    def test_refuses_native_morph_setter_during_any_storage_poll(self):
+        self.add_storage_steps()
+        index = next(i for i, row in enumerate(self.fixture.journal) if row.get("tool") == "papyrus")
+        self.fixture.journal.insert(index, {"kind": "tool", "tool": "papyrus", "args": {
+            "action": "call", "script": "NiOverride", "function": "SetBodyMorph"}})
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Unlisted Papyrus operation"):
             self.collect()
