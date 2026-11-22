@@ -50,6 +50,17 @@ def inventory(name, count):
                         "menu.item.ownerFormId": PLAYER["reference"], "menu.item.count": count}))
 
 
+def prepare_apple():
+    form = {"plugin": "Skyrim.esm", "localId": "064B2E"}
+    return [
+        step("verify-fixture-apple-form", "world.read", {"observation": "form.alchemy", "form": form},
+             equals({"alchemy.runtimeId": APPLE, "alchemy.food": True, "alchemy.poison": False})),
+        step("supply-one-apple-to-fixture-player", "object.perform", {
+            "action": "set_fixture_inventory_quantity", "item": form, "owner": "player", "quantityItems": 1}),
+        inventory("verify-one-apple-before-inventory", 1),
+    ]
+
+
 def transition(action, open_):
     return step(action, "input.perform", {"domain": "se-gameplay", "action": action,
                 "nativeUi": True, "actionId": f"lp-apple-{action}"},
@@ -95,8 +106,10 @@ def restored(tag, count, day, reserve, morph):
                          "actor.loaded3D": True}) + near("morph.value", morph), poll=True)]
 
 
-def build(paused, day, reserve, morph, category_flag=None):
-    return [player("baseline-lp-before-save", 0, day, 0), inventory("baseline-apple-before-save", 1),
+def build(paused, day, reserve, morph, category_flag=None, *, prepare=False):
+    fixture = prepare_apple() if prepare else []
+    initial_inventory = [] if prepare else [inventory("baseline-apple-before-save", 1)]
+    return [*fixture, player("baseline-lp-before-save", 0, day, 0), *initial_inventory,
             *saved("baseline"), *meal_menu(paused, category_flag), player("fed-lp-before-save", reserve, day, 1),
             inventory("fed-apple-before-save", 0), *saved("fed"),
             *restored("baseline", 1, day, 0, 0), *restored("fed", 0, day, reserve, morph)]
@@ -108,6 +121,7 @@ def main():
     parser.add_argument("--resources", type=Path, required=True, help="Pinned fixture settings and profiles")
     parser.add_argument("--day", type=float, required=True, help="Observed frozen fixture day")
     parser.add_argument("--skyui-category-flag", type=int, help="Observed SkyUI category containing the apple")
+    parser.add_argument("--prepare-apple", action="store_true", help="Set one apple in the owned fixture player inventory")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     resources = args.resources
@@ -125,7 +139,8 @@ def main():
     if not morph > EPSILON:
         raise ValueError("Calibrated case has no measurable LP keyed SKEE change after reload")
     paused = read(ROOT / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json")
-    steps = build(paused, args.day, fed["nutrition"]["reserve"], morph, args.skyui_category_flag)
+    steps = build(paused, args.day, fed["nutrition"]["reserve"], morph, args.skyui_category_flag,
+                  prepare=args.prepare_apple)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(steps, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

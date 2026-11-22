@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import unittest
 
+from build_checkpoint_steps import build as build_save
 from build_survival_meal_steps import build
 from compare_survival_capture import classify_capture, verify_after_close
 from live_modes.projection_oracle import f32
@@ -59,8 +60,9 @@ class SurvivalCaptureTests(unittest.TestCase):
     def test_semantic_variant_keeps_navigation_before_read_and_one_physical_consume(self):
         path = Path(__file__).resolve().parents[3] / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json"
         standalone = json.loads(path.read_bytes())
-        skyui = build(standalone, 16)  # Synthetic category witness for compiler checks.
+        skyui = build(standalone, 32)
         self.assertEqual(skyui[1]["parameters"]["request"]["action"], "inventory-navigate-skyui")
+        self.assertEqual(skyui[1]["parameters"]["request"]["categoryFlag"], 32)
         self.assertEqual(skyui[2]["operation"], "player.read")
         self.assertTrue(all(type(rule) is dict and "field" in rule
                             for step in skyui for rule in step.get("assert", [])))
@@ -70,6 +72,18 @@ class SurvivalCaptureTests(unittest.TestCase):
         self.assertNotIn("skyUi", standalone[2]["parameters"]["request"])
         with self.assertRaisesRegex(ValueError, "unsigned 32-bit"):
             build(standalone, 2**32)
+
+    def test_optional_fixture_preparation_is_distinct_from_the_only_consume(self):
+        path = Path(__file__).resolve().parents[3] / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json"
+        paused = json.loads(path.read_bytes())
+        for steps in (build(paused, 32, prepare=True), build_save(paused, 10, .02, .003, 32, prepare=True)):
+            self.assertEqual([entry["operation"] for entry in steps[:3]], ["world.read", "object.perform", "menu.read"])
+            request = steps[1]["parameters"]["request"]
+            self.assertEqual(request, {"action": "set_fixture_inventory_quantity", "item": {
+                "plugin": "Skyrim.esm", "localId": "064B2E"}, "owner": "player", "quantityItems": 1})
+            self.assertTrue(steps[1]["observe"])
+            self.assertIn({"field": "menu.item.count", "equals": 1}, steps[2]["assert"])
+            self.assertEqual(sum(step["name"] == "consume-exact-selected-apple" for step in steps), 1)
 
     def test_after_close_retains_same_lp_outcome_while_bethesda_may_settle(self):
         _, after, _ = case()

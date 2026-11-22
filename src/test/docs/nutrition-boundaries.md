@@ -110,6 +110,16 @@ and an actual Inventory selection of that apple when the menu opens. Verify
 the effective UI file and ordinary activation key in Polygon. The stock input
 evidence does not qualify SkyUI 6.11 SE. If a navigation phase is needed, pin
 and add qualified steps that observe the exact selected item before activation.
+For an owned disposable fixture, `--prepare-apple` verifies the apple's form
+and sets the player's count to one through the existing inventory quantity
+operation. A separate closed-menu read checks player ownership and count before
+saving A. The qualification must cover this preparation operation. The later
+Inventory action still consumes the apple through ordinary input.
+
+The inspected SkyUI 6.1.1 SE stock Inventory constants assign flag `32` to Food
+and `16` to Scrolls. Use `--skyui-category-flag 32` with that surface when the
+same category is observed in the effective game menu. The compiled fragment
+does not establish which UI resource actually wins in the profile.
 
 Save A with one apple and zero reserve. Consume the apple through Inventory
 and save B with no apple and exactly the native standalone reserve increase.
@@ -153,6 +163,8 @@ actual selected FormID before using Enter once. The stock variant expects the
 exact item to be selected when Inventory opens. The mapping for `player.read`
 must enable `readSurvivalGlobals` on the LP DevBench inspector. Each fixture
 starts with one apple and zero admitted meals in the current LP session.
+`--prepare-apple` can supply the one item in the owned fixture. The initial
+Survival band must still come from ordinary gameplay and be observed separately.
 
 Use `src/test/python/compare_survival_capture.py` with `--before`, `--after`,
 `--consume`, `--after-close`, `--role` (`hungry` or `well-fed`), `--item`
