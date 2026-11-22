@@ -162,6 +162,59 @@ therefore establish no positive minimum eligible duration, uninterrupted swim,
 visible result or game qualification. The actual admitted seconds still come
 from the six uncapped saved LP loads and the native replay.
 
+### Collecting the complete recorded swim attempt
+
+`../python/collect_swim_attempt.py` adds the LP endpoint and save/calendar
+linking check to the movement collector. It accepts one pinned run's original
+artifacts and produces a capture for the unchanged native swimming comparator.
+It performs no input, fixture creation, deployment or game launch.
+
+Its manifest has `schemaVersion:1` and a `movementManifest` file pin pointing
+to the collection manifest above. The following eight fields each contain
+`{path:"...",sha256:"...",stepIndex:<original main-scenario index>}`:
+`sceneBefore`, `beforePlayer`, `beforeSave`, `sceneSwimStart`, `sceneSwimEnd`,
+`afterSave`, `afterPlayer` and `sceneAfter`. Each pins the original successful
+`step-NNN.json`. The four additional file pins `beforeEss`, `beforeSkse`,
+`afterEss` and `afterSkse` identify the distinct owned save pairs. All paths
+resolve from the attempt manifest. The run, scenario and complete journal are
+the ones already pinned by `movementManifest`; no second run can supply an
+endpoint.
+
+All selected main-scenario steps need nonempty assertions and matching passed
+checks. A save that was only `observe:true` cannot satisfy this stronger
+collector. Declare assertions for `save.completed:true` and
+`save.ownedByAttempt:true`. Both player steps use the same exact `inspect`
+kind, either archived `living_physique_actor` or standalone
+`living_physique_actor_v1`, with `actorFormId:"0x00000014"` and explicit
+`readSurvivalGlobals:false`. The collector retains which reader was used.
+Calendar steps use `platform state.read`; the original native
+`inspect {kind:"scene"}` reply must match their returned scene. Saves use
+`platform input.perform` with `action:"save_game"`, distinct `saveTag` values
+and `scope:"owned-disposable-profile"`. Their original native save requests,
+owned-save completion records, file headers, stems and hashes must agree.
+
+The required order is outer-before, scene-before, before-player, before-save,
+swim-start scene, workout series, swim-end scene, after-save, after-player,
+scene-after and outer-after. Both scenario indices and the original phase/tool
+journal must establish that order. The LP session/incarnation remains the same,
+its cache advances, and the ordinary scene clocks stay on one calendar day in
+the independently observed cell. Existing checkpoint, calendar and owned-pair
+validators perform those checks. Numerical co-save decoding and replay remain
+with `compare_swimming_capture.py`.
+
+```text
+python src/test/python/collect_swim_attempt.py --manifest <attempt.json> --evidence-output <checked-attempt.json> --capture-output <capture.json>
+python src/test/python/compare_swimming_capture.py --captures <capture.json> --native <exact-cli.exe> --inspector <exact-inspector.exe> --resources <exact-resources> --profile himbo --output <numeric-report.json>
+```
+
+Both collector output paths must be new. Checked evidence embeds the original
+step artifacts, selected raw tool rows, the entire journal interval inside the
+outer phases, and the checked movement evidence. Binary ESS/SKSE files remain
+separate pinned original inputs, referenced by absolute path in the capture.
+The generated movement field pins that complete checked evidence. These are
+recorded custody checks; an unqualified water fixture or action does not become
+qualified, and a collected capture is not yet a passed numerical comparison.
+
 ### Optional positive-reserve expenditure evidence
 
 Add `--positive-reserve` to require positive reserve strictly below 1 in the
