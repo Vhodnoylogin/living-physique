@@ -68,3 +68,6 @@ actual identities and profile/save restoration evidence. Missing provider
 capability is a tooling preparation finding; never replace it with a quest's own
 claimed pass. This first case qualifies neither real crafting event detection,
 rendered anatomy/outfits, other runtimes, nor scope switching/save separation.
+
+See [the fresh actor scope matrix](actor-scope-matrix.md) for independent
+engine role and LP admission observations for all eight switch combinations.
