@@ -4,6 +4,7 @@
 #include <memory>
 
 namespace lp {
+struct ReadbackV1;
 // Engine adapter. All observation/application runs in SKSE game tasks; the
 // numerical owner contains no engine objects and has its own worker lifetime.
 class Runtime final : public RE::BSTEventSink<RE::TESHitEvent>, public RE::BSTEventSink<RE::TESEquipEvent>,
@@ -26,6 +27,7 @@ public:
     bool queueNutritionMode(std::int32_t choice);
     bool hasState(RE::FormID actor) const;
     bool isReady() const;
+    bool copyReadback(RE::FormID actor, ReadbackV1& output) const;
     void queueReload();
     RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent*, RE::BSTEventSource<RE::TESHitEvent>*) override;
     RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent*, RE::BSTEventSource<RE::TESEquipEvent>*) override;

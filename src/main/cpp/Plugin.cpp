@@ -1,5 +1,7 @@
 #include "living_physique/Runtime.hpp"
+#include "living_physique/Readback.hpp"
 #include <spdlog/sinks/basic_file_sink.h>
+#include <atomic>
 
 #if !defined(HAS_SKYRIM_MULTI_TARGETING) || !defined(ENABLE_SKYRIM_VR) || !defined(ENABLE_SKYRIM_AE) || !defined(ENABLE_SKYRIM_SE)
 #error Build Living Physique with all three CommonLib runtime families.
@@ -8,6 +10,7 @@
 namespace {
 using lp::Runtime;
 constexpr std::uint32_t serializationID = 0x4859504C; // LPYH, project namespace
+std::atomic<Runtime*> readbackRuntime{};
 
 bool runtimeSupported(const SKSE::QueryInterface* skse) {
     if (!skse || skse->IsEditor()) return false;
@@ -97,6 +100,13 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const SKSE::QueryInterfac
     info->version = REL::Version{LP_VERSION_MAJOR, LP_VERSION_MINOR, LP_VERSION_PATCH, 0}.pack();
     return runtimeSupported(skse);
 }
+extern "C" __declspec(dllexport) std::uint32_t LP_CopyActorReadbackV1(
+    std::uint32_t actor, lp::ReadbackV1* output, std::uint32_t outputBytes) noexcept {
+    if (!actor || !output || outputBytes != sizeof(lp::ReadbackV1)) return 0;
+    const auto* runtime = readbackRuntime.load();
+    try { return runtime && runtime->copyReadback(actor, *output) ? 1 : 0; }
+    catch (...) { return 0; }
+}
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface* skse) {
     if (!runtimeSupported(skse)) return false;
     try {
@@ -117,8 +127,10 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSE::LoadInterface*
         serial->SetLoadCallback(+[](SKSE::SerializationInterface* s) { Runtime::get().load(s); });
         serial->SetRevertCallback(+[](SKSE::SerializationInterface*) { Runtime::get().revert(); });
         SKSE::log::info("Living Physique {} loaded for runtime {}", LP_VERSION_TEXT, skse->RuntimeVersion().string());
-        return SKSE::GetPapyrusInterface()->Register(registerPapyrus) &&
+        const bool registered = SKSE::GetPapyrusInterface()->Register(registerPapyrus) &&
             SKSE::GetMessagingInterface()->RegisterListener(message);
+        if (registered) readbackRuntime.store(&Runtime::get());
+        return registered;
     } catch (const std::exception& e) {
         SKSE::log::error("Plugin initialization failed: {}", e.what());
         return false;

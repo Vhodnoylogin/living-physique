@@ -5,6 +5,7 @@
 #include "living_physique/MorphQueue.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/PapyrusActivity.hpp"
+#include "living_physique/Readback.hpp"
 #include "living_physique/SessionClock.hpp"
 #include "living_physique/Skee.hpp"
 #include <algorithm>
@@ -30,6 +31,12 @@ constexpr std::uint32_t clockRecord = 0x4B43504C; // LPCK
 constexpr std::uint32_t invalidRecord = 0x5252504C; // LPRR
 constexpr ActorId playerID = 0x14;
 constexpr std::size_t maximumRecord = 32 * 1024 * 1024;
+static_assert(static_cast<unsigned>(NutritionMode::off) == 0 &&
+    static_cast<unsigned>(NutritionMode::standalone) == 1 &&
+    static_cast<unsigned>(NutritionMode::survival) == 2 && static_cast<unsigned>(NutritionMode::automatic) == 3);
+static_assert(static_cast<unsigned>(NutritionSource::off) == 0 &&
+    static_cast<unsigned>(NutritionSource::standalone) == 1 &&
+    static_cast<unsigned>(NutritionSource::survival) == 2 && static_cast<unsigned>(NutritionSource::unavailable) == 3);
 const std::filesystem::path configPath = "Data/SKSE/Plugins/LivingPhysique";
 bool paused() {
     auto* ui = RE::UI::GetSingleton();
@@ -104,6 +111,12 @@ struct Runtime::Impl {
         Clock::time_point observed{}, applied{};
     };
     struct OpaqueRecord { std::uint32_t type{}, version{}; std::vector<std::uint8_t> bytes; };
+    struct PlayerMealReadback {
+        std::uint64_t count{};
+        RE::FormID source{};
+        double day{};
+        SurvivalSample sample;
+    };
     mutable std::mutex mutex;
     std::shared_ptr<const Configuration> config;
     Deferred calculation;
@@ -126,6 +139,7 @@ struct Runtime::Impl {
     std::uint64_t motionEpoch{};
     bool wasPaused{};
     SurvivalSample playerSurvival;
+    PlayerMealReadback lastPlayerMeal;
     std::uint64_t backpressure{};
     std::uint64_t unknownOriginRejections{}, staleOriginRejections{};
     Clock::time_point lastOriginWarning{};
@@ -216,6 +230,7 @@ struct Runtime::Impl {
         reportedActivityOutcomes.clear();
         applications.clear();
         playerSurvival = {};
+        lastPlayerMeal = {};
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
         companions.clear(); companionCursor = 0;
         if (discard) { calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear(); sessionClock = {}; corrupt = runtimeFault = false; }
@@ -424,6 +439,10 @@ struct Runtime::Impl {
                 // A blocked hit may train both defender and attacker. A single
                 // all-or-nothing admission avoids partial credit on every retry.
                 if (!calculation.enqueueBatch(std::span{commands}.first(count), delay())) { warnBackpressure(); return false; }
+                if (count && receipt.kind == ObservationKind::food && receipt.actor == playerID) {
+                    const auto& admitted = commands.front().command;
+                    lastPlayerMeal = {lastPlayerMeal.count + 1, receipt.source, admitted.day, admitted.sample};
+                }
                 return true;
             });
             if (!consumed) break; // retain original FIFO head, timestamp and participants
@@ -857,6 +876,47 @@ bool Runtime::queueNutritionMode(std::int32_t choice) {
 }
 bool Runtime::hasState(RE::FormID actor) const { return actor && impl_->calculation.state(actor).has_value(); }
 bool Runtime::isReady() const { std::scoped_lock lock(impl_->mutex); return impl_->ready && impl_->skee.available(); }
+bool Runtime::copyReadback(RE::FormID actor, ReadbackV1& output) const {
+    const std::unique_lock lock(impl_->mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !actor || !impl_->ready || !impl_->config) return false;
+
+    ReadbackV1 result{};
+    result.actor = actor;
+    result.session = impl_->generation.load();
+    result.nutritionMode = static_cast<std::uint32_t>(impl_->config->settings.nutrition.mode);
+    if (impl_->skee.available()) result.flags |= ReadbackV1::ready;
+    result.pendingReceipts = static_cast<std::uint32_t>(impl_->inbox.pendingFor(actor));
+    if (const auto cached = impl_->calculation.state(actor)) {
+        result.flags |= ReadbackV1::hasState;
+        result.base = cached->baseId;
+        result.incarnation = cached->incarnation;
+        result.revision = cached->revision;
+        result.pendingCommands = static_cast<std::uint32_t>(cached->pending);
+        result.day = cached->state.day;
+        result.reserve = cached->state.nutrition.reserve;
+        result.nutritionDay = cached->state.nutrition.day;
+        static_assert(regionCount == std::size(result.conditions));
+        for (std::size_t i = 0; i < regionCount; ++i) result.conditions[i] = cached->state.regions[i].condition;
+        if (cached->active) {
+            result.flags |= ReadbackV1::admissionActive;
+            result.nutritionSource = static_cast<std::uint32_t>(nutritionSource(impl_->config->settings.nutrition,
+                actor == playerID ? impl_->playerSurvival : SurvivalSample{}));
+        }
+    }
+    if (actor == playerID && impl_->lastPlayerMeal.count) {
+        const auto& meal = impl_->lastPlayerMeal;
+        result.admittedPlayerMeals = meal.count;
+        result.foodForm = meal.source;
+        result.foodDay = meal.day;
+        result.foodHunger = meal.sample.hunger;
+        result.foodThreshold = meal.sample.wellFedThreshold;
+        if (meal.sample.available) result.foodFlags |= ReadbackV1::foodAvailable;
+        if (meal.sample.enabled) result.foodFlags |= ReadbackV1::foodEnabled;
+        if (meal.sample.modeKnown) result.foodFlags |= ReadbackV1::foodModeKnown;
+    }
+    output = result;
+    return true;
+}
 void Runtime::queueReload() {
     const auto epoch = impl_->generation.load();
     SKSE::GetTaskInterface()->AddTask([this, epoch] { if (epoch == impl_->generation) configure(); });
