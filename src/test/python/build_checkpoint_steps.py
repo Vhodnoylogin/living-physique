@@ -1,6 +1,7 @@
 """Build the stock HIMBO standalone apple and A/B restore checkpoints."""
 
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -55,6 +56,24 @@ def transition(action, open_):
                 equals({"gameplay.completed": True, "inventory.open": open_, "inventory.paused": open_}))
 
 
+def meal_menu(paused, category_flag=None):
+    opened = transition("inventory-open", True)
+    closed = transition("inventory-close", False)
+    if category_flag is None:
+        return [opened, *paused, closed]
+    if type(category_flag) is not int or not 0 <= category_flag <= 0xFFFFFFFF:
+        raise ValueError("SkyUI category flag must be an observed unsigned 32-bit value")
+    paused = deepcopy(paused)
+    [consume] = [entry["parameters"]["request"] for entry in paused if entry["operation"] == "input.perform"]
+    if consume["action"] != "inventory-consume-selected" or consume["itemFormId"] != APPLE:
+        raise ValueError("Expected the one witnessed apple consumption step")
+    consume["skyUi"] = True
+    select = step("select-exact-skyui-apple", "input.perform", {"domain": "se-gameplay",
+                  "action": "inventory-navigate-skyui", "actionId": "lp-skyui-select-apple", "itemFormId": APPLE,
+                  "categoryFlag": category_flag, "maxInputs": 16}, equals({"gameplay.completed": True}), timeout=35)
+    return [opened, select, *paused, closed]
+
+
 def saved(tag):
     return [step(f"{tag}-save", "input.perform", {"action": "save_game", "saveTag": tag,
                  "scope": "owned-disposable-profile"}, timeout=30),
@@ -76,10 +95,9 @@ def restored(tag, count, day, reserve, morph):
                          "actor.loaded3D": True}) + near("morph.value", morph), poll=True)]
 
 
-def build(paused, day, reserve, morph):
+def build(paused, day, reserve, morph, category_flag=None):
     return [player("baseline-lp-before-save", 0, day, 0), inventory("baseline-apple-before-save", 1),
-            *saved("baseline"), transition("inventory-open", True), *paused,
-            transition("inventory-close", False), player("fed-lp-before-save", reserve, day, 1),
+            *saved("baseline"), *meal_menu(paused, category_flag), player("fed-lp-before-save", reserve, day, 1),
             inventory("fed-apple-before-save", 0), *saved("fed"),
             *restored("baseline", 1, day, 0, 0), *restored("fed", 0, day, reserve, morph)]
 
@@ -89,6 +107,7 @@ def main():
     parser.add_argument("--native", type=Path, required=True)
     parser.add_argument("--resources", type=Path, required=True, help="Pinned fixture settings and profiles")
     parser.add_argument("--day", type=float, required=True, help="Observed frozen fixture day")
+    parser.add_argument("--skyui-category-flag", type=int, help="Observed SkyUI category containing the apple")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     resources = args.resources
@@ -106,7 +125,7 @@ def main():
     if not morph > EPSILON:
         raise ValueError("Calibrated case has no measurable LP keyed SKEE change after reload")
     paused = read(ROOT / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json")
-    steps = build(paused, args.day, fed["nutrition"]["reserve"], morph)
+    steps = build(paused, args.day, fed["nutrition"]["reserve"], morph, args.skyui_category_flag)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(steps, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

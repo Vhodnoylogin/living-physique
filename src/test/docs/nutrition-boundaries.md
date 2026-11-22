@@ -143,7 +143,27 @@ Bethesda hunger relief and LP observations. Above-threshold ordinary relief must
 not be claimed as an LP surplus meal; below-threshold surplus is tested only when
 the first eligible LP preparation sample is known to be below the boundary.
 Ambiguous crossings are timing observations, not surplus-gate acceptance.
-No part of LP writes those globals or replaces Bethesda hunger processing.
+LP reads those globals while Bethesda continues to own hunger processing.
+
+Generate the bounded meal fragment with
+`python src/test/python/build_survival_meal_steps.py --output <steps.json>`.
+For the pinned PC SkyUI surface, pass `--skyui-category-flag <observed-flag>`
+from the effective menu. Autotest reads the category, filtered row order and
+actual selected FormID before using Enter once. The stock variant expects the
+exact item to be selected when Inventory opens. The mapping for `player.read`
+must enable `readSurvivalGlobals` on the LP DevBench inspector. Each fixture
+starts with one apple and zero admitted meals in the current LP session.
+
+Use `src/test/python/compare_survival_capture.py` with `--before`, `--after`,
+`--consume`, `--after-close`, `--role` (`hungry` or `well-fed`), `--item`
+(`0x00064B2E` for this fragment), `--profile`, `--native`, `--resources`
+and `--output`. The report retains the raw official values before eating,
+the normalized sample frozen at LP admission, and the official values after
+eating with Inventory open and after closing it. A crossing before admission
+reports `coversDeclaredBand: false` even when the native reserve replay matches.
+The independently obtained gameplay receipt and save pair are required for
+live acceptance. Synthetic observations exercise the comparator and the native
+replay only.
 
 After closing menus, advance a bounded ordinary game-time interval and compare
 reserve depletion with the held observed hunger sample through the actual native

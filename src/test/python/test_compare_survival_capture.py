@@ -1,0 +1,86 @@
+from copy import deepcopy
+import json
+from pathlib import Path
+import unittest
+
+from build_survival_meal_steps import build
+from compare_survival_capture import classify_capture, verify_after_close
+from live_modes.projection_oracle import f32
+from test_compare_live_meal import APPLE, observations
+
+
+def case(prepared=145, admitted=100, later=70):
+    before, after = observations()
+    for payload, hunger in ((before, prepared), (after, later)):
+        payload["officialSurvivalGlobals"] = {"providerLoaded": True, "enabled": 1, "maximum": 1000,
+                                              "stage1": 80, "hunger": hunger}
+    after["lastAdmittedMeal"]["survival"].update(hunger=f32(admitted / 1000), wellFedThreshold=f32(.08))
+    consume = {"gameplay": {"completed": True}, "inventory": {"consumed": True, "itemFormId": APPLE,
+              "open": True, "paused": True, "beforeCount": 1, "afterCount": 0}}
+    return before, after, consume
+
+
+class SurvivalCaptureTests(unittest.TestCase):
+    def test_later_hunger_relief_does_not_change_the_admitted_band(self):
+        report = classify_capture(*case(), APPLE, "hungry")
+        self.assertTrue(report["coversDeclaredBand"])
+        self.assertEqual(report["admittedBand"], "hungry")
+        self.assertEqual(report["laterOfficial"]["band"], "well-fed")
+
+    def test_crossing_before_admission_is_not_hungry_acceptance(self):
+        report = classify_capture(*case(admitted=75), APPLE, "hungry")
+        self.assertFalse(report["coversDeclaredBand"])
+        self.assertEqual(report["classification"], "transition-before-admission")
+        self.assertEqual(report["admittedBand"], "well-fed")
+
+    def test_prepared_well_fed_and_unusable_fixtures(self):
+        self.assertTrue(classify_capture(*case(60, 58, 50), APPLE, "well-fed")["coversDeclaredBand"])
+        with self.assertRaisesRegex(ValueError, "measurable Survival band"):
+            classify_capture(*case(81, 81, 80), APPLE, "hungry")
+        with self.assertRaisesRegex(ValueError, "declared"):
+            classify_capture(*case(145, 70, 60), APPLE, "well-fed")
+
+    def test_count_denominator_and_frozen_threshold_are_separate_gates(self):
+        before, after, consume = case()
+        for variant, message in (("quantity", "one-item"), ("stage", "calibration changed"),
+                                 ("frozen", "comparable frozen"), ("typed", "binary32 game global")):
+            a, b, action = deepcopy((before, after, consume))
+            if variant == "quantity":
+                action["inventory"]["afterCount"] = False
+            elif variant == "stage":
+                b["officialSurvivalGlobals"]["stage1"] += 1
+            elif variant == "frozen":
+                b["lastAdmittedMeal"]["survival"]["wellFedThreshold"] = f32(.081)
+            else:
+                a["officialSurvivalGlobals"]["stage1"] = 80.0000000001
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, message):
+                classify_capture(a, b, action, APPLE, "hungry")
+
+    def test_semantic_variant_keeps_navigation_before_read_and_one_physical_consume(self):
+        path = Path(__file__).resolve().parents[3] / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json"
+        standalone = json.loads(path.read_bytes())
+        skyui = build(standalone, 16)  # Synthetic category witness for compiler checks.
+        self.assertEqual(skyui[1]["parameters"]["request"]["action"], "inventory-navigate-skyui")
+        self.assertEqual(skyui[2]["operation"], "player.read")
+        self.assertTrue(all(type(rule) is dict and "field" in rule
+                            for step in skyui for rule in step.get("assert", [])))
+        consumes = [step for step in skyui if step["name"] == "consume-exact-selected-apple"]
+        self.assertEqual(len(consumes), 1)
+        self.assertIs(consumes[0]["parameters"]["request"]["skyUi"], True)
+        self.assertNotIn("skyUi", standalone[2]["parameters"]["request"])
+        with self.assertRaisesRegex(ValueError, "unsigned 32-bit"):
+            build(standalone, 2**32)
+
+    def test_after_close_retains_same_lp_outcome_while_bethesda_may_settle(self):
+        _, after, _ = case()
+        closed = deepcopy(after)
+        closed.update(worldPaused=False, inventoryOpen=False)
+        closed["officialSurvivalGlobals"]["hunger"] -= 10
+        self.assertEqual(verify_after_close(after, closed)["raw"]["hunger"], 60)
+        closed["admittedMeals"] += 1
+        with self.assertRaisesRegex(ValueError, "additional meal"):
+            verify_after_close(after, closed)
+
+
+if __name__ == "__main__":
+    unittest.main()
