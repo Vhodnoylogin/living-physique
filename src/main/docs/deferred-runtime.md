@@ -131,7 +131,10 @@ time barriers. Scope changes are preflighted/admitted as an atomic batch; a
 refused batch leaves the old configuration and selection active. Other queued
 old-rule barriers are harmless elapsed-time reconciliations. A dismissed
 companion's OFF cutoff has a separate durable emergency slot if the ordinary
-control queue is full. No unsaved caller-side cutoff is used. An opposite resume
+control queue is full. An observed eligibility loss invalidates the affected
+origins and records the cutoff at that observation even if raw receipts are
+still pending. Previously admitted numerical work precedes the cutoff, and raw
+receipts preserve their original timestamps and order. An opposite resume
 waits until that cutoff folds; all newly accepted work then uses the new rules.
 If any earlier receipt still faces numerical backpressure, reload is refused
 before adding time barriers or changing its rules. Call reload again after the

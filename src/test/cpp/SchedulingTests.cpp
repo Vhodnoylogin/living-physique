@@ -2,6 +2,7 @@
 #include "living_physique/ActorEligibility.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/SessionClock.hpp"
+#include <algorithm>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -118,11 +119,76 @@ void unresolvedScopeRetainsActiveClockAndHonorsOff()
         resumed->state.regions[0].condition == paused->state.regions[0].condition,
         "The interval between OFF and verified resume does not deplete form");
 }
+void pendingReceiptDoesNotMoveDurableOffCutoff()
+{
+    using namespace std::chrono_literals;
+    for (const bool reload : {false, true}) {
+        lp::Deferred simulation({3, 4, 1, 64, true});
+        lp::ObservationInbox inbox;
+        auto initial = lp::initialState(0);
+        initial.regions[0].condition = 0.5;
+        check(simulation.addActor(0x14, initial) && simulation.addActor(42, initial), "Pending-cutoff actors");
+        lp::DeferredCommand filler;
+        check(simulation.enqueue(0x14, filler, 0ms), "Fill unrelated actor's ordinary queue");
+        lp::DeferredCommand activity;
+        activity.kind = lp::CommandKind::activity; activity.day = 2; activity.units = 1;
+        activity.activity.scale = 0.1; activity.activity.weights[0] = 1;
+        check(simulation.enqueue(42, activity, 0ms), "Prior companion action is already admitted");
+        const lp::ObservationOrigin human{lp::OriginState::eligible, 7, 8};
+        lp::Observation head; head.kind = lp::ObservationKind::activity;
+        head.actor = 0x14; head.activity = "smithing"; head.units = 1; head.day = 2; head.actorOrigin = human;
+        auto tail = head; tail.actor = 42; tail.day = 3;
+        check(inbox.push(head) && inbox.push(tail), "Raw FIFO includes both actors");
+        check(!inbox.consumeFront([&](const auto&) { return simulation.enqueue(0x14, activity, 0ms); }),
+            "Unrelated pressure retains the FIFO head");
+        inbox.invalidateOrigins(42); // Safely observed dismissal invalidates this participant only.
+        lp::DeferredCommand cutoff; cutoff.day = 5;
+        check(simulation.setActive(42, false, cutoff, 0ms), "Known dismissal admits a durable cutoff before raw receipts drain");
+        cutoff.day = 9;
+        check(simulation.setActive(42, false, cutoff, 0ms), "Repeated observation does not replace the first cutoff");
+        auto checkpoint = simulation.snapshot();
+        const auto companion = std::find_if(checkpoint.actors.begin(), checkpoint.actors.end(), [](const auto& actor) { return actor.id == 42; });
+        check(companion != checkpoint.actors.end() && companion->pending.size() == 2 &&
+            companion->pending.back().day == 5 && !companion->admissionActive && inbox.pendingFor(42) == 1,
+            "First cutoff stays behind prior admitted work while raw FIFO remains pending");
+        if (reload) {
+            std::vector<lp::Observation> receipts;
+            check(lp::decodeDeferred(lp::encodeDeferred(checkpoint), checkpoint) &&
+                lp::decodeObservations(lp::encodeObservations(inbox.snapshot()), receipts) &&
+                simulation.restore(checkpoint) && inbox.restore(receipts), "Pending cutoff and FIFO survive checkpoint replay");
+        }
+        simulation.setCalculationPaused(false);
+        check(simulation.waitIdle(5s), "Prior actions and known cutoff settle");
+        const auto paused = simulation.state(42);
+        const auto expected = lp::advance(lp::trainActivity(initial, 2, 1, activity.activity, activity.rules), 5, cutoff.rules);
+        check(paused && !paused->active && paused->state.day == 5 &&
+            paused->state.regions[0].condition == expected.regions[0].condition, "Companion stops at the known day, preserving earlier training");
+        check(inbox.consumeFront([&](const auto& receipt) {
+            check(receipt.actor == 0x14 && receipt.day == 2 && lp::eligible(receipt.actorOrigin), "Other actor keeps original timestamp and origin");
+            return simulation.enqueue(0x14, activity, 0ms);
+        }), "Unrelated action is admitted once after pressure clears");
+        check(inbox.consumeFront([&](const auto& receipt) {
+            check(receipt.actor == 42 && receipt.day == 3 && !lp::eligible(receipt.actorOrigin), "Dismissed raw origin stays invalidated in FIFO order");
+            return true;
+        }) && inbox.empty(), "Invalidated participant is acknowledged without exercise");
+        lp::DeferredCommand resume; resume.day = 10;
+        check(simulation.setActive(42, true, resume, 0ms) && simulation.waitIdle(5s), "Observed return resumes after raw FIFO drains");
+        const auto returned = simulation.state(42);
+        check(returned && returned->active && returned->state.day == 10 &&
+            returned->state.regions[0].condition == expected.regions[0].condition,
+            "Disabled interval does not decay the companion after a delayed raw drain");
+        const auto player = simulation.state(0x14);
+        check(player && player->state.day == 2 && player->state.regions[0].condition ==
+            lp::trainActivity(initial, 2, 1, activity.activity, activity.rules).regions[0].condition,
+            "Player receives its own original action exactly once");
+    }
+}
 }
 int main() {
     try {
         temporaryFormSuspensionRetainsHistory();
         unresolvedScopeRetainsActiveClockAndHonorsOff();
+        pendingReceiptDoesNotMoveDurableOffCutoff();
         lp::SessionClock calendar;
         check(!calendar.observe(-1), "Unavailable engine calendar is skipped");
         check(calendar.observe(1) == 1, "Initial game day");

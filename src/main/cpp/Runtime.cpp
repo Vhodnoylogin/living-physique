@@ -277,6 +277,20 @@ struct Runtime::Impl {
         view.force = true;
         if (policy == ActorEligibility::excluded) requestClear(id);
     }
+    void pauseIneligiblePendingActor(ActorId id, View& view, RE::Actor* actor, double day) {
+        (void)observeOrigin(actor);
+        const auto state = calculation.state(id);
+        const auto policy = actor ? eligibility(actor, state.has_value(), *config) :
+            unresolvedActorEligibility(config->settings.enabled && config->settings.actors.allNPCs,
+                state && state->active);
+        if (policy == ActorEligibility::active) return;
+        if (!actor) invalidateOrigins(id);
+        // Earlier raw receipts keep their FIFO positions and timestamps. This
+        // actor's now-ineligible origins cannot receive credit, so its durable
+        // OFF cutoff need not wait for an unrelated actor's numerical pressure.
+        // Resume and ordinary time advancement still wait behind the receipts.
+        transition(id, view, policy, day);
+    }
     View* observeIdentity(RE::Actor* actor, double day) {
         if (!actor || !actor->GetActorBase()) return nullptr;
         const auto id = actor->GetFormID();
@@ -373,10 +387,14 @@ struct Runtime::Impl {
     void capture(RE::Actor* actor, double day, Clock::time_point now, bool forced = false) {
         if (actor) observeMovementAvailability(actor->GetFormID(), actor);
         clearExcluded(actor);
-        (void)observeOrigin(actor); // Form invalidation must not wait behind this actor's inbox head.
         // Do not advance beyond receipts still waiting for this actor. They keep
         // their original scalar clock sample even across a save or a midnight.
-        if (actor && inbox.pendingFor(actor->GetFormID())) return;
+        if (actor && inbox.pendingFor(actor->GetFormID())) {
+            if (const auto view = views.find(actor->GetFormID()); view != views.end())
+                pauseIneligiblePendingActor(view->first, view->second, actor, day);
+            return;
+        }
+        (void)observeOrigin(actor);
         auto* view = observeIdentity(actor, day);
         if (!view || !view->desired || !usable(actor)) return;
         const auto id = actor->GetFormID();
@@ -646,7 +664,10 @@ struct Runtime::Impl {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
                 auto& view = views.at(id);
                 observeMovementAvailability(id, actor);
-                if (inbox.pendingFor(id)) continue;
+                if (inbox.pendingFor(id)) {
+                    pauseIneligiblePendingActor(id, view, actor, day);
+                    continue;
+                }
                 if (actor && actor->IsDeleted()) {
                     calculation.removeActor(id); applications.remove(id); views.erase(id); companions.erase(id);
                     tracked[index] = tracked.back(); tracked.pop_back(); continue;
