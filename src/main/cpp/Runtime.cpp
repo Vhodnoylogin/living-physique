@@ -345,7 +345,6 @@ struct Runtime::Impl {
         const auto* root = actor->Get3D();
         const bool changedProfile = view.profile != name;
         if (changedProfile || view.root != root) view.force = true;
-        view.profile = name;
         view.root = root;
         const auto source = nutritionSource(config->settings.nutrition, sample);
         const bool nutrition = source == NutritionSource::standalone || source == NutritionSource::survival;
@@ -353,8 +352,12 @@ struct Runtime::Impl {
             // Aliasing shared_ptr keeps the immutable configuration alive; repeat
             // captures do not revalidate the same profile on the game thread.
             auto profile = std::shared_ptr<const Profile>(config, &config->profiles.at(name));
+            // Prepare the name before admission so committing it cannot allocate.
+            // A refusal leaves the old name and token available for the next capture.
+            auto admittedName = name;
             const auto token = ++nextProjectionToken;
             if (calculation.requestProjection(id, std::move(profile), nutrition, token, delay())) {
+                view.profile = std::move(admittedName);
                 view.projectionToken = configToken; view.projectedNutrition = nutrition;
                 view.resultToken = token;
             } else warnBackpressure();
