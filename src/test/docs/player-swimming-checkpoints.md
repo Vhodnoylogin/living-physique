@@ -93,6 +93,41 @@ identity, lifecycle and independent action witnesses. This signature
 supports attribution to swimming when the fixture excludes other activity
 and the action itself is independently witnessed.
 
+### Optional positive-reserve expenditure evidence
+
+Add `--positive-reserve` to require positive reserve strictly below 1 in the
+initial cache, committed before-save state, folded passive prefix, passive-only
+counterfactual, after-save state and final cache. The measured reserve loss
+beyond passive demand must agree with the reserve cost derived from the
+native Workbench's reported expenditure.
+
+Prepare that reserve through independently witnessed ordinary meals before the
+measured swim, preserving their item/count and LP admission evidence. The current
+fresh-session comparator requires zero admitted meals and no last meal at both
+endpoints. Therefore preserve the preparation's owned save/load provenance when
+using a new session after those meals; do not invent reserve with a setter or
+interpret a reset session counter as proof of how the reserve was acquired.
+The positive-reserve flag checks the loaded numerical state, not meal delivery.
+No eating belongs inside the measured swimming interval.
+
+`positiveReserveComparison` evaluates two portable states through the native
+Workbench at the **same observed final six muscle conditions** and the same
+day. Only reserve differs: measured after-save reserve versus the reserve after
+passive loss alone. Its per-morph differences isolate the nutrition contribution
+including any authored clamps. It lists differences at or above `morphEpsilon`,
+without requiring one to cross that threshold. These are controlled numerical
+projections, not actual RaceMenu reads or evidence of visible fat loss. Keep
+independent keyed reads and comparable originals for those claims.
+
+Admitted duration must remain below every regional daily quota. With the stock
+swim coefficients and fresh loads, the strict upper bound is approximately
+357.143 seconds; an interrupted real swim may admit fewer seconds than its
+input duration. The positive-reserve case must also end above zero after both
+ordinary elapsed-game-time demand and exercise expenditure. A 120-second swim
+is a planning reference, not a required duration or a promise that every morph
+will exceed the write threshold. The observed interval, saved loads and native
+projection determine whether that particular capture is usable.
+
 On the exact native `37c1113` stock reference, 30 admitted seconds from
 neutral give about `[0.010029, 0.008603, 0.007174, 0.005743, 0.010029,
 0.008603]` in arms, shoulders, chest, core, back and legs. At that point the

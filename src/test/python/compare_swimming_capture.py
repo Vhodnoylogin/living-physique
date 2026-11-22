@@ -49,7 +49,38 @@ def continuous_scene_days(scenes):
     return days
 
 
-def compare(capture, before_file, after_file, native, config, profile):
+def positive_reserve_comparison(reserves, conditions, seed, native, common, epsilon, expected_cost):
+    """Isolate reserve's projection at the SAME observed final muscle conditions."""
+    require(set(reserves) == {"beforeCache", "beforeSave", "afterPassivePrefix", "passiveOnly", "afterSave", "afterCache"} and
+            all(number(value, math.nextafter(0., math.inf), math.nextafter(1., 0.)) for value in reserves.values()),
+            "Positive-reserve evidence requires positive, unsaturated committed origin, passive-only and final reserves")
+    measured_cost = reserves["passiveOnly"] - reserves["afterSave"]
+    require(expected_cost > SCALAR_TOLERANCE and measured_cost > SCALAR_TOLERANCE and
+            math.isclose(measured_cost, expected_cost, rel_tol=0, abs_tol=SCALAR_TOLERANCE),
+            "Positive reserve expenditure differs from the native exercise cost")
+    values = (reserves["afterSave"], reserves["passiveOnly"])
+    paired = exchange(native, [{**common, "op": "evaluate", "state": projection_state(seed, conditions, value)}
+                              for value in values])
+    for result, value in zip(paired, values, strict=True):
+        require(result["nutrition"]["reserve"] == value and
+                [result["regions"][region]["condition"] for region in REGIONS] == conditions,
+                "Paired reserve projection did not preserve the observed final muscular conditions")
+    measured, passive = (result["morphs"] for result in paired)
+    require(measured.keys() == passive.keys(), "Paired projection morph targets differ")
+    differences = {name: {"measuredReserveProjection": value, "passiveOnlyReserveProjection": passive[name],
+                          "difference": value - passive[name], "atOrAboveMorphEpsilon": abs(value - passive[name]) >= epsilon}
+                   for name, value in measured.items() if value != passive[name]}
+    return {"reserves": reserves, "measuredExerciseReserveCost": measured_cost, "nativeExerciseReserveCost": expected_cost,
+            "sameObservedConditions": dict(zip(REGIONS, conditions, strict=True)), "morphEpsilon": epsilon,
+            "projectedMorphDifferences": differences,
+            "morphsAtOrAboveEpsilon": sorted(name for name, row in differences.items() if row["atOrAboveMorphEpsilon"]),
+            "maximumAbsoluteMorphDifference": max((abs(row["difference"]) for row in differences.values()), default=0.),
+            "unchangedMorphCount": len(measured) - len(differences),
+            "scope": "Native projection counterfactual at the same final muscle conditions. Epsilon is a numerical comparison "
+                     "to the configured write threshold, not proof of applied RaceMenu storage, visible fat loss or a rendered mesh."}
+
+
+def compare(capture, before_file, after_file, native, config, profile, *, positive_reserve=False):
     first, last = (checkpoint(capture[key]["player"], key) for key in ("before", "after"))
     require(capture["before"]["player"]["session"] == capture["after"]["player"]["session"] and
             first["incarnation"] == last["incarnation"] and first["revision"] < last["revision"],
@@ -106,7 +137,7 @@ def compare(capture, before_file, after_file, native, config, profile):
     epsilon = config["settings"]["morphEpsilon"]
     changed_morphs = {name: value for name, value in expected["morphs"].items()
                       if abs(value - native_origin["morphs"][name]) >= epsilon}
-    return {"pass": True, "profile": profile, "admittedSecondsInferredFromLoads": seconds,
+    result = {"pass": True, "profile": profile, "admittedSecondsInferredFromLoads": seconds,
             "observedOpportunitySeconds": [minimum, maximum], "finalSwimDay": active,
             "afterSaveConditions": dict(zip(REGIONS, end_checkpoint["conditions"], strict=True)),
             "passiveOnlyReserve": passive["nutrition"]["reserve"], "afterSaveReserve": end["reserve"],
@@ -115,6 +146,16 @@ def compare(capture, before_file, after_file, native, config, profile):
             "afterPassiveCommands": len(after_pending),
             "scope": "Numerical consistency with a pure same-day swim in standalone mode. The physical swim, "
                      "same process, fixture and absence of other actions need independent run evidence."}
+    if positive_reserve:
+        nutrition = config["settings"]["nutrition"]
+        expected_cost = workout["effects"]["nutrition"]["energyPortions"] / (
+            nutrition["basalPerDay"] * nutrition["reserveDays"])
+        result["positiveReserveComparison"] = positive_reserve_comparison({
+            "beforeCache": first["reserve"], "beforeSave": start["reserve"],
+            "afterPassivePrefix": native_origin["nutrition"]["reserve"],
+            "passiveOnly": passive["nutrition"]["reserve"], "afterSave": end["reserve"], "afterCache": last["reserve"]},
+            end_checkpoint["conditions"], expected["state"], native, common, epsilon, expected_cost)
+    return result
 
 
 def main():
@@ -122,6 +163,8 @@ def main():
     for name in ("captures", "inspector", "native", "resources", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--profile", choices=("himbo", "cbbe", "3ba", "bhunp"), required=True)
+    parser.add_argument("--positive-reserve", action="store_true",
+                        help="Require positive unsaturated reserve through the interval and isolate its native morph projection")
     args = parser.parse_args()
     capture = read(args.captures)
     root = args.captures.resolve().parent
@@ -141,7 +184,8 @@ def main():
         run = subprocess.run([str(args.inspector.resolve()), str(skse), "--player-replay"],
                              capture_output=True, check=True, timeout=15)
         decoded[key] = json.loads(run.stdout)
-    result = compare(capture, decoded["before"], decoded["after"], native, config, args.profile)
+    result = compare(capture, decoded["before"], decoded["after"], native, config, args.profile,
+                     positive_reserve=args.positive_reserve)
     require(str(args.output.resolve()) not in pins and all(digest(Path(path)) == expected for path, expected in pins.items()),
             "A pinned input changed during replay or was selected as the output path")
     args.output.write_text(json.dumps({**result, "inputs": pins}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
