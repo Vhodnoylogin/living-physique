@@ -17,6 +17,7 @@ SAVE = "lp-after-melee"
 HIT_MORPH = "ArmsFore"
 IDLE_MORPH = "LegsThigh"
 IDLE_DAYS = 2
+STOCK_MORPH_EPSILON = .002
 
 
 def selector(value, kind=None):
@@ -69,19 +70,51 @@ def physiology(name, native):
     return step(name, "player.read", checks=checks, poll=True)
 
 
-def storage(name, morph, value):
-    tolerance = 2e-8
+def observed_physiology(name, native=None, *, reserve_max=None):
+    checks = equals({"lp.available": True, "lp.ready": True, "lp.hasState": True, "lp.admissionActive": True,
+                     "lp.actorFormId": PLAYER["reference"], "lp.cached.baseFormId": PLAYER["base"],
+                     "lp.inventoryOpen": False, "lp.worldPaused": False, "lp.nutritionMode": 1,
+                     "lp.cached.nutritionSource": 1, "lp.pendingReceipts": 0, "lp.admittedMeals": 0})
+    checks += [(field, "exists", True) for field in ("lp.session", "lp.cached.incarnation", "lp.cached.revision",
+                "lp.cached.day", "lp.cached.nutritionDay", "lp.cached.reserve", "lp.cached.pendingCommands")]
+    if reserve_max is not None:
+        checks.append(("lp.cached.reserve", "max", reserve_max))
+    for index, region in enumerate(REGIONS):
+        field = f"lp.cached.conditions.{index}"
+        if native is None:
+            checks.extend([(field, "min", -1), (field, "max", 1)])
+            continue
+        condition = native["regions"][region]["condition"]
+        if condition > 0:
+            checks.append((field, "min", math.nextafter(0., math.inf)))
+        elif condition < 0:
+            checks.append((field, "max", math.nextafter(0., -math.inf)))
+        else:
+            checks.extend(near(field, 0))
+    return step(name, "player.read", checks=checks, poll=True)
+
+
+def scene(name):
+    return step(name, "state.read", checks=equals({"world.ready": True}))
+
+
+def storage(name, morph, value=None, *, minimum=None, maximum=None):
+    checks = equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"], "actor.loaded3D": True})
+    if value is not None:
+        minimum, maximum = value - 2e-8, value + 2e-8
+    if minimum is not None:
+        checks.append(("morph.value", "min", minimum))
+    if maximum is not None:
+        checks.append(("morph.value", "max", maximum))
     return step(name, "world.read", {"quantity": "body-morph-storage", "actor": PLAYER,
-                                   "morph": morph, "key": "LivingPhysique.Morphs"},
-                equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"],
-                        "actor.loaded3D": True}) +
-                [("morph.value", "min", value - tolerance), ("morph.value", "max", value + tolerance)], poll=True)
+                                   "morph": morph, "key": "LivingPhysique.Morphs"}, checks, poll=True)
 
 
-def build(outcomes, fixture):
+def build(outcomes, fixture, *, observed_clock=False, morph_epsilon=STOCK_MORPH_EPSILON):
     target = selector(fixture["target"])
     weapon = selector(fixture["weapon"], "WEAP")
     hit, idle = outcomes["hit"], outcomes["idle"]
+    checkpoint = observed_physiology if observed_clock else physiology
     steps = [
         step("equipped-manual-melee-weapon", "world.read",
              {"domain": "se-gameplay", "observation": "snapshot", "item": weapon},
@@ -95,12 +128,14 @@ def build(outcomes, fixture):
                      "fixture.base": fixture["target"]["runtimeId"]}) + [("fixture.reference", "exists", True)], timeout=25),
         step("draw-observed-weapon", "input.perform", {"domain": "se-gameplay", "action": "weapon-draw"},
              equals({"gameplay.completed": True, "weapon.drawn": True})),
-        physiology("neutral-before-attack", outcomes["initial"]),
+        checkpoint("neutral-before-attack", outcomes["initial"]),
+        *([scene("scene-before-attack")] if observed_clock else []),
         step("ordinary-attack-exact-target", "input.perform",
              {"domain": "se-gameplay", "action": "attack", "actorTag": TAG, "durationSeconds": .08},
              equals({"gameplay.completed": True, "combat.attackInputs": 1, "combat.targetAlive": True}) +
              [("combat.healthDeltaPoints", "max", -.001)], timeout=15),
-        physiology("committed-one-melee-workload", hit),
+        *([scene("scene-after-attack")] if observed_clock else []),
+        checkpoint("committed-one-melee-workload", hit),
         *saved(SAVE),
         step("reload-melee-checkpoint", "input.perform",
              {"action": "load_game", "saveTag": SAVE, "scope": "owned-disposable-profile"}, timeout=35),
@@ -108,14 +143,32 @@ def build(outcomes, fixture):
              {"observation": "lifecycle.state", "afterSaveTag": SAVE},
              equals({"lifecycle.worldReady": True, "lifecycle.pidChanged": False,
                      "lifecycle.generationChanged": True, "lifecycle.oldReferenceTagsInvalidated": True})),
-        physiology("restored-one-melee-workload", hit),
-        storage("restored-owned-arm-morph", HIT_MORPH, hit["morphs"][HIT_MORPH]),
+        checkpoint("restored-one-melee-workload", hit),
     ]
     # These observation-only fragments follow independently witnessed gameplay waits.
     # The shared platform owns any allowed way of advancing the real calendar.
-    grace_steps = [physiology("settled-one-game-day-idle-within-grace", outcomes["grace"])]
-    idle_steps = [physiology("settled-two-game-days-idle", idle),
-                  storage("owned-thigh-below-start", IDLE_MORPH, idle["morphs"][IDLE_MORPH])]
+    if observed_clock:
+        require(number(morph_epsilon, math.nextafter(0., math.inf), .1), "Expected morph threshold above 0 through 0.1")
+        steps.extend([
+            storage("restored-owned-arm-morph", HIT_MORPH, minimum=math.nextafter(0., math.inf),
+                    maximum=math.nextafter(morph_epsilon, 0.)),
+            checkpoint("restored-after-owned-arm-morph", hit),
+            scene("scene-before-first-ordinary-wait"),
+        ])
+        # The quiet reserve drop gives the worker time to fold the wait. Its exact
+        # condition vector can change if the real clock has crossed the grace boundary.
+        grace_reserve_max = (hit["nutrition"]["reserve"] + outcomes["grace"]["nutrition"]["reserve"]) / 2
+        grace_steps = [scene("scene-after-first-ordinary-wait"),
+                       checkpoint("settled-after-first-ordinary-wait", reserve_max=grace_reserve_max),
+                       scene("scene-before-second-ordinary-wait")]
+        idle_steps = [scene("scene-after-second-ordinary-wait"), checkpoint("settled-two-game-days-idle", idle),
+                      storage("owned-thigh-below-start", IDLE_MORPH, maximum=math.nextafter(-morph_epsilon, -math.inf)),
+                      checkpoint("idle-after-owned-thigh-morph", idle), scene("scene-after-idle-application")]
+    else:
+        steps.append(storage("restored-owned-arm-morph", HIT_MORPH, hit["morphs"][HIT_MORPH]))
+        grace_steps = [checkpoint("settled-one-game-day-idle-within-grace", outcomes["grace"])]
+        idle_steps = [checkpoint("settled-two-game-days-idle", idle),
+                      storage("owned-thigh-below-start", IDLE_MORPH, idle["morphs"][IDLE_MORPH])]
     return steps, grace_steps, idle_steps
 
 
@@ -123,19 +176,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("native", "resources", "fixture", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--observed-clock", action="store_true", help="Observe and replay the real advancing calendar")
     args = parser.parse_args()
     fixture = read(args.fixture)
     settings = args.resources / "settings.json"
     profiles = sorted((args.resources / "profiles").glob("*.json"))
-    outcomes = native_outcomes([str(args.native.resolve())],
-                               {"settings": read(settings), "profiles": [read(path) for path in profiles]},
-                               fixture["day"])
-    melee, grace, idle = build(outcomes, fixture)
+    config = {"settings": read(settings), "profiles": [read(path) for path in profiles]}
+    outcomes = native_outcomes([str(args.native.resolve())], config, 0 if args.observed_clock else fixture["day"])
+    melee, grace, idle = build(outcomes, fixture, observed_clock=args.observed_clock,
+                              morph_epsilon=config["settings"]["morphEpsilon"])
     args.output.mkdir(parents=True, exist_ok=True)
     outputs = {"melee.steps.json": melee, "grace.steps.json": grace, "idle.steps.json": idle, "native-outcomes.json": {
         "scope": "Test source. Fixture provenance, loadout and world passage require independent live receipts.",
         "fixture": fixture, "inputs": [pin(path) for path in (args.native, args.fixture, settings, *profiles)],
         "outcomes": outcomes}}
+    if args.observed_clock:
+        outputs["native-outcomes.json"]["nominalDay"] = 0
     for name, payload in outputs.items():
         (args.output / name).write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

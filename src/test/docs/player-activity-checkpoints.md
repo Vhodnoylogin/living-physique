@@ -74,3 +74,52 @@ The clock object uses `beforeDaysPassed`, `afterFirstDaysPassed`,
 `afterDaysPassed` and two actual native `waits` receipts. Retain the
 remaining operator requests, attempt ID, game/provider pins and restoration
 records outside the comparator input.
+
+## Observe the running game calendar
+
+Pass `--observed-clock` to the same generator to create the ordinary-clock
+version. The fixture JSON needs only the exact `target` and `weapon` identities.
+The nominal native outcomes from day 0 provide directional polling guards.
+The comparator uses the actual captured days for both activity and restore.
+
+Use `compare_observed_activity.py` with `--native`, `--inspector`, `--resources`,
+`--fixture`, `--captures` and `--output`. Retain `target`, `attack`, `before`,
+`hit`, `restored`, `afterRestoredMorph`, `restoredMorph` and `loadObservation`.
+Use the whole tool row for `restoredMorph` and the lifecycle result for
+`loadObservation`. Add a `scenes` object with `beforeAttack` and `afterAttack`
+from the raw `scene` members of the two attack brackets. Add `save` with
+`ess`, `skse` and the original `saveReceipt`. Resolve both save paths relative
+to the capture file. Keep the actual process, composed profile, equipment,
+quiet cell and ordinary action evidence from the same owned attempt.
+
+The saved arms `lastActiveDay` identifies the LP admission day of the attack.
+The untrained legs retain the fresh actor's start day. The comparator checks
+these dates, all six conditions, daily loads and reserve against native replay
+of one melee action. Its counterfactual measures the reserve cost beyond
+passive loss. Retain the independent scene dates around the physical attack.
+LP's sampled hit clock can precede the first raw scene date by a poll, so the
+preceding committed LP checkpoint bounds the admission date on that side.
+The replay requires the original unre-based LP calendar and the same process
+through the owned save/load. Recorded pending work in the save must contain
+only passive standalone advances. Live readbacks may already have queued work
+and expose the committed snapshot at their recorded game day.
+
+For the idle stage, retain `grace`, `idle`, `afterIdleMorph`, `idleMorph` and
+`idleClock` together. The `idleClock` values `beforeDaysPassed`,
+`afterFirstDaysPassed`, `beforeSecondDaysPassed`, `afterDaysPassed` and
+`afterIdleMorphDaysPassed` come from the corresponding `state.read` steps
+before and after each wait and after reading the applied morph. Include both
+completed 24-hour wait receipts under `waits`. Perform these waits through an
+independently qualified ordinary gameplay route. The actual game days can
+cross the grace boundary between polling steps. The comparator checks the
+complete native result at each recorded day and requires each region to be
+below its starting condition after the second wait. The stored `LegsThigh`
+value must be measurable at the configured write threshold.
+
+A health-only attack receipt can correlate target damage and LP workload.
+`--require-engine-hit` additionally requires the matched engine event with the
+same player, weapon and fixture target. Preserve the original witness arm and
+finish receipts with the attempt. This requires a separately qualified tool
+composition that supports both the engine hit witness and LP readback. The
+keyed checks measure SKEE storage. Visible deformations require in-game
+captures of the applied body and outfit.
