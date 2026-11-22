@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "id": "bhunp",
-  "description": "BHUNP 3.34 whole-body dedicated muscles, torso, back wings and glutes with independent fat/lean reserve morphs, calibrated on the existing NeverNude high-weight output. Broad Arms, Thighs, Legs, CalfSize, ChubbyLegs and ChubbyButt remain excluded for seam motion; ThighThicker and Butt provide reserve mass. Game and outfits remain unqualified. Two overlaid signedSmoothstep matrices; endpoint coefficients remain provisional.",
+  "description": "BHUNP 3.34 whole-body dedicated muscles, torso, back wings and glutes with independent fat/lean reserve morphs, calibrated on the existing NeverNude output. MuscleButt drives athletic glutes. Butt is reserved for nutrition with inverted slider polarity, verified against posterior surface movement. Broad Arms, Thighs, Legs, CalfSize, ChubbyLegs and ChubbyButt remain excluded for seam motion. Game and outfits remain unqualified. Two overlaid signedSmoothstep matrices; endpoint coefficients remain provisional.",
   "supported": true,
   "outputs": [
     {"name": "Biceps", "minimum": -0.65, "maximum": 1.25},
@@ -49,7 +49,6 @@
         {"output": "Soleus", "above": {"legs": 1.0}, "below": {"legs": -0.5}},
         {"output": "BigTorso", "above": {"chest": 0.15, "core": 0.18, "back": 0.18}, "below": {"chest": -0.1, "core": -0.1, "back": -0.1}},
         {"output": "MuscleButt", "above": {"legs": 0.8, "core": 0.2}, "below": {"legs": -0.2, "core": -0.05}},
-        {"output": "Butt", "above": {"legs": 0.3}, "below": {"legs": -0.2}},
         {"output": "BackWing", "above": {"back": 0.65}, "below": {"back": -0.25}}
       ]
     },
@@ -58,7 +57,7 @@
       "rows": [
         {"output": "Soleus", "below": {"reserve": -0.2}},
         {"output": "BigTorso", "above": {"reserve": 0.1}, "below": {"reserve": -0.22}},
-        {"output": "Butt", "above": {"reserve": 0.45}, "below": {"reserve": -0.25}},
+        {"output": "Butt", "above": {"reserve": -0.3}, "below": {"reserve": 0.15}},
         {"output": "ChubbyArms", "above": {"reserve": 0.55}, "below": {"reserve": -0.45}},
         {"output": "ChubbyWaist", "above": {"reserve": 0.65}, "below": {"reserve": -0.45}},
         {"output": "Belly", "above": {"reserve": 0.6}, "below": {"reserve": -0.35}},

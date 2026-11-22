@@ -126,7 +126,12 @@ def main():
             0 < reserve(overfed_with_exercise) < reserve(overfed) < 1,
             "The same sustained surplus did not retain less reserve with exercise")
     maximum_difference(conditions(overfed), conditions(starved), "equal-time muscle condition")
-    require(overfed["morphs"] != starved["morphs"], "Nutrition did not produce distinct projections at the same muscle condition")
+    nutrition_projections = {profile: {name: call(standalone, profile, {"op": "evaluate"}, result)
+                                      for name, result in (("overfed", overfed), ("starved", starved))}
+                             for profile in FAMILIES}
+    for profile, states in nutrition_projections.items():
+        require(states["overfed"]["morphs"] != states["starved"]["morphs"],
+                f"{profile} nutrition did not change its projection at equal muscle condition")
 
     survival = deepcopy(configuration)
     survival["settings"]["nutrition"]["mode"] = "survival"
@@ -148,7 +153,7 @@ def main():
     report = {"passed": True, "requestsPerBackend": len(requests), "maximumNumericDifference": maximum,
               "inputs": [pin(path) for path in (args.native, plugin / "kernel.js", plugin / "workbench.js",
                                                settings_path, scenario_path, *profiles)],
-              "fitness": fitness, "projections": projections,
+              "fitness": fitness, "projections": projections, "nutritionProjections": nutrition_projections,
               "standalone": {"fed": fed, "exercise": exercise, "starved": starved,
                              "overfed": overfed, "overfedWithExercise": overfed_with_exercise},
               "survival": {"normalMeal": normal_meal, "surplus": surplus, "deprivation": deprivation,
