@@ -387,9 +387,12 @@ struct Runtime::Impl {
         auto command = boundary(day, id);
         const auto position = actor->GetPosition();
         const auto* cell = actor->GetParentCell();
+        // ActorState sits at different offsets across supported runtimes.
+        const auto* actorState = actor->AsActorState();
         const auto cellId = cell ? cell->GetFormID() : 0;
         const MovementFrame frame{{position.x, position.y, position.z}, cellId, motionEpoch,
-            actor->IsOnMount(), actor->IsSwimming(), actor->IsSprinting(), actor->IsSneaking(), actor->IsRunning(),
+            actor->IsOnMount(), actorState->IsSwimming(), actorState->IsSprinting(),
+            actor->IsSneaking(), actor->IsRunning(),
             actor->IsMoving() && !actor->IsInMidair() && !actor->IsInKillMove()};
         // Commit the capture baseline alongside its wall-clock sample only after
         // numerical admission returns; an allocation exception retains both.
