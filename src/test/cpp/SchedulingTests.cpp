@@ -52,6 +52,20 @@ void temporaryFormSuspensionRetainsHistory()
     check(lp::decodeDeferred(lp::encodeDeferred(simulation.snapshot()), checkpoint), "Suspended checkpoint roundtrip");
     lp::Deferred restored;
     check(restored.restore(checkpoint), "Suspended history restored");
+    // Scoped configuration reload and periodic reconciliation see a missing
+    // reference at different days before the actor returns in human form.
+    for (const double missingDay : {25.0, 60.0}) {
+        const auto cached = restored.state(42);
+        check(cached && !cached->active, "Unresolved actor must stay inactive after a previous suspension");
+        const auto policy = lp::unresolvedActorEligibility(true, cached->active);
+        check(policy == Eligibility::suspended, "All-NPC scope alone cannot resume an unresolved actor");
+        boundary.day = missingDay;
+        check(restored.setActive(42, policy == Eligibility::active, boundary, std::chrono::milliseconds(0)),
+            "Keep the paused actor at the existing boundary");
+        check(restored.waitIdle(std::chrono::seconds(5)), "Unresolved actor barriers settle");
+        check(lp::encodeDeferred(restored.snapshot()) == lp::encodeDeferred(checkpoint),
+            "No time or form changes while the prior suspension has no new witness");
+    }
     boundary.day = 100;
     check(restored.setActive(42, true, boundary, std::chrono::milliseconds(0)), "Human form resumes saved history");
     check(restored.requestProjection(42, profile, false, 5, std::chrono::milliseconds(0)), "Resumed source projection");
@@ -65,10 +79,50 @@ void temporaryFormSuspensionRetainsHistory()
     check(results.size() == 1 && results[0].morphs == source,
         "Resumed SKEE input matches the retained human source");
 }
+
+void unresolvedScopeRetainsActiveClockAndHonorsOff()
+{
+    using Eligibility = lp::ActorEligibility;
+    check(lp::unresolvedActorEligibility(false, false) == Eligibility::excluded,
+        "An inactive actor stays excluded if the new scope does not select it");
+    lp::Deferred simulation;
+    auto human = lp::initialState(10);
+    human.regions[0].condition = 0.5;
+    check(simulation.addActor(42, human, true, 7), "Register an observed active NPC");
+    constexpr std::chrono::milliseconds immediate{0};
+    lp::DeferredCommand boundary;
+    boundary.day = 20;
+    const auto whileUnresolved = lp::unresolvedActorEligibility(true, simulation.state(42)->active);
+    check(whileUnresolved == Eligibility::active && simulation.setActive(42, true, boundary, immediate),
+        "All-NPC scope retains an already active unresolved NPC");
+    check(simulation.state(42)->state.day == 10, "No periodic activity for an unresolved active NPC");
+
+    boundary.day = 30;
+    const auto optedOut = lp::unresolvedActorEligibility(false, simulation.state(42)->active);
+    check(optedOut == Eligibility::excluded && simulation.setActive(42, false, boundary, immediate),
+        "An explicit scope change still pauses an unresolved active NPC");
+    check(simulation.waitIdle(std::chrono::seconds(5)), "Disabled actor barriers settle");
+    auto paused = simulation.state(42);
+    check(paused && !paused->active && paused->state.day == 30 && paused->state.regions[0].condition < 0.5,
+        "Enabled elapsed time is folded at the scope cutoff");
+
+    boundary.day = 100;
+    const auto enabledWhileUnresolved = lp::unresolvedActorEligibility(true, paused->active);
+    check(enabledWhileUnresolved == Eligibility::suspended &&
+        simulation.setActive(42, false, boundary, immediate) &&
+        simulation.setActive(42, true, boundary, immediate),
+        "Re-enabling scope requires an actual eligible observation to resume");
+    check(simulation.waitIdle(std::chrono::seconds(5)), "Observed actor resumes");
+    const auto resumed = simulation.state(42);
+    check(resumed && resumed->active && resumed->state.day == 100 &&
+        resumed->state.regions[0].condition == paused->state.regions[0].condition,
+        "The interval between OFF and verified resume does not deplete form");
+}
 }
 int main() {
     try {
         temporaryFormSuspensionRetainsHistory();
+        unresolvedScopeRetainsActiveClockAndHonorsOff();
         lp::SessionClock calendar;
         check(!calendar.observe(-1), "Unavailable engine calendar is skipped");
         check(calendar.observe(1) == 1, "Initial game day");

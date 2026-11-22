@@ -85,6 +85,10 @@ or mesh refresh. Elapsed game time is folded on their next actual observation;
 unobserved exercise/meals are not inferred. Standalone NPC nutrition uses that
 model's elapsed-time basal expenditure. Bethesda Survival globals belong only
 to the player: NPC `survival` is unavailable; NPC `auto` falls back to standalone.
+When a reference cannot be resolved, an active actor can retain that status if
+the current scope selects it without a teammate observation. A paused actor
+resumes only after a resolvable, eligible actor is observed. This applies both
+to periodic reconciliation and to configuration reload.
 
 ## Time, configuration and selection barriers
 

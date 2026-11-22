@@ -536,13 +536,13 @@ struct Runtime::Impl {
             }
             std::vector<SelectionChange> changes;
             for (const auto id : tracked) {
-                if (!calculation.state(id)) continue;
+                const auto state = calculation.state(id);
+                if (!state) continue;
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-                const bool wanted = candidate->settings.enabled && (id == playerID ?
-                    candidate->settings.actors.player : candidate->settings.actors.allNPCs ||
-                    (candidate->settings.actors.companions && actor && actor->IsPlayerTeammate()));
-                changes.push_back({id, actor ? eligibility(actor, true, *candidate) == ActorEligibility::active : wanted,
-                    boundary(day, id)});
+                const auto policy = actor ? eligibility(actor, true, *candidate) : unresolvedActorEligibility(
+                    candidate->settings.enabled && selected(candidate->settings.actors, id == playerID, false),
+                    state->active);
+                changes.push_back({id, policy == ActorEligibility::active, boundary(day, id)});
             }
             if (!calculation.setActiveBatch(changes, delay())) {
                 warnBackpressure();
@@ -613,19 +613,18 @@ struct Runtime::Impl {
                     calculation.removeActor(id); applications.remove(id); views.erase(id); companions.erase(id);
                     tracked[index] = tracked.back(); tracked.pop_back(); continue;
                 }
-                if (actor && !calculation.state(id) && !selectedActor(actor) &&
+                const auto state = calculation.state(id);
+                if (actor && !state && !selectedActor(actor) &&
                     view.clearedRoot && view.clearedRoot == actor->Get3D()) {
                     applications.remove(id); views.erase(id); companions.erase(id);
                     tracked[index] = tracked.back(); tracked.pop_back(); continue;
                 }
                 const bool companion = actor && actor->IsPlayerTeammate();
                 if (companion) companions.insert(id); else companions.erase(id);
-                // All-NPC selection continues lazy time for unloaded actors. The
-                // narrower companion switch requires a current teammate witness.
-                const bool wanted = config->settings.enabled && (config->settings.actors.allNPCs ||
-                    (config->settings.actors.companions && companion));
-                const auto policy = actor ? eligibility(actor, calculation.state(id).has_value(), *config) :
-                    wanted ? ActorEligibility::active : ActorEligibility::excluded;
+                // The narrower companion switch requires a real teammate witness.
+                const auto policy = actor ? eligibility(actor, state.has_value(), *config) :
+                    unresolvedActorEligibility(config->settings.enabled && config->settings.actors.allNPCs,
+                        state && state->active);
                 transition(id, view, policy, day);
                 if (actor && actor->Is3DLoaded()) capture(actor, day, now);
             }

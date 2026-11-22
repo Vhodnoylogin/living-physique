@@ -13,4 +13,12 @@ constexpr ActorEligibility actorEligibility(ActorEligibilityInputs input) noexce
     if (input.humanoid) return ActorEligibility::active;
     return input.trackedHuman ? ActorEligibility::suspended : ActorEligibility::excluded;
 }
+
+constexpr ActorEligibility unresolvedActorEligibility(bool selected, bool admissionActive) noexcept
+{
+    if (!selected) return ActorEligibility::excluded;
+    // A missing actor can keep an active clock, but cannot prove a return
+    // to a supported form or otherwise reopen a paused admission boundary.
+    return admissionActive ? ActorEligibility::active : ActorEligibility::suspended;
+}
 } // namespace lp
