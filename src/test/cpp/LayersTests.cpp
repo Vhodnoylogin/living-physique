@@ -1,6 +1,7 @@
 #include "living_physique/Config.hpp"
 #include "living_physique/Workbench.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <filesystem>
@@ -113,14 +114,27 @@ void defaultsAndFrozenEndpoints() {
             }
             check(links != 0, "Default omits empty rows");
         }
-        const auto& p = current.profiles.at(family); const auto& old = legacy.profiles.at(family);
+        const auto& p = current.profiles.at(family);
+        auto expected = legacy.profiles.at(family);
+        if (expected.id == "bhunp") {
+            // Physical TRI measurement found inverse posterior polarity. Keep
+            // the frozen profile intact and allow just this calibrated row.
+            const auto butt = std::ranges::find(expected.morphs, "Butt", &lp::MorphRule::name);
+            check(butt != expected.morphs.end(), "Frozen BHUNP posterior output");
+            butt->above = {};
+            butt->below = {};
+            butt->nutritionAbove = -.30;
+            butt->nutritionBelow = .15;
+            lp::compileProfile(expected);
+        }
         check(p.schemaVersion == 2 && p.projection && p.athleticResponse == lp::Response::signedSmoothstep &&
               p.nutritionResponse == lp::Response::signedSmoothstep, "Every shipped layer explicitly chooses S");
-        check(p.morphs == old.morphs, "Default endpoint coefficients, names and bounds must remain exact");
+        check(p.morphs == expected.morphs, "Endpoint coefficients must match frozen defaults plus explicit calibration");
         for (unsigned mask = 0; mask < 64; ++mask) for (const double reserve : {-1., 0., 1.}) {
             auto state = lp::initialState(0); state.nutrition.reserve = reserve;
             for (unsigned i = 0; i < lp::regionCount; ++i) state.regions[i].condition = (mask & (1U << i)) ? 1 : -1;
-            check(lp::evaluate(state, p, true) == lp::evaluate(state, old, true), "S must preserve all old endpoint corners");
+            check(lp::evaluate(state, p, true) == lp::evaluate(state, expected, true),
+                "S corners must match the reference linear endpoint values");
         }
         auto neutral = lp::initialState(0), hungry = neutral, surplus = neutral;
         hungry.nutrition.reserve = -.5; surplus.nutrition.reserve = .5;
