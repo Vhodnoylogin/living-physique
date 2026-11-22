@@ -37,3 +37,44 @@ Each `scope-XYZ.json` capture contains `settingsSha256`, `startupLine` and
 engine observations and the raw LP `readback`. Rerun the command with
 `--captures <capture-directory>` to compare all eight runs. A missing or
 unloaded NPC cannot count as a successful switch-off observation.
+
+## Compare the applied workload across all three roles
+
+Use `actor_scope_workload.py` to generate a second matrix that exercises the
+production Papyrus API and independently reads RaceMenu storage. Add a `sexes`
+object to the same fixture with `player`, `companion` and `npc` entries. Take
+the `male` or `female` values from the effective engine actors. The generator
+selects the configured profile for each sex and computes the expected
+condition and morph through the pinned native Workbench. The expected arm
+response must cross the configured application threshold. An unchanged thigh
+morph of the same profile acts as an internal control.
+
+```powershell
+python src/test/python/actor_scope_workload.py --resources <packaged-resources> --native <workbench.exe> --fixture <fixture.json> --output <external-stage>
+```
+
+Each `scope-XYZ` directory contains a settings overlay and a tool-specific
+`workload.steps.json` fragment. The exact fixture identities and qualified
+observer and execution route still come from the owned attempt. Bind the
+declared `LivingPhysique.SubmitActivityFor(Actor, String, Float)` call in the
+approved subject tooling. Publish one `smithing` call of 100 units per actor,
+including the unselected roles. Poll only reads. A callback result establishes
+the request disposition. The native cache and the separately read
+`LivingPhysique.Morphs` values establish numerical commitment and storage.
+This explicit API workload exercises actor selection and deferred application.
+Natural crafting and visible meshes have their own checks.
+
+The freshness and neutral-state requirements still apply. Run each scope
+combination from the same untouched owned fixture within the initial grace
+interval. Before and after the calls, include native role, actor base, engine
+sex, living state, loaded model and cell. Compare the same three persistent
+actors. An actor lost during the attempt cannot qualify as a disabled control.
+
+For comparison add `--captures <directory>`. Each `scope-XYZ.json` includes
+`settingsSha256`, the raw `startupLine` and `rows`, the original successful
+`steps.jsonl` tool rows in fragment order. For a polled step retain its final
+matching result. Preserve timestamps, tool names, request arguments and raw
+responses. A detached SKEE number carries no ownership information. Verify the
+case receipt, installation and lifecycle separately. A zero readback confirms
+the numeric value for the requested key. Strict absence of the key requires a
+separate qualified key-enumeration check.

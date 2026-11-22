@@ -120,6 +120,8 @@ struct Runtime::Impl {
     Deferred calculation;
     Skee skee;
     MorphQueue applications;
+    std::vector<DeferredResult> pendingPublication;
+    std::size_t publicationCursor{};
     ObservationInbox inbox;
     std::unordered_map<ActorId, View> views;
     std::vector<ActorId> tracked; // bounded fair reconciliation; includes unloaded actors
@@ -221,12 +223,35 @@ struct Runtime::Impl {
         lastWarning = Clock::now();
         SKSE::log::warn("Deferred admission backpressure ({} refusals); accepted events retained", backpressure);
     }
+    void requestClear(ActorId id) {
+        if (!applications.put({id, std::nullopt})) warnBackpressure();
+    }
+    void publishResults(std::size_t maximum) {
+        if (publicationCursor == pendingPublication.size()) {
+            pendingPublication = calculation.takeResults(maximum);
+            publicationCursor = 0;
+        }
+        for (std::size_t checked = 0; checked < maximum && publicationCursor < pendingPublication.size(); ++checked) {
+            auto& result = pendingPublication[publicationCursor];
+            const auto view = views.find(result.id);
+            if (view != views.end() && result.token == view->second.resultToken && view->second.desired &&
+                !applications.put(result)) {
+                // The queue has not taken this result. Retry after draining
+                // older requests, with eligibility and token checks repeated.
+                warnBackpressure();
+                break;
+            }
+            ++publicationCursor;
+        }
+    }
     void invalidate(bool discard) {
         ready = false;
         starting = false;
         ++generation;
         reportedActivityOutcomes.clear();
         applications.clear();
+        pendingPublication.clear();
+        publicationCursor = 0;
         playerSurvival = {};
         lastPlayerMeal = {};
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
@@ -249,7 +274,7 @@ struct Runtime::Impl {
         view.desired = active;
         view.movement.reset();
         view.force = true;
-        if (policy == ActorEligibility::excluded) applications.put({id, std::nullopt});
+        if (policy == ActorEligibility::excluded) requestClear(id);
     }
     View* observeIdentity(RE::Actor* actor, double day) {
         if (!actor || !actor->GetActorBase()) return nullptr;
@@ -267,7 +292,7 @@ struct Runtime::Impl {
                 found->second = View{};
                 found->second.baseId = baseId;
                 found->second.handle = handle;
-                applications.put({id, std::nullopt});
+                requestClear(id);
             }
             state.reset();
             SKSE::log::warn("Retired changed actor incarnation {:08X}", id);
@@ -295,7 +320,7 @@ struct Runtime::Impl {
         const auto policy = eligibility(actor, true, *config);
         transition(id, view, policy, day);
         if (policy == ActorEligibility::excluded && actor->Is3DLoaded() && view.clearedRoot != actor->Get3D())
-            applications.put({id, std::nullopt});
+            requestClear(id);
         (void)observeOrigin(actor);
         return &view;
     }
@@ -312,7 +337,7 @@ struct Runtime::Impl {
         auto& view = found->second;
         view.baseId = actor->GetActorBase()->GetFormID();
         view.handle = actor->GetHandle().native_handle();
-        if (view.clearedRoot != actor->Get3D()) applications.put({id, std::nullopt});
+        if (view.clearedRoot != actor->Get3D()) requestClear(id);
     }
     void project(ActorId id, View& view, RE::Actor* actor, SurvivalSample sample) {
         const bool female = actor->GetActorBase()->GetSex() == RE::SEX::kFemale;
@@ -550,7 +575,7 @@ struct Runtime::Impl {
             view.receiptOrigin = {}; // New configuration needs a safe collection witness.
             view.force = true; view.movement.reset(); view.resultToken = 0;
             if (const auto state = calculation.state(id)) view.desired = state->active;
-            if (!view.desired) applications.put({id, std::nullopt});
+            if (!view.desired) requestClear(id);
         }
         return true;
     }
@@ -638,10 +663,7 @@ struct Runtime::Impl {
                 }
             }
         }
-        for (auto& result : calculation.takeResults(scheduling.captureActorsPerTick)) {
-            if (views.contains(result.id) && result.token == views.at(result.id).resultToken && views.at(result.id).desired)
-                applications.put({result.id, std::move(result)});
-        }
+        publishResults(scheduling.captureActorsPerTick);
         if (!skee.available()) return;
         // Dispatch latency is only a load hint. Postpone optional model refreshes
         // after a delayed game task, but allow progress after at most 10 seconds.
