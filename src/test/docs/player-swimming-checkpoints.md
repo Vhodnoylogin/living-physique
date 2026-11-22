@@ -271,6 +271,28 @@ attempts, and excludes other writes and reloads in this interval. The Workbench
 compares each value to the native projection within the configured application
 deadband.
 
+### Swimming with Bethesda Survival enabled
+
+Pass `--nutrition survival` to the series builder and stage the same LP
+resources with `nutrition.mode` set to `survival`. The runner reads the
+original official hunger, threshold and maximum at both LP checkpoints. The
+co-save inspector validates the held Survival samples and any passive
+Survival commands saved before the workout. A real session needs an enabled
+Bethesda provider and an authorized owned water fixture.
+
+The native comparison replays the six-region workload, then bounds reserve
+under zero and maximum deprivation. It reports whether the observed reserve
+is lower than any passive-only result for the measured time. Official readings
+at the endpoints leave potential gaps in provider availability. The report
+therefore also records whether the result fits continuous active Survival.
+At stock settings, 108 swim seconds cost about 0.00206 reserve. The possible
+passive loss spans the same amount after 0.0288 game days, so a long capture
+can be inconclusive even when exercise occurred. With `--positive-reserve`,
+require both a positive unsaturated reserve throughout the comparison and
+separation from the passive-only bounds. The extra morph projection holds
+all six muscle conditions fixed while comparing the observed reserve to the
+passive reserve range. This is a computed comparison of the fat contribution.
+
 ### Four quiet days from an owned dry trained save
 
 Establish an ordinary exit to a dry same-character location where Skyrim

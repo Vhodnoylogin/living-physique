@@ -131,6 +131,32 @@ class SwimSeriesAttemptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the original module pin"):
             self.collect()
 
+    def switch_to_survival(self):
+        self.fixture.scenario["nutritionMode"] = "survival"
+        for label, hunger in (("beforePlayer", 110.), ("afterPlayer", 140.)):
+            self.case.attempt.source_steps[label]["args"]["readSurvivalGlobals"] = True
+            result = self.case.attempt.results[label]
+            result.update(nutritionMode=2, officialSurvivalGlobals={
+                "providerLoaded": True, "enabled": 1., "hunger": hunger, "maximum": 1000., "stage1": 80.})
+            result["cached"]["nutritionSource"] = 2
+        self.save()
+        self.write_receipts()
+
+    def test_survival_series_keeps_two_original_official_hunger_readbacks(self):
+        self.switch_to_survival()
+        capture = self.collect()["capture"]
+        self.assertEqual(capture["nutritionMode"], "survival")
+        self.assertEqual(capture["before"]["player"]["officialSurvivalGlobals"]["hunger"], 110.)
+        self.assertEqual(capture["after"]["player"]["officialSurvivalGlobals"]["hunger"], 140.)
+
+    def test_survival_series_refuses_official_calibration_change(self):
+        self.switch_to_survival()
+        self.case.attempt.results["afterPlayer"]["officialSurvivalGlobals"]["stage1"] = 90.
+        self.save()
+        self.write_receipts()
+        with self.assertRaisesRegex(ValueError, "Survival calibration changed"):
+            self.collect()
+
     def add_storage_steps(self):
         f = self.fixture
         for name in WITNESSES:

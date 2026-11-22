@@ -32,13 +32,18 @@ def outer(name):
                         "result.ui.paused": False, "result.ui.blockingMenu": False, "result.ui.freezeTime": False}))
 
 
-def player(name, neutral):
+def player(name, neutral, mode="standalone"):
+    survival = mode == "survival"
+    nutrition_mode = 2 if survival else 1
     checks = equals({"available": True, "ready": True, "hasState": True, "admissionActive": True,
-                    "inventoryOpen": False, "worldPaused": False, "nutritionMode": 1, "admittedMeals": 0,
+                    "inventoryOpen": False, "worldPaused": False, "nutritionMode": nutrition_mode, "admittedMeals": 0,
                     "pendingReceipts": 0, "cached.baseFormId": PLAYER["base"], "cached.pendingCommands": 0,
-                    "cached.nutritionSource": 1})
+                    "cached.nutritionSource": nutrition_mode})
+    if survival:
+        checks += equals({"officialSurvivalGlobals.providerLoaded": True, "officialSurvivalGlobals.enabled": 1})
+        checks += [(f"officialSurvivalGlobals.{key}", "type", "number") for key in ("hunger", "maximum", "stage1")]
     checks += [("cached.conditions", "equals", [0.] * 6)] if neutral else [("cached.conditions", "type", "number[]")]
-    return step(name, "inspect", {**PLAYER_ARGS, "kind": "living_physique_actor_v1"}, checks, poll=True)
+    return step(name, "inspect", {**PLAYER_ARGS, "kind": "living_physique_actor_v1", "readSurvivalGlobals": survival}, checks, poll=True)
 
 
 def scene(name):
@@ -60,17 +65,18 @@ def hold(index, direction):
                 checks + [("movement.qualifiedSampleCount", "min", 3)], timeout=HOLD_DURATION + 18)
 
 
-def build(cell, fixture):
+def build(cell, fixture, mode="standalone"):
     require(type(cell) is str and re.fullmatch(r"[A-Za-z0-9_]+", cell) and cell != "VRPlayroom01",
             "Declare a suitable named world cell for the pinned swimming fixture")
     require(type(fixture) is dict and set(fixture) == {"saveStem", "essSha256", "skseSha256"} and
             type(fixture["saveStem"]) is str and bool(fixture["saveStem"]) and
             all(type(fixture[key]) is str and re.fullmatch(r"[0-9a-f]{64}", fixture[key]) for key in ("essSha256", "skseSha256")),
             "Declare an exact owned ESS/SKSE source pair")
-    steps = [outer("outerBefore"), scene("sceneBefore"), player("beforePlayer", True), save("beforeSave", "lp-swim-before"),
+    require(mode in ("standalone", "survival"), "Choose standalone or Bethesda Survival nutrition")
+    steps = [outer("outerBefore"), scene("sceneBefore"), player("beforePlayer", True, mode), save("beforeSave", "lp-swim-before"),
              scene("sceneSwimStart"),
              *(hold(i, direction) for i, direction in enumerate(("forward", "back", "forward", "back"), 1)),
-             scene("sceneSwimEnd"), save("afterSave", "lp-swim-after"), player("afterPlayer", False),
+             scene("sceneSwimEnd"), save("afterSave", "lp-swim-after"), player("afterPlayer", False, mode),
              scene("sceneAfter"), outer("outerAfter")]
     # Keep these checks after the no-other-actions interval. Ordinary publication
     # can happen while polling them; no owned reload forces the morph update.
@@ -78,17 +84,21 @@ def build(cell, fixture):
         checks = equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"], "actor.loaded3D": True})
         steps.append(step("applied-" + name, "platform", storage_request(name),
             checks + [("morph.value", "min", 0.002 - 1e-8)], timeout=30, poll=True))
-    return {"schemaVersion": 1, "name": "LP stock HIMBO swimming over four fenced segments", "cell": cell,
-            "fixture": dict(fixture), "steps": steps}
+    scenario = {"schemaVersion": 1, "name": "LP stock HIMBO swimming over four fenced segments", "cell": cell,
+                "fixture": dict(fixture), "steps": steps}
+    if mode == "survival":
+        scenario["nutritionMode"] = mode
+    return scenario
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, required=True, help="JSON with cell and exact fixture pair; no route is inferred")
+    parser.add_argument("--nutrition", choices=("standalone", "survival"), default="standalone")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     descriptor = json.loads(args.fixture.read_bytes())
-    scenario = build(descriptor["cell"], descriptor["fixture"])
+    scenario = build(descriptor["cell"], descriptor["fixture"], args.nutrition)
     with args.output.open("x", encoding="utf-8") as output:
         output.write(json.dumps(scenario, indent=2, allow_nan=False) + "\n")
 

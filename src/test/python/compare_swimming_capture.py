@@ -9,6 +9,7 @@ import subprocess
 from compare_live_meal import number, require
 from compare_observed_activity import checkpoint, saved_player
 from compare_save_checkpoint import check_snapshot, digest, verify_pair
+import compare_survival_swim as survival
 from live_modes.projection_oracle import REGIONS, projection_state
 from scenario_receipts import canonical
 from swim_morph_storage import compare_storage
@@ -83,21 +84,29 @@ def positive_reserve_comparison(reserves, conditions, seed, native, common, epsi
 
 
 def compare(capture, before_file, after_file, native, config, profile, *, positive_reserve=False):
-    first, last = (checkpoint(capture[key]["player"], key) for key in ("before", "after"))
+    mode = config["settings"]["nutrition"]["mode"]
+    require(mode in {"standalone", "survival"} and capture.get("nutritionMode", "standalone") == mode,
+            "Swimming comparison needs the captured standalone or Survival configuration")
+    check = survival.checkpoint if mode == "survival" else checkpoint
+    first, last = (check(capture[key]["player"], key) for key in ("before", "after"))
     require(capture["before"]["player"]["session"] == capture["after"]["player"]["session"] and
             first["incarnation"] == last["incarnation"] and first["revision"] < last["revision"],
             "Expected a single swimming session with advancing player state")
-    start, origin, start_day, before_pending = saved_player(before_file)
-    end, _, end_day, after_pending = saved_player(after_file)
+    if mode == "survival":
+        start, origin, start_day, before_pending, end, end_day, after_pending, globals_samples = survival.saves(
+            capture, before_file, after_file)
+    else:
+        start, origin, start_day, before_pending = saved_player(before_file)
+        end, _, end_day, after_pending = saved_player(after_file)
     require(type(before_file.get("runtimeVersion")) is int and 0 < before_file["runtimeVersion"] == after_file.get("runtimeVersion") and
             start["committedSequence"] + len(before_pending) < end["committedSequence"],
             "Expected committed exercise between both current-runtime save pairs")
     activity = config["settings"]["activities"]["swim"]
     rules = config["settings"]["rules"]
-    require(config["settings"]["nutrition"]["mode"] == "standalone" and activity["energyPerUnit"] > 0 and
+    require(activity["energyPerUnit"] > 0 and
             profile in (config["settings"]["maleProfile"], config["settings"]["femaleProfile"]) and
             all(row["condition"] == row["dailyLoad"] == 0 for row in start["regions"]) and not any(first["conditions"]),
-            "Expected fresh baseline loads and the standalone swimming configuration")
+            "Expected fresh baseline loads and a swimming configuration with energy expenditure")
     seconds = swim_seconds(end["regions"], activity, rules["dailyLimit"])
     movement = capture["movement"]
     minimum, maximum = movement["minimumEligibleSeconds"], movement["maximumEligibleSeconds"]
@@ -119,44 +128,50 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
             "Swimming or save endpoints are outside the observed calendar and fresh-player grace window")
 
     common = {"schema": 1, "config": config, "profile": profile}
-    initial, native_origin = exchange(native, [{**common, "op": "initial", "day": first["day"]},
-                                              {**common, "op": "evaluate", "state": origin}])
-    baseline = projection_state(initial["state"], first["conditions"], first["reserve"])
-    origin_expected, workout, passive = exchange(native, [
-        {**common, "op": "advance", "state": baseline, "day": start_day},
-        {**common, "op": "activity", "activity": "swim", "units": seconds, "state": origin, "day": active},
-        {**common, "op": "advance", "state": origin, "day": end["day"]}])
-    require(math.isclose(origin_expected["nutrition"]["reserve"], native_origin["nutrition"]["reserve"],
-                         rel_tol=0, abs_tol=SCALAR_TOLERANCE), "Before-save reserve is inconsistent with the quiet starting interval")
+    end_checkpoint = {**end, "conditions": [row["condition"] for row in end["regions"]]}
+    if mode == "survival":
+        native_origin, expected, live, reserve_evidence = survival.replay(
+            native, common, first, origin, start_day, seconds, active, end_checkpoint, last, globals_samples,
+            positive_reserve=positive_reserve)
+    else:
+        initial, native_origin = exchange(native, [{**common, "op": "initial", "day": first["day"]},
+                                                  {**common, "op": "evaluate", "state": origin}])
+        baseline = projection_state(initial["state"], first["conditions"], first["reserve"])
+        origin_expected, workout, passive = exchange(native, [
+            {**common, "op": "advance", "state": baseline, "day": start_day},
+            {**common, "op": "activity", "activity": "swim", "units": seconds, "state": origin, "day": active},
+            {**common, "op": "advance", "state": origin, "day": end["day"]}])
+        require(math.isclose(origin_expected["nutrition"]["reserve"], native_origin["nutrition"]["reserve"],
+                             rel_tol=0, abs_tol=SCALAR_TOLERANCE), "Before-save reserve is inconsistent with the quiet starting interval")
+        expected, live = exchange(native, [{**common, "op": "advance", "state": workout["state"], "day": day}
+                                          for day in (end["day"], last["day"])])
+        check_snapshot(end_checkpoint, expected, "after-save swimming state")
+        check_snapshot(last, live, "post-swim player cache")
+        energy_reserve = passive["nutrition"]["reserve"] - end["reserve"]
+        require(energy_reserve > SCALAR_TOLERANCE,
+                "Observed exercise did not measurably spend reserve beyond passive loss")
+        reserve_evidence = {"passiveOnlyReserve": passive["nutrition"]["reserve"], "exerciseReserveCost": energy_reserve}
     require(not any(native_origin["regions"][region]["condition"] for region in REGIONS),
             "Saved starting prefix is not neutral")
-    expected, live = exchange(native, [{**common, "op": "advance", "state": workout["state"], "day": day}
-                                      for day in (end["day"], last["day"])])
-    end_checkpoint = {**end, "conditions": [row["condition"] for row in end["regions"]]}
-    check_snapshot(end_checkpoint, expected, "after-save swimming state")
-    check_snapshot(last, live, "post-swim player cache")
     require(all(number(value, math.nextafter(0., math.inf), 1) for value in end_checkpoint["conditions"] + last["conditions"]),
             "Swimming must grow all six saved and observed regions")
-    energy_reserve = passive["nutrition"]["reserve"] - end["reserve"]
-    require(energy_reserve > SCALAR_TOLERANCE,
-            "Observed exercise did not measurably spend reserve beyond passive loss")
     epsilon = config["settings"]["morphEpsilon"]
     changed_morphs = {name: value for name, value in expected["morphs"].items()
                       if abs(value - native_origin["morphs"][name]) >= epsilon}
     result = {"pass": True, "profile": profile, "admittedSecondsInferredFromLoads": seconds,
             "observedOpportunitySeconds": [minimum, maximum], "finalSwimDay": active,
             "afterSaveConditions": dict(zip(REGIONS, end_checkpoint["conditions"], strict=True)),
-            "passiveOnlyReserve": passive["nutrition"]["reserve"], "afterSaveReserve": end["reserve"],
-            "exerciseReserveCost": energy_reserve, "projectedMorphChangesAtOrAboveEpsilon": changed_morphs,
+            "afterSaveReserve": end["reserve"], "projectedMorphChangesAtOrAboveEpsilon": changed_morphs,
             "beforePassiveCommands": len(before_pending),
             "afterPassiveCommands": len(after_pending),
-            "scope": "Numerical consistency with a pure same-day swim in standalone mode. The physical swim, "
+            "scope": f"Numerical consistency with a same-day swim in {mode} mode. The physical swim, "
                      "same process, fixture and absence of other actions need independent run evidence."}
+    result.update({"survivalReserveComparison": reserve_evidence} if mode == "survival" else reserve_evidence)
     if "minimumRequiredAdmittedSeconds" in capture:
         result["minimumRequiredAdmittedSeconds"] = capture["minimumRequiredAdmittedSeconds"]
     if "appliedMorphStorage" in capture:
         result["observedRaceMenuStorage"] = compare_storage(capture["appliedMorphStorage"], live["morphs"], epsilon, sign=1)
-    if positive_reserve:
+    if positive_reserve and mode == "standalone":
         nutrition = config["settings"]["nutrition"]
         expected_cost = workout["effects"]["nutrition"]["energyPortions"] / (
             nutrition["basalPerDay"] * nutrition["reserveDays"])

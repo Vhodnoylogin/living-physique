@@ -15,6 +15,8 @@ from collect_swim_movement import collect as collect_movement, decode, integer, 
 from compare_live_meal import number, require
 from compare_observed_activity import checkpoint
 from compare_save_checkpoint import digest
+from compare_survival_capture import official
+from compare_survival_swim import checkpoint as survival_checkpoint
 from compare_swimming_capture import continuous_scene_days
 from scenario_receipts import accepted_response, canonical
 from swim_fenced_hold import RECEIPT_REVISION
@@ -109,6 +111,9 @@ def collect(manifest_path):
     producer_revision = movement["producerRevision"]
     modern = producer_revision == RECEIPT_REVISION
     series = movement["workoutMode"] == "fenced-series"
+    nutrition = scenario.get("nutritionMode", "standalone")
+    require(nutrition == "standalone" or nutrition == "survival" and modern and series,
+            "Survival swim evidence requires the reviewed fenced-series subject")
     series_floor = spec.get("minimumRequiredAdmittedSeconds")
     if series:
         require(modern and number(series_floor, math.nextafter(0., math.inf), movement["maximumEligibleSeconds"]),
@@ -211,7 +216,7 @@ def collect(manifest_path):
             args = step.get("args", {})
             kind = args.get("kind")
             require(step.get("tool") == "inspect" and kind in PLAYER_KINDS and
-                    same(args, {**PLAYER_ARGS, "kind": kind}),
+                    same(args, {**PLAYER_ARGS, "kind": kind, "readSurvivalGlobals": nutrition == "survival"}),
                     "Player checkpoint must use the exact paused-capable LP reader")
             if modern:
                 require(kind == "living_physique_actor_v1", "Modern attempt requires the admitted standalone LP reader")
@@ -264,7 +269,12 @@ def collect(manifest_path):
         retain(line, row)
 
     players = {key: selected[key+"Player"]["result"] for key in ("before", "after")}
-    cached = {key: checkpoint(value, key+" swim") for key, value in players.items()}
+    check = survival_checkpoint if nutrition == "survival" else checkpoint
+    cached = {key: check(value, key+" swim") for key, value in players.items()}
+    if nutrition == "survival":
+        first, last = (official(players[key], key + " swim") for key in ("before", "after"))
+        require(all(first["raw"][name] == last["raw"][name] for name in ("maximum", "stage1")),
+                "Official Survival calibration changed during the attempt")
     require(players["before"]["session"] == players["after"]["session"] and
             cached["before"]["incarnation"] == cached["after"]["incarnation"] and
             cached["before"]["revision"] < cached["after"]["revision"] and
@@ -330,6 +340,8 @@ def collect(manifest_path):
             "Before and after must be distinct owned save tags and file pairs")
     require(all(digest(Path(path)) == expected for path, expected in inputs.items()), "An original changed during attempt collection")
     capture["scenes"] = scenes
+    if nutrition == "survival":
+        capture["nutritionMode"] = nutrition
     if series:
         capture["minimumRequiredAdmittedSeconds"] = series_floor
     return {"schemaVersion": 1, "pass": True, "runId": state["id"], "game": movement["game"],
