@@ -116,6 +116,44 @@ complete native result at each recorded day and requires each region to be
 below its starting condition after the second wait. The stored `LegsThigh`
 value must be measurable at the configured write threshold.
 
+## Run the hit and both waits in one owned attempt
+
+For a composition qualified for an engine hit witness, an exact owned
+save/load and the ordinary native wait, pass `--observed-clock` with
+`--require-engine-hit --native-waits` to the generator. It emits
+`melee-idle.steps.json` in addition to the observation fragments. The combined
+subject performs one matched hit, saves and loads the owned checkpoint, and
+performs two separate `wait_game_hours` actions of 24 hours. Each action has
+its own frozen ID and a tolerance of 0.1 game hours. The executor samples the
+game calendar around its ordinary engine wait. Leave the player quiet in the
+same cell throughout the elapsed-idle part of the scenario.
+The engine must allow ordinary waiting after the owned reload. If it refuses
+because combat persists, retain the native refusal and qualify a quiet fixture
+for the idle phase. A modified clock would exercise a different path.
+
+After an actual attempt, retain the executed scenario, `state.json`,
+`steps.jsonl`, the per-step outputs and the two files of `lp-after-melee`.
+Collect the original tool rows into a comparison input with:
+
+```powershell
+python src/test/python/collect_melee_idle.py --run <run-directory> --ess <owned.ess> --skse <owned.skse> --output <capture.json>
+```
+
+Use that input for `compare_observed_activity.py` with
+`--require-engine-hit --require-game-waits`. The comparison binds the native
+pre/post-load events to both hashes of the saved checkpoint. It checks that
+both full wait requests and receipts identify the newly loaded world, the
+same process and endpoint, and distinct commands. The raw wait samples
+must fit inside the independent scene observations. Their fractional game
+day and wrapped game hour must agree. LP replays the recorded cached days
+even when an accepted wait measures slightly less or more than 24 hours.
+After the second wait the six regions must be below baseline and the stored
+`LegsThigh` contribution must cross the ordinary write threshold.
+
+The automated variant still requires separately observed native event and
+clock provenance, effective profile, and restoration by the operator. Actual
+TRI deformation and comparable in-game frames are separate acceptance checks.
+
 A health-only attack receipt can correlate target damage and LP workload.
 `--require-engine-hit` additionally requires the matched engine event with the
 same player, weapon and fixture target. Preserve the original witness arm and

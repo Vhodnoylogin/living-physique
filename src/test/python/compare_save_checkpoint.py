@@ -34,6 +34,27 @@ def verify_pair(receipt, ess, skse):
     return matches
 
 
+def verify_owned_load(transition, lifecycle, save, *, tag, label):
+    """Bind a same-process load to the original save pair and new world."""
+    intent = transition["loadIntent"]
+    game = transition["beforeGame"]
+    events = transition["events"]
+    phases = [row["data"].get("event", row["data"].get("type")) for row in events if row.get("topic") == "lifecycle"]
+    require(transition.get("completed") is True and transition.get("saveTag") == intent.get("saveTag") == tag and
+            type(game.get("pid")) is int and game["pid"] > 0 and game == transition["afterGame"] == intent["game"] and
+            len(events) == 2 and phases == ["preLoadGame", "postLoadGame"] and
+            intent.get("requestAttempted") is True and intent.get("acknowledged") is True and
+            intent["receipt"].get("queued") is True and intent["receipt"].get("name") == intent.get("stem") == save["stem"] and
+            all(intent["files"][ext].get("sha256") == save[f"{ext}Sha256"] for ext in ("ess", "skse")),
+            f"Owned load transition did not identify the exact {label} save pair and process")
+    generation = lifecycle.get("worldGeneration")
+    require(lifecycle.get("worldReady") is True and lifecycle.get("pidChanged") is False and
+            lifecycle.get("generationChanged") is True and lifecycle.get("oldReferenceTagsInvalidated") is True and
+            type(generation) is int and generation > 0 and generation == transition["worldGeneration"],
+            f"Missing ready-world {label} load lifecycle receipt")
+    return generation
+
+
 def compare_checkpoint(before, after, decoded, lifecycle, *, replay=None):
     start = validate_checkpoint(before, "before save", paused=False)
     end = validate_checkpoint(after, "after load", paused=False)

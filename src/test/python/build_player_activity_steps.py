@@ -18,6 +18,9 @@ HIT_MORPH = "ArmsFore"
 IDLE_MORPH = "LegsThigh"
 IDLE_DAYS = 2
 STOCK_MORPH_EPSILON = .002
+NATIVE_WAIT_IDS = ("lp-idle-first-day", "lp-idle-second-day")
+NATIVE_WAIT_HOURS = 24
+NATIVE_WAIT_TOLERANCE_HOURS = .1
 
 
 def selector(value, kind=None):
@@ -110,11 +113,40 @@ def storage(name, morph, value=None, *, minimum=None, maximum=None):
                                    "morph": morph, "key": "LivingPhysique.Morphs"}, checks, poll=True)
 
 
-def build(outcomes, fixture, *, observed_clock=False, morph_epsilon=STOCK_MORPH_EPSILON):
+def native_wait(action_id):
+    return step(action_id, "input.perform",
+                {"action": "wait_game_hours", "hours": NATIVE_WAIT_HOURS,
+                 "toleranceGameHours": NATIVE_WAIT_TOLERANCE_HOURS, "actionId": action_id},
+                equals({"wait.completed": True, "wait.nativeCompleted": True,
+                        "wait.requestedGameHours": NATIVE_WAIT_HOURS}) +
+                [("wait.elapsedGameHours", "min", NATIVE_WAIT_HOURS - NATIVE_WAIT_TOLERANCE_HOURS),
+                 ("wait.elapsedGameHours", "max", NATIVE_WAIT_HOURS + NATIVE_WAIT_TOLERANCE_HOURS),
+                 ("wait.clockDisagreementGameHours", "min", 0),
+                 ("wait.clockDisagreementGameHours", "max", NATIVE_WAIT_TOLERANCE_HOURS)], timeout=75)
+
+
+def with_native_waits(melee, grace, idle):
+    return [*melee, native_wait(NATIVE_WAIT_IDS[0]), *grace, native_wait(NATIVE_WAIT_IDS[1]), *idle]
+
+
+def build(outcomes, fixture, *, observed_clock=False, morph_epsilon=STOCK_MORPH_EPSILON, require_engine_hit=False):
+    require(not require_engine_hit or observed_clock, "Engine-hit confirmation requires observed-clock mode")
     target = selector(fixture["target"])
     weapon = selector(fixture["weapon"], "WEAP")
     hit, idle = outcomes["hit"], outcomes["idle"]
     checkpoint = observed_physiology if observed_clock else physiology
+    attack_request = {"domain": "se-gameplay", "action": "attack", "actorTag": TAG, "durationSeconds": .08}
+    attack_checks = equals({"gameplay.completed": True, "combat.attackInputs": 1, "combat.targetAlive": True}) + [
+        ("combat.healthDeltaPoints", "max", -.001)]
+    if require_engine_hit:
+        attack_request["requireEngineHit"] = True
+        attack_checks.extend(equals({"combat.matchedPlayerHitObserved": True,
+            "combat.engineHit.event.causeForm": PLAYER["reference"],
+            "combat.engineHit.event.sourceForm": fixture["weapon"]["runtimeId"],
+            "combat.engineHit.event.projectileForm": "0x00000000", "combat.engineHit.event.flags": 0,
+            "combat.engineHit.event.powerAttack": False, "combat.engineHit.event.sneakAttack": False,
+            "combat.engineHit.event.bashAttack": False, "combat.engineHit.event.blocked": False}))
+        attack_checks.append(("combat.engineHit.event.targetForm", "exists", True))
     steps = [
         step("equipped-manual-melee-weapon", "world.read",
              {"domain": "se-gameplay", "observation": "snapshot", "item": weapon},
@@ -130,10 +162,7 @@ def build(outcomes, fixture, *, observed_clock=False, morph_epsilon=STOCK_MORPH_
              equals({"gameplay.completed": True, "weapon.drawn": True})),
         checkpoint("neutral-before-attack", outcomes["initial"]),
         *([scene("scene-before-attack")] if observed_clock else []),
-        step("ordinary-attack-exact-target", "input.perform",
-             {"domain": "se-gameplay", "action": "attack", "actorTag": TAG, "durationSeconds": .08},
-             equals({"gameplay.completed": True, "combat.attackInputs": 1, "combat.targetAlive": True}) +
-             [("combat.healthDeltaPoints", "max", -.001)], timeout=15),
+        step("ordinary-attack-exact-target", "input.perform", attack_request, attack_checks, timeout=15),
         *([scene("scene-after-attack")] if observed_clock else []),
         checkpoint("committed-one-melee-workload", hit),
         *saved(SAVE),
@@ -177,14 +206,18 @@ def main():
     for name in ("native", "resources", "fixture", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--observed-clock", action="store_true", help="Observe and replay the real advancing calendar")
+    parser.add_argument("--require-engine-hit", action="store_true", help="Require the matched ordinary native hit in observed-clock mode")
+    parser.add_argument("--native-waits", action="store_true", help="Also emit one observed-clock subject with two ordinary engine waits")
     args = parser.parse_args()
+    if (args.require_engine_hit or args.native_waits) and not args.observed_clock:
+        parser.error("--require-engine-hit and --native-waits require --observed-clock")
     fixture = read(args.fixture)
     settings = args.resources / "settings.json"
     profiles = sorted((args.resources / "profiles").glob("*.json"))
     config = {"settings": read(settings), "profiles": [read(path) for path in profiles]}
     outcomes = native_outcomes([str(args.native.resolve())], config, 0 if args.observed_clock else fixture["day"])
     melee, grace, idle = build(outcomes, fixture, observed_clock=args.observed_clock,
-                              morph_epsilon=config["settings"]["morphEpsilon"])
+                              morph_epsilon=config["settings"]["morphEpsilon"], require_engine_hit=args.require_engine_hit)
     args.output.mkdir(parents=True, exist_ok=True)
     outputs = {"melee.steps.json": melee, "grace.steps.json": grace, "idle.steps.json": idle, "native-outcomes.json": {
         "scope": "Test source. Fixture provenance, loadout and world passage require independent live receipts.",
@@ -192,6 +225,10 @@ def main():
         "outcomes": outcomes}}
     if args.observed_clock:
         outputs["native-outcomes.json"]["nominalDay"] = 0
+    if args.require_engine_hit:
+        outputs["native-outcomes.json"]["engineHitRequired"] = True
+    if args.native_waits:
+        outputs["melee-idle.steps.json"] = with_native_waits(melee, grace, idle)
     for name, payload in outputs.items():
         (args.output / name).write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

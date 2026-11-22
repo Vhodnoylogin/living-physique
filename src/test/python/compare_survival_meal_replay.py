@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
-from compare_save_checkpoint import digest, verify_pair
+from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from live_modes.projection_oracle import REGIONS
 from stock_pacing import exchange
 
@@ -155,27 +155,8 @@ def compare_exact(before, after, admitted, saved_before, saved_after, native, co
 
 
 def owned_reload(capture, save):
-    """Bind the executor's actual same-process transition to the verified file pair."""
-    tag = "survival-after"
-    transition = capture["transition"]
-    lifecycle = capture["lifecycle"]["lifecycle"]
-    intent = transition["loadIntent"]
-    game = transition["beforeGame"]
-    events = transition["events"]
-    phases = [row["data"].get("event", row["data"].get("type")) for row in events if row.get("topic") == "lifecycle"]
-    require(transition.get("completed") is True and transition.get("saveTag") == intent.get("saveTag") == tag and
-            type(game.get("pid")) is int and game["pid"] > 0 and game == transition["afterGame"] == intent["game"] and
-            len(events) == 2 and phases == ["preLoadGame", "postLoadGame"] and
-            intent.get("requestAttempted") is True and intent.get("acknowledged") is True and
-            intent["receipt"].get("queued") is True and intent["receipt"].get("name") == intent.get("stem") == save["stem"] and
-            all(intent["files"][ext].get("sha256") == save[f"{ext}Sha256"] for ext in ("ess", "skse")),
-            "Owned load transition did not identify the exact after-meal save pair and process")
-    generation = lifecycle.get("worldGeneration")
-    require(lifecycle.get("worldReady") is True and lifecycle.get("pidChanged") is False and
-            lifecycle.get("generationChanged") is True and lifecycle.get("oldReferenceTagsInvalidated") is True and
-            type(generation) is int and generation > 0 and generation == transition["worldGeneration"],
-            "Missing ready-world after-meal load lifecycle receipt")
-    return generation
+    return verify_owned_load(capture["transition"], capture["lifecycle"]["lifecycle"], save,
+                             tag="survival-after", label="after-meal")
 
 
 def compare_reload(closed, capture, saved_after, save, native, config, profile, item):

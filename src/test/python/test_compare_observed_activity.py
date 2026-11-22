@@ -1,6 +1,13 @@
 import unittest
+from contextlib import redirect_stderr
+import io
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 
-from build_player_activity_steps import HIT_MORPH, IDLE_MORPH, build
+from build_player_activity_steps import (HIT_MORPH, IDLE_MORPH, NATIVE_WAIT_HOURS, NATIVE_WAIT_IDS,
+                                         NATIVE_WAIT_TOLERANCE_HOURS, build, main, with_native_waits)
 from compare_observed_activity import attack_witness
 from live_modes.projection_oracle import REGIONS
 from test_compare_player_activity_capture import capture, cases
@@ -26,6 +33,80 @@ OUTCOMES = {
 
 
 class PlayerActivityStepTests(unittest.TestCase):
+    def test_strong_hit_is_opt_in_and_preserves_the_health_witness(self):
+        baseline, _, _ = build(OUTCOMES, FIXTURE, observed_clock=True)
+        strong, _, _ = build(OUTCOMES, FIXTURE, observed_clock=True, require_engine_hit=True)
+        normal = next(s for s in baseline if s["name"] == "ordinary-attack-exact-target")
+        attack = next(s for s in strong if s["name"] == normal["name"])
+        self.assertNotIn("requireEngineHit", normal["parameters"]["request"])
+        self.assertIs(attack["parameters"]["request"]["requireEngineHit"], True)
+        for check in normal["assert"]:
+            self.assertIn(check, attack["assert"])
+        self.assertIn({"field": "combat.matchedPlayerHitObserved", "equals": True}, attack["assert"])
+        self.assertIn({"field": "combat.engineHit.event.sourceForm", "equals": FIXTURE["weapon"]["runtimeId"]}, attack["assert"])
+        for field in ("powerAttack", "sneakAttack", "bashAttack", "blocked"):
+            self.assertIn({"field": f"combat.engineHit.event.{field}", "equals": False}, attack["assert"])
+        with self.assertRaisesRegex(ValueError, "observed-clock"):
+            build(OUTCOMES, FIXTURE, require_engine_hit=True)
+
+    def test_joined_waits_are_exact_once_and_follow_the_reload(self):
+        melee, grace, idle = build(OUTCOMES, FIXTURE, observed_clock=True, require_engine_hit=True)
+        originals = json.dumps([melee, grace, idle], sort_keys=True)
+        joined = with_native_waits(melee, grace, idle)
+        waits = [s for s in joined if s.get("parameters", {}).get("request", {}).get("action") == "wait_game_hours"]
+        self.assertEqual(len(joined), 26)
+        self.assertEqual([s["name"] for s in waits], list(NATIVE_WAIT_IDS))
+        self.assertEqual(len(set(NATIVE_WAIT_IDS)), 2)
+        for s, action_id in zip(waits, NATIVE_WAIT_IDS):
+            self.assertEqual(s["operation"], "input.perform")
+            self.assertEqual(s["timeout"], 75)
+            self.assertEqual(s["parameters"]["request"], {"action": "wait_game_hours", "hours": 24,
+                "toleranceGameHours": .1, "actionId": action_id})
+            self.assertIn({"field": "wait.completed", "equals": True}, s["assert"])
+            self.assertIn({"field": "wait.nativeCompleted", "equals": True}, s["assert"])
+            self.assertIn({"field": "wait.elapsedGameHours", "min": 23.9}, s["assert"])
+            self.assertIn({"field": "wait.elapsedGameHours", "max": 24.1}, s["assert"])
+        self.assertEqual(NATIVE_WAIT_HOURS, 24)
+        self.assertEqual(NATIVE_WAIT_TOLERANCE_HOURS, .1)
+        first = joined.index(waits[0])
+        second = joined.index(waits[1])
+        self.assertEqual(joined[:first], melee)
+        self.assertEqual(joined[first + 1:second], grace)
+        self.assertEqual(joined[second + 1:], idle)
+        self.assertEqual(json.dumps([melee, grace, idle], sort_keys=True), originals)
+
+    def test_cli_requires_observed_clock_before_reading_inputs(self):
+        for option in ("--require-engine-hit", "--native-waits"):
+            argv = ["build_player_activity_steps.py", "--native", "absent.exe", "--resources", "absent",
+                    "--fixture", "absent.json", "--output", "absent-output", option]
+            with self.subTest(option=option), patch("sys.argv", argv), redirect_stderr(io.StringIO()) as errors:
+                with self.assertRaises(SystemExit) as failed:
+                    main()
+                self.assertEqual(failed.exception.code, 2)
+                self.assertIn("require --observed-clock", errors.getvalue())
+
+    def test_cli_writes_joined_subject_and_preserves_all_fragments(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            resources = folder / "resources"
+            (resources / "profiles").mkdir(parents=True)
+            (resources / "settings.json").write_text(json.dumps({"morphEpsilon": .002}), encoding="utf-8")
+            fixture = folder / "fixture.json"
+            fixture.write_text(json.dumps(FIXTURE), encoding="utf-8")
+            native = folder / "mocked-native.exe"
+            native.write_bytes(b"Oracle is mocked; this file is never executed.")
+            output = folder / "output"
+            argv = ["build_player_activity_steps.py", "--native", str(native), "--resources", str(resources),
+                    "--fixture", str(fixture), "--output", str(output), "--observed-clock",
+                    "--require-engine-hit", "--native-waits"]
+            with patch("sys.argv", argv), patch("build_player_activity_steps.native_outcomes", return_value=OUTCOMES) as oracle:
+                main()
+            oracle.assert_called_once()
+            fragments = [json.loads((output / f"{name}.steps.json").read_text()) for name in ("melee", "grace", "idle")]
+            joined = json.loads((output / "melee-idle.steps.json").read_text())
+            self.assertEqual(joined, with_native_waits(*fragments))
+            self.assertEqual([len(s) for s in fragments], [16, 3, 5])
+
     def test_observed_clock_brackets_attack_save_reload_and_storage(self):
         melee, _, _ = build(OUTCOMES, FIXTURE, observed_clock=True)
         steps = {step["name"]: step for step in melee}
