@@ -132,6 +132,9 @@ class PositiveReserveProjectionTests(unittest.TestCase):
         self.assertAlmostEqual(extra["measuredExerciseReserveCost"], 120 * .0008 / 42)
         self.assertTrue(extra["projectedMorphDifferences"])
         self.assertTrue(all(value > 0 for value in extra["reserves"].values()))
+        self.assertEqual(compare({**capture, "minimumRequiredAdmittedSeconds": 108}, *args[1:])["minimumRequiredAdmittedSeconds"], 108)
+        with self.assertRaisesRegex(ValueError, "admitted-time coverage floor"):
+            compare({**capture, "minimumRequiredAdmittedSeconds": 121}, *args[1:])
 
 
 if __name__ == "__main__":

@@ -7,13 +7,17 @@ from compare_live_meal import number, require
 
 
 FENCED_REVISION = "17a30fbb8eec605722aefeb9c12588fc66ff89e7"
+RECEIPT_REVISION = "4b29fadce26c6846a37d877cc6e32ebb9dd61567"
 INPUT = {"name": "devbench.input", "version": {"major": 2, "minor": 0}}
 FENCE = {"version": 1, "rejectExpiredPress": True, "releaseGenerationArgument": "expectedGeneration"}
 CONTROLS = {"forward": "Forward", "back": "Back", "left": "Strafe Left", "right": "Strafe Right"}
 
 
-def collect_hold(state, step, record, check_sample, match, *, same, integer):
+def collect_hold(state, step, record, check_sample, match, *, same, integer,
+                 producer_revision=FENCED_REVISION, details=None):
     """Return original input and hold rows using the movement collector's shared validators."""
+    require(producer_revision in (FENCED_REVISION, RECEIPT_REVISION), "Unreviewed fenced motion producer")
+    modern = producer_revision == RECEIPT_REVISION
     world = {"game": state["game"], "worldGeneration": state["ownedWorldGeneration"],
              "runId": state["id"], "port": state["port"]}
     request = step["args"]["request"]
@@ -24,6 +28,7 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer):
             request.get("locomotion") == record.get("locomotion") == "swimming" and
             request.get("direction") in CONTROLS and CONTROLS[request["direction"]] == record.get("control") and
             number(duration, 2, 50) and number(request.get("minimumTravelGameUnits"), 1e-6, 1e6) and
+            number(step.get("timeout"), duration + 18, 86400) and
             same(duration, record.get("requestedDurationSeconds")) and record.get("actionId") == action_id and
             record.get("status") == "completed" and record.get("keyboardNeutral") is True and
             same(record.get("world"), world) and same(state["seMotionAttempts"].get(action_id), record),
@@ -91,8 +96,16 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer):
     held, settled = record["heldSamples"], record["settled"]
     require(type(held) is list and 3 <= len(held) <= 120 and type(settled) is list and len(settled) == 2,
             "Fenced swim needs original held samples and two post-release observations")
-    previous_line, _ = sample(record["baseline"])
-    require(record["baseline"].get("moving") is False and previous_line < down_at, "Missing stationary afloat baseline before key down")
+    baseline_line, _ = sample(record["baseline"])
+    require(record["baseline"].get("moving") is False and baseline_line < down_at, "Missing stationary afloat baseline before key down")
+    if modern:
+        require(type(record.get("evidenceVersion")) is int and record["evidenceVersion"] == 1 and
+                type(record.get("commandId")) is str and record["commandId"] and
+                not any(key in record for key in ("incompleteSample", "recoveryLeaseStatus", "holdError", "releaseError", "error")),
+                "Modern hold is incomplete or lacks its original evidence version")
+        match(lambda row: status(row) and row["result"]["held"] == [] and
+              same(row["result"], record.get("baselineKeyboardStatus")),
+              "original neutral baseline keyboard status", stop=baseline_line)
     previous_line = down_at
     previous_host = record["downAcknowledgedHostNs"]
     series = []
@@ -114,14 +127,17 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer):
                 after <= before <= down["maxHoldMs"] and integer(started) and integer(finished) and
                 previous_host <= started <= finished <= record["upIntentHostNs"] and previous_line < raw_line < marker_line < up_at,
                 "Held samples were not observed in the ordered native key lease")
-        match(lambda row: lease(row, before), "native lease before sample", start=previous_line, stop=raw_line)
-        match(lambda row: lease(row, after), "native lease after sample", start=raw_line, stop=marker_line)
+        match(lambda row: lease(row, before) and (not modern or same(row["result"], observation.get("leaseBeforeStatus"))),
+              "native lease before sample", start=previous_line, stop=raw_line)
+        match(lambda row: lease(row, after) and (not modern or same(row["result"], observation.get("leaseAfterStatus"))),
+              "native lease after sample", start=raw_line, stop=marker_line)
         series.append({**item, "requestedAtMonotonicNs": started, "receivedAtMonotonicNs": finished})
         previous_line, previous_host = marker_line, finished
 
     movement_line, _ = match(lambda row: row.get("kind") == "se-motion-completed" and row.get("actionId") == action_id and
                              same(row.get("movement"), record.get("movement")), "completed movement summary")
-    neutral_line, _ = match(lambda row: status(row) and row["result"]["held"] == [],
+    neutral_line, _ = match(lambda row: status(row) and row["result"]["held"] == [] and
+                            (not modern or same(row["result"], record.get("releaseKeyboardStatus"))),
                             "post-release neutral keyboard", start=up_at, stop=movement_line)
     previous_line = neutral_line
     for observation in settled:
@@ -144,4 +160,12 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer):
             same(claims.get("maximumGapNs"), max(gaps)) and number(claims.get("distanceGameUnits"), request["minimumTravelGameUnits"], 1e9) and
             math.isclose(distance, claims["distanceGameUnits"], rel_tol=1e-12, abs_tol=1e-9),
             "Recorded displacement or streak differs from the original native object positions")
+    if details is not None:
+        span = (settled[-1]["producerNs"]-record["baseline"]["producerNs"])/1e9
+        require(number(span, math.nextafter(0., math.inf), step["timeout"]),
+                "Fenced producer observation span exceeds its original step timeout")
+        details.update(baselineLine=baseline_line, settledLine=previous_line, downLine=down_at, upLine=up_at,
+                       firstProducerNs=record["baseline"]["producerNs"], lastProducerNs=settled[-1]["producerNs"],
+                       owner=down["owner"], key=down["key"], generation=generation, actionId=action_id,
+                       downIntentHostNs=record["downIntentHostNs"], upIntentHostNs=record["upIntentHostNs"])
     return series, completed

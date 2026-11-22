@@ -102,6 +102,10 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
     require(number(maximum, math.nextafter(0., math.inf), 86400) and number(minimum, 0, maximum) and
             minimum - SECONDS_TOLERANCE <= seconds <= maximum + SECONDS_TOLERANCE,
             "Inferred swimming time is outside the independently observed opportunity")
+    if "minimumRequiredAdmittedSeconds" in capture:
+        floor = capture["minimumRequiredAdmittedSeconds"]
+        require(number(floor, math.nextafter(0., math.inf), maximum) and seconds + SECONDS_TOLERANCE >= floor,
+                "Inferred swimming time did not meet the declared admitted-time coverage floor")
     observed_before, swim_start, swim_end, observed_after = continuous_scene_days(capture["scenes"])
     final_days = {row["lastActiveDay"] for row in end["regions"]}
     require(len(final_days) == 1, "All six regions must record the same final swim day")
@@ -146,6 +150,8 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
             "afterPassiveCommands": len(after_pending),
             "scope": "Numerical consistency with a pure same-day swim in standalone mode. The physical swim, "
                      "same process, fixture and absence of other actions need independent run evidence."}
+    if "minimumRequiredAdmittedSeconds" in capture:
+        result["minimumRequiredAdmittedSeconds"] = capture["minimumRequiredAdmittedSeconds"]
     if positive_reserve:
         nutrition = config["settings"]["nutrition"]
         expected_cost = workout["effects"]["nutrition"]["energyPortions"] / (

@@ -9,9 +9,7 @@ from pathlib import Path
 from build_checkpoint_steps import APPLE, PLAYER, POTION
 from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+from scenario_receipts import accepted_response, canonical
 
 
 def collect(run, scenario, pairs):
@@ -38,42 +36,15 @@ def collect(run, scenario, pairs):
         if context.get("section") == "steps":
             log[context.get("receiptId")].append((line, row))
 
-    all_checks = defaultdict(list)
-    for row in state["checks"]:
-        all_checks[row.get("name")].append(row)
-
     observations = {}
     journals = {}
     accepted_contexts = {}
     previous_line = 0
     for index, step in enumerate(steps):
         name = step["name"]
-        prefix = f"scenario-step-steps-{index:03d}-"
-        receipts = list(run.glob(prefix + "*.receipt.json"))
-        require(len(receipts) == 1, f"Expected one execution receipt for {name}")
-        receipt_path = receipts[0]
-        receipt = json.loads(original(receipt_path))
-        receipt_id = receipt["receiptId"]
         args = step["args"]
-        identity = {"section": "steps", "index": index, "name": name, "argsSha256": sha256(canonical(args)).hexdigest()}
-        status = "passed" if step.get("assert") else "observed"
-        attempts = receipt.get("requestAttempts")
-        require(receipt_path.name == prefix + receipt_id + ".receipt.json" and
-                receipt.get("contract") == "scenario-step-receipt/1" and receipt.get("schemaVersion") == 1 and
-                receipt.get("runId") == run_id and canonical(receipt.get("step")) == canonical(identity) and
-                receipt.get("stepSha256") == sha256(canonical(step)).hexdigest() and
-                receipt.get("tool") == step["tool"] and receipt.get("status") == status and
-                type(attempts) is int and (attempts == 1 or step.get("poll") is True and attempts > 1),
-                f"Incomplete or foreign execution receipt for {name}")
-
-        response_path = run / f"step-{index:03d}.json"
-        response = json.loads(original(response_path))
-        require(receipt.get("response") == {"file": response_path.name, "sha256": pins[response_path]},
-                f"Response digest does not match the receipt for {name}")
-        checks = all_checks[name]
-        require(len(checks) == 1 and checks[0].get("result") == status and
-                canonical(checks[0].get("observation")) == canonical(response), f"Unexpected saved check for {name}")
-        context = {"receiptId": receipt_id, "section": "steps", "index": index, "requestAttempt": attempts}
+        response, context, receipt_path, response_path = accepted_response(run, state, index, original)
+        receipt_id = context["receiptId"]
         journal = [(line, row) for line, row in log[receipt_id] if canonical(row["scenarioStep"]) == canonical(context)]
         accepted = [(line, row) for line, row in journal if row.get("kind") == "tool" and row.get("tool") == step["tool"]
                     and canonical(row.get("args")) == canonical(args)]

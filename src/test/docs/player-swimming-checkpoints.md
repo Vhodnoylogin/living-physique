@@ -167,7 +167,7 @@ from the six uncapped saved LP loads and the native replay.
 
 `../python/collect_swim_attempt.py` adds the LP endpoint and save/calendar
 linking check to the movement collector. It accepts one pinned run's original
-artifacts and produces a capture for the unchanged native swimming comparator.
+artifacts and produces a capture for the native swimming comparator.
 It performs no input, fixture creation, deployment or game launch.
 
 For the SE fenced executor at `17a30fbb8eec605722aefeb9c12588fc66ff89e7`,
@@ -231,6 +231,44 @@ separate pinned original inputs, referenced by absolute path in the capture.
 The generated movement field pins that complete checked evidence. These are
 recorded custody checks; an unqualified water fixture or action does not become
 qualified, and a collected capture is not yet a passed numerical comparison.
+
+### Four 30-second holds on the receipt-aware executor
+
+For Autotest `4b29fadce26c6846a37d877cc6e32ebb9dd61567`, set `workoutMode` to
+`fenced-series` and supply the ordered `workouts` array instead of `workout`.
+Each entry pins the original platform result and `stepIndex`; keep `devbenchDll`,
+the two outer observations and all prior run pins. Include every hold in the
+attempt bracket. Release and obtain the two independent settled samples before
+the next hold. Agent scheduling and stationarity gaps do not contribute to the
+series opportunity. For each segment, the upper bound is its sampled native
+baseline to last settled span plus three LP ticks. The lower observational
+bound stays zero.
+
+The attempt manifest also pins `lpDll` and `lpReaderDll`. Use the original
+`state.json`, `steps.jsonl`, `step-NNN.json` files and
+`scenario-step-steps-NNN-<id>.receipt.json` files in one run directory. The
+collector checks step identity, accepted attempt number and response bytes, and
+binds the movement replies, input edges and save calls to those receipts. It
+checks the named LP reader and its admitted modules against the same original
+world. The two saves must witness the unchanged cell and source process/world.
+Only the listed original phases may intervene between outer observations.
+
+Declare `minimumRequiredAdmittedSeconds` in the attempt manifest. The reviewed
+stock HIMBO scenario uses 108 seconds for positive morphology coverage. The
+comparator checks that floor against the six uncapped loads recovered from the
+co-save. It is an acceptance requirement for the case. The telemetry still
+reports an observational lower bound of zero.
+
+`build_swim_series_steps.py --fixture <owned-fixture.json> --output <scenario.json>`
+builds the four alternating 30-second holds with owned saves and LP readbacks.
+The fixture descriptor supplies `cell` and a `fixture` object with `saveStem`,
+`essSha256` and `skseSha256`. Use a checked stationary afloat save that gives the
+player sufficient room in both directions. The final three RaceMenu storage
+reads run after the attempt bracket and verify ordinary writes of `ArmsFore`,
+`LegsThigh` and `TorsoBackSize`. They do not use a reload. For below-start
+coverage after this dose, separately establish a normal exit, safe wait location
+and four quiet 24-hour waits with independent clock checks. A measured negative
+value must then be visible on the same owned key and in a matched game image.
 
 ### Optional positive-reserve expenditure evidence
 

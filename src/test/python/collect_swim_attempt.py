@@ -1,4 +1,4 @@
-"""Bind original LP cache/save/calendar checkpoints to one checked swim opportunity.
+"""Bind original LP cache/save/calendar checkpoints to a checked swim opportunity.
 
 Outputs feed compare_swimming_capture.py unchanged. Recorded custody does not
 qualify ordinary input, an actual water fixture, deployment or visible geometry.
@@ -12,18 +12,57 @@ from pathlib import Path
 import re
 
 from collect_swim_movement import collect as collect_movement, decode, integer, same
-from compare_live_meal import require
+from compare_live_meal import number, require
 from compare_observed_activity import checkpoint
-from compare_save_checkpoint import digest, verify_pair
+from compare_save_checkpoint import digest
 from compare_swimming_capture import continuous_scene_days
+from scenario_receipts import accepted_response, canonical
+from swim_fenced_hold import RECEIPT_REVISION
+from swim_save_evidence import LEGACY_SAVE_BASIS as SAVE_BASIS, verify_owned_save
 
 
 SCENES = {"before": "sceneBefore", "swimStart": "sceneSwimStart", "swimEnd": "sceneSwimEnd", "after": "sceneAfter"}
 ORDER = ("outerBefore", "sceneBefore", "beforePlayer", "beforeSave", "sceneSwimStart", "workout",
          "sceneSwimEnd", "afterSave", "afterPlayer", "sceneAfter", "outerAfter")
-SAVE_BASIS = "SKSE save event + stable exclusive-readable owned ESS/SKSE pair"
 PLAYER_ARGS = {"kind": "living_physique_actor", "actorFormId": "0x00000014", "readSurvivalGlobals": False}
 PLAYER_KINDS = ("living_physique_actor", "living_physique_actor_v1")
+
+
+def verify_inspect_admission(state, game, generation, modules):
+    kind = "living_physique_actor_v1"
+    dependencies = state["configuration"]["inspect_dependencies"]
+    declaration = dependencies[kind]
+    pins = {name.casefold(): value for name, value in declaration["modules"].items()}
+    require(len(pins) == len(declaration["modules"]) and pins == {name: digest(path) for name, path in modules.items()},
+            "Standalone LP reader and subject pins differ from the declared run")
+    admission = state["inspectDependencyAdmission"]
+    context = {"game": game, "port": state["port"], "worldGeneration": generation,
+               "policySha256": sha256(canonical(dependencies)).hexdigest()}
+    require(same(admission.get("context"), context), "Standalone LP reader admission belongs to another world or policy")
+    provider = admission["providers"][kind]
+    schema = provider["inputSchema"]
+    require(provider.get("inputSchemaSha256") == declaration["inputSchemaSha256"] == sha256(canonical(schema)).hexdigest(),
+            "Admitted LP reader schema differs from the original declaration")
+    for name, path in modules.items():
+        image = admission["modules"][name]
+        require(image.get("basis") == "unique loaded module path and stable disk image" and image.get("sha256") == pins[name] and
+                str(image.get("path", "")).replace("\\", "/").rsplit("/", 1)[-1].casefold() == name and
+                image.get("fileIdentity", {}).get("size") == str(path.stat().st_size),
+                "Reported LP reader or subject image does not match the original module pin")
+    return admission
+
+
+def reject_extra_actions(journal, hold_edges, native_saves):
+    for line, row in journal:
+        if row.get("kind") not in {"tool", "tool-error"}:
+            continue
+        tool, action = row.get("tool"), row.get("args", {}).get("action")
+        if tool == "input" and action not in {"status", "capabilities"}:
+            require(action in {"down", "up"} and line in hold_edges, "Unlisted native input in the swim attempt interval")
+        if tool == "game" and action != "list":
+            require(action == "save" and line in native_saves, "Unlisted native game operation in the swim attempt interval")
+        require(tool not in {"driver", "papyrus", "console"} and (tool != "menu" or action == "list"),
+                "Unlisted game mutation in the swim attempt interval")
 
 
 def collect(manifest_path):
@@ -62,6 +101,24 @@ def collect(manifest_path):
     phases = [(index, row) for index, row in journal if row.get("kind") == "phase"]
     retained, artifacts, selected, positions = {}, {}, {}, {}
     reader_kind = None
+    producer_revision = movement["producerRevision"]
+    modern = producer_revision == RECEIPT_REVISION
+    series = movement["workoutMode"] == "fenced-series"
+    series_floor = spec.get("minimumRequiredAdmittedSeconds")
+    if series:
+        require(modern and number(series_floor, math.nextafter(0., math.inf), movement["maximumEligibleSeconds"]),
+                "Series needs a separate positive admitted-time coverage floor within the recorded opportunity")
+    else:
+        require(series_floor is None, "The admitted-time coverage floor applies to a swim series")
+    if modern:
+        require(state_path.name == "state.json" and journal_path == state_path.parent / "steps.jsonl",
+                "Step receipts require the original attempt directory")
+        host_spec = movement_spec["devbenchDll"]
+        host = (movement_root / host_spec["path"]).resolve()
+        modules = {"devbench.dll": host, "livingphysique.dll": pinned("lpDll", False),
+                   "livingphysiquereadbackse.dll": pinned("lpReaderDll", False)}
+        require(digest(host) == host_spec["sha256"], "Changed original DevBench pin")
+        admission = verify_inspect_admission(state, movement["game"], movement["worldGeneration"], modules)
 
     def retain(index, row):
         retained[index] = {"line": index, "originalLine": lines[index-1], "row": row}
@@ -75,12 +132,58 @@ def collect(manifest_path):
             if start <= index < end: retain(index, item)
         return start, end
 
-    for label in ("outerBefore", "workout", "outerAfter"):
-        checkpoint_position = movement["checkpointPositions"][label]
+    def read_original(path):
+        require(path.is_file() and 0 < path.stat().st_size <= 4 * 1024 * 1024,
+                "Missing or oversized original scenario receipt artifact")
+        raw = path.read_bytes()
+        observed = sha256(raw).hexdigest()
+        previous = inputs.setdefault(str(path), observed)
+        require(observed == previous, "Original scenario receipt artifact conflicts with its earlier pin")
+        return raw
+
+    receipt_contexts = {}
+
+    def receipt_context(index, result):
+        if not modern:
+            return None
+        response, context, receipt_path, response_path = accepted_response(state_path.parent, state, index, read_original)
+        require(same(response, result), "Original scenario receipt response differs from the chosen checkpoint")
+        receipt_contexts[index] = {"context": context, "receipt": str(receipt_path), "response": str(response_path)}
+        return context
+
+    physical_rows = movement["originalJournalRows"]
+    hold_positions = movement["checkpointPositions"]["workouts"] if series else [movement["checkpointPositions"]["workout"]]
+    hold_artifacts = movement["artifacts"]["workouts"] if series else [movement["artifacts"]["workout"]]
+    hold_names = tuple(f"workout{index}" for index in range(1, len(hold_positions) + 1)) if series else ("workout",)
+    physical = [(name, movement["checkpointPositions"][name], movement["artifacts"][name])
+                for name in ("outerBefore", "outerAfter")]
+    physical.extend(zip(hold_names, hold_positions, hold_artifacts, strict=True))
+    hold_edges = set()
+    for label, checkpoint_position, artifact in physical:
         index = checkpoint_position["stepIndex"]
         result_line = checkpoint_position["resultLine"]
         start, end = phase(scenario["steps"][index])
         require(start < result_line < end, "Movement result escaped its original phase")
+        if modern:
+            context = receipt_context(index, artifact)
+            final = journal[result_line - 1][1]
+            step = scenario["steps"][index]
+            if step["tool"] == "test-extension":
+                require(final.get("kind") == "test-extension-returned" and same(final.get("evidence"), artifact["evidence"]),
+                        "Movement wrapper does not match its scenario receipt return")
+            else:
+                require(final.get("kind") == "tool" and final.get("tool") == "platform" and
+                        same(final.get("args"), step["args"]) and same(final.get("result"), artifact),
+                        "Fenced hold result does not match its scenario receipt return")
+            require(same(final.get("scenarioStep"), context), "Movement result belongs to another scenario request attempt")
+            for raw in physical_rows:
+                number_on_disk = raw["line"]
+                if not start < number_on_disk < end:
+                    continue
+                original = journal[number_on_disk - 1][1]
+                require(same(original.get("scenarioStep"), context), "Movement witness belongs to another scenario request attempt")
+                if label in hold_names and original.get("tool") == "input" and original.get("args", {}).get("action") in {"down", "up"}:
+                    hold_edges.add(number_on_disk)
         positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": result_line, "phaseEnd": end}
 
     for label in ("sceneBefore", "beforePlayer", "beforeSave", "sceneSwimStart",
@@ -101,6 +204,8 @@ def collect(manifest_path):
             require(step.get("tool") == "inspect" and kind in PLAYER_KINDS and
                     same(args, {**PLAYER_ARGS, "kind": kind}),
                     "Player checkpoint must use the exact paused-capable LP reader")
+            if modern:
+                require(kind == "living_physique_actor_v1", "Modern attempt requires the admitted standalone LP reader")
             if reader_kind is None: reader_kind = kind
             require(kind == reader_kind, "LP reader kind changed between endpoint checkpoints")
         elif label.endswith("Save"):
@@ -113,29 +218,41 @@ def collect(manifest_path):
             require(step.get("tool") == "platform" and step.get("args") == {"operation": "state.read"} and
                     result.get("world", {}).get("ready") is True, "Calendar checkpoint must use the ordinary ready-world scene read")
         start, end = phase(step)
+        context = receipt_context(index, result)
         matches = [(line, row) for line, row in journal if start < line < end and row.get("kind") == "tool" and
-                   row.get("tool") == step["tool"] and same(row.get("args"), step.get("args")) and same(row.get("result"), result)]
+                   row.get("tool") == step["tool"] and same(row.get("args"), step.get("args")) and same(row.get("result"), result) and
+                   (not modern or same(row.get("scenarioStep"), context))]
         require(len(matches) == 1, "Missing or ambiguous original phase/tool result: " + label)
         line, row = matches[0]
         retain(line, row)
         if label.startswith("scene"):
             native_scenes = [(position, item) for position, item in journal if start < position < line and
                              item.get("kind") == "tool" and item.get("tool") == "inspect" and
-                             item.get("args") == {"kind": "scene"} and same(item.get("result"), result["scene"])]
+                             item.get("args") == {"kind": "scene"} and same(item.get("result"), result["scene"]) and
+                             (not modern or same(item.get("scenarioStep"), context))]
             require(len(native_scenes) == 1, "Missing unique original native calendar scene: " + label)
             retain(*native_scenes[0])
         selected[label] = row
         positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": line, "phaseEnd": end}
 
-    indices = [positions[label]["stepIndex"] for label in ORDER]
+    order = (*ORDER[:5], *hold_names, *ORDER[6:])
+    indices = [positions[label]["stepIndex"] for label in order]
     require(indices == sorted(set(indices)), "LP cache/save/calendar steps do not bracket the workout in the required order")
-    for before, after in zip(ORDER, ORDER[1:]):
+    if modern:
+        require(indices == list(range(indices[0], indices[-1] + 1)), "Unexpected declared step between swim attempt checkpoints")
+        admissions = [(line, row) for line, row in journal if row.get("kind") == "inspect-dependencies-admitted" and
+                      all(same(row.get(key), value) for key, value in admission.items()) and line < positions["beforePlayer"]["resultLine"]]
+        require(len(admissions) == 1, "Missing unique original LP reader admission before the workload")
+        retain(*admissions[0])
+    for before, after in zip(order, order[1:]):
         require(positions[before]["resultLine"] < positions[after]["phaseLine"] and
                 positions[before]["phaseEnd"] <= positions[after]["phaseLine"], "Journal phases overlap or violate the swim attempt order")
     # Preserve intervening actions too: selected checkpoints alone cannot attest
     # that no unselected action occurred between them.
-    for line, row in journal:
-        if positions["outerBefore"]["phaseLine"] <= line < positions["outerAfter"]["phaseEnd"]: retain(line, row)
+    interval = [(line, row) for line, row in journal
+                if positions["outerBefore"]["phaseLine"] <= line < positions["outerAfter"]["phaseEnd"]]
+    for line, row in interval:
+        retain(line, row)
 
     players = {key: selected[key+"Player"]["result"] for key in ("before", "after")}
     cached = {key: checkpoint(value, key+" swim") for key, value in players.items()}
@@ -150,37 +267,41 @@ def collect(manifest_path):
             cached["before"]["day"] <= days[1] and cached["after"]["day"] <= days[3],
             "LP calendar or scene cell disagrees with the independently observed swim window")
     capture = {key: {"player": players[key], "saveReceipt": selected[key+"Save"]["result"]} for key in ("before", "after")}
-    tags = []
+    tags, native_saves = [], set()
     for key in ("before", "after"):
         pair = tuple(pinned(key+ext.title(), False, 256*1024*1024) for ext in ("ess", "skse"))
         with pair[1].open("rb") as stream:
             require(stream.read(4) == b"SKSE", "Invalid original SKSE co-save header")
         receipt = capture[key]["saveReceipt"]
-        hashes = verify_pair(receipt, *pair)
         request = scenario["steps"][positions[key+"Save"]["stepIndex"]]["args"]["request"]
         tag = request["saveTag"]
         tags.append(tag)
         record = state["ownedSaves"][tag]
-        require(record.get("completed") is True and record.get("ownedByAttempt") is True and
-                record.get("stem") == receipt["save"]["stem"] and integer(record.get("eventCursor")) and
-                record.get("completionBasis") == receipt["save"].get("basis") == SAVE_BASIS and
-                all(record["files"][ext].get("sha256") == hashes[ext+"Sha256"] for ext in ("ess", "skse")),
-                "Owned save state does not identify the original completed file pair")
+        verify_owned_save(record, receipt, *pair, producer_revision=producer_revision, game=movement["game"],
+                          world_generation=movement["worldGeneration"], destination_cell=scenes[key]["cell"])
         span = positions[key+"Save"]
+        context = receipt_contexts[span["stepIndex"]]["context"] if modern else None
         native_requests = [(line, row) for line, row in journal if span["phaseLine"] < line < span["resultLine"] and
                            row.get("kind") == "tool" and row.get("tool") == "game" and
-                           same(row.get("args"), {"action": "save", "name": record.get("requestedStem")})]
+                           same(row.get("args"), {"action": "save", "name": record.get("requestedStem")}) and
+                           (not modern or same(row.get("scenarioStep"), context))]
         require(len(native_requests) == 1 and type(record.get("requestedStem")) is str and record["requestedStem"],
                 "Missing original native save request in its owned phase")
+        native_saves.add(native_requests[0][0])
         capture[key].update(ess=str(pair[0]), skse=str(pair[1]))
+    if modern:
+        reject_extra_actions(interval, hold_edges, native_saves)
     require(tags[0] != tags[1] and all(not paths["before"+ext].samefile(paths["after"+ext]) for ext in ("Ess", "Skse")),
             "Before and after must be distinct owned save tags and file pairs")
     require(all(digest(Path(path)) == expected for path, expected in inputs.items()), "An original changed during attempt collection")
     capture["scenes"] = scenes
+    if series:
+        capture["minimumRequiredAdmittedSeconds"] = series_floor
     return {"schemaVersion": 1, "pass": True, "runId": state["id"], "game": movement["game"],
             "lpReaderKind": reader_kind,
             "worldGeneration": movement["worldGeneration"], "capture": capture, "movementEvidence": movement,
             "checkpointPositions": positions, "checkpointArtifacts": artifacts, "selectedOriginalToolRows": selected,
+            "acceptedStepReceipts": receipt_contexts,
             "originalJournalRows": [retained[index] for index in sorted(retained)], "inputs": inputs,
             "numericSwimComparisonRun": False, "gameQualified": False, "activityDeliveryProven": False,
             "scope": "Recorded same-run LP cache, owned save-pair and calendar custody inside checked outer locomotion observations. "

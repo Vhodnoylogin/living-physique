@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 from compare_live_meal import number, require
-from swim_fenced_hold import FENCED_REVISION, collect_hold
+from swim_fenced_hold import FENCED_REVISION, RECEIPT_REVISION, collect_hold
 
 
 PROVIDER = "autotest_se_locomotion"
@@ -54,8 +54,8 @@ def collect(manifest_path):
     inputs = {str(manifest_path): sha256(manifest_bytes).hexdigest()}
     root = manifest_path.parent
 
-    def pinned(label, limit=32*1024*1024, structured=True):
-        pin = spec[label]
+    def pinned(label, limit=32*1024*1024, structured=True, pin=None):
+        pin = spec[label] if pin is None else pin
         require(type(pin) is dict and type(pin.get("path")) is str and
                 type(pin.get("sha256")) is str and re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]),
                 "Missing exact input pin: " + label)
@@ -76,10 +76,11 @@ def collect(manifest_path):
     # The archive is a declared source/package pin, not proof of deployment.
     archive_pin = spec["producerArchive"]
     workout_mode = spec.get("workoutMode", "independent-series")
-    require(workout_mode in ("independent-series", "fenced-hold"), "Unsupported movement workout mode")
-    fenced = workout_mode == "fenced-hold"
+    require(workout_mode in ("independent-series", "fenced-hold", "fenced-series"), "Unsupported movement workout mode")
+    multiple = workout_mode == "fenced-series"
+    fenced = workout_mode in ("fenced-hold", "fenced-series")
     if fenced:
-        require(producer["revision"] == FENCED_REVISION, "Fenced hold requires the reviewed producer contract")
+        require(producer["revision"] in (FENCED_REVISION, RECEIPT_REVISION), "Fenced hold requires the reviewed producer contract")
         devbench = pinned("devbenchDll", structured=False)
         require(same(state["configuration"]["se_motion"], {"devbenchSha256": sha256(devbench).hexdigest(),
                     "locomotionSha256": sha256(dll).hexdigest()}), "Fenced hold module pins differ from the original configuration")
@@ -120,6 +121,15 @@ def collect(manifest_path):
 
     chronology, artifacts, positions = [], {}, {}
     series_rows = []
+    series_groups, segments = [], []
+    if multiple:
+        workouts = spec.get("workouts")
+        require(type(workouts) is list and 2 <= len(workouts) <= 8 and "workout" not in spec,
+                "Fenced series requires two to eight original workouts, without a single-workout alias")
+        artifacts["workouts"], positions["workouts"] = [], []
+    else:
+        workouts = [spec["workout"]]
+    checkpoints = [("outerBefore", spec["outerBefore"])] + [("workout", pin) for pin in workouts] + [("outerAfter", spec["outerAfter"])]
     common_identity = None
     common_provider = None
     nonces = set()
@@ -175,11 +185,14 @@ def collect(manifest_path):
                 "Raw inspect request/result is outside its owned invocation")
         previous_sample_row = raw_at
 
-    for label in ("outerBefore", "workout", "outerAfter"):
-        wrapper = pinned(label, 4*1024*1024)
-        artifacts[label] = wrapper
+    for label, pin in checkpoints:
+        wrapper = pinned(label, 4*1024*1024, pin=pin)
+        if multiple and label == "workout":
+            artifacts["workouts"].append(wrapper)
+        else:
+            artifacts[label] = wrapper
         if label == "workout" and fenced:
-            index = spec[label].get("stepIndex")
+            index = pin.get("stepIndex")
             require(integer(index, 0) and index < len(scenario["steps"]), "Fenced workout must name its original main step")
             step = scenario["steps"][index]
             checks = [check for check in state["checks"] if check.get("name") == step["name"]]
@@ -203,9 +216,25 @@ def collect(manifest_path):
             def workout_sample(raw, cursor, wire, raw_at):
                 validate_sample(raw, cursor, wire, raw_at, state["ownedWorldGeneration"], begin, end)
 
-            series_rows, previous_returned = collect_hold(state, step, wrapper, workout_sample, workout_row, same=same, integer=integer)
+            details = {}
+            rows, previous_returned = collect_hold(state, step, wrapper, workout_sample, workout_row, same=same, integer=integer,
+                                                  producer_revision=producer["revision"], details=details)
+            series_rows.extend(rows)
+            series_groups.append(rows)
+            details.update(stepIndex=index, resultLine=previous_returned)
+            if segments:
+                require(details["actionId"] not in {row["actionId"] for row in segments} and
+                        details["owner"] not in {row["owner"] for row in segments} and
+                        (details["key"], details["generation"]) not in {(row["key"], row["generation"]) for row in segments} and
+                        segments[-1]["upIntentHostNs"] < details["downIntentHostNs"],
+                        "Fenced segments reuse an action, native lease or overlapping host interval")
+            segments.append(details)
             chronology.append(index)
-            positions[label] = {"stepIndex": index, "resultLine": previous_returned}
+            position = {"stepIndex": index, "resultLine": previous_returned}
+            if multiple:
+                positions["workouts"].append(position)
+            else:
+                positions[label] = position
             continue
         evidence = wrapper["evidence"]
         step_id = evidence["step"]
@@ -296,33 +325,71 @@ def collect(manifest_path):
         if label == "workout":
             require(accepted_positions == sorted(set(accepted_positions)), "Series acceptance markers are reordered")
     require(chronology == sorted(set(chronology)), "Outer snapshots do not enclose the workout step")
+    if multiple:
+        expected = [index for index in range(chronology[0]+1, chronology[-1])
+                    if scenario["steps"][index].get("tool") == "platform" and
+                    scenario["steps"][index].get("args", {}).get("operation") == "input.perform" and
+                    scenario["steps"][index]["args"].get("request", {}).get("action") == "move-hold"]
+        require(expected == chronology[1:-1], "Fenced series omits or reorders a declared movement hold")
+        begin, end = positions["outerBefore"]["resultLine"], positions["outerAfter"]["resultLine"]
+        edges = {segment[key] for segment in segments for key in ("downLine", "upLine")}
+        results = {segment["resultLine"] for segment in segments}
+        for line, row in journal:
+            if not begin < line < end:
+                continue
+            args = row.get("args", {})
+            if row.get("kind") == "tool" and row.get("tool") == "input" and args.get("action") != "status":
+                require(line in edges, "Unlisted input mutation inside the fenced series")
+            if (row.get("kind") == "tool" and row.get("tool") == "platform" and
+                    args.get("operation") == "input.perform" and args.get("request", {}).get("action") == "move-hold"):
+                require(line in results, "Unlisted original movement hold inside the fenced series")
+            if row.get("kind") in ("se-motion-held-sample", "se-motion-completed"):
+                require(line in retained, "Unlisted or duplicate movement ledger inside the fenced series")
+    if not fenced:
+        series_groups = [series_rows]
     clocks = [row["sample"]["clock"] for row in series_rows]
-    gaps = [end-start for start, end in zip(clocks, clocks[1:])]
+    gaps = [right["sample"]["clock"]-left["sample"]["clock"]
+            for group in series_groups for left, right in zip(group, group[1:])]
     if not fenced:
         series = artifacts["workout"]["result"]
         require(same(series.get("producerSpanNs"), clocks[-1]-clocks[0]) and same(series.get("maximumProducerGapNs"), max(gaps)),
                 "Reported series cadence differs from the native samples")
     require(max(gaps)/1e9 <= gap_limit, "Native series exceeds the declared nearby-sample gap")
     positives = []
-    for index, (left, right) in enumerate(zip(series_rows, series_rows[1:])):
-        require(left["receivedAtMonotonicNs"] <= right["requestedAtMonotonicNs"], "Overlapping/reordered host requests")
-        elapsed = (right["sample"]["clock"]-left["sample"]["clock"])/1e9
-        a, b = left["result"], right["result"]
-        distance = math.dist(a["player"]["position"][:2], b["player"]["position"][:2])
-        spatial_distance = math.dist(a["player"]["position"], b["player"]["position"])
-        if (all(row["locomotion"][flag] for row in (a, b) for flag in ("swimming", "moving")) and
-                MIN_DISPLACEMENT <= distance and spatial_distance <= MAX_SPEED*elapsed):
-            positives.append({"sampleNumbers": [index+1, index+2], "elapsedProducerSeconds": elapsed,
-                              "horizontalDisplacementGameUnits": distance, "spatialDisplacementGameUnits": spatial_distance})
+    sample_offset = 0
+    for segment_number, group in enumerate(series_groups, 1):
+        for index, (left, right) in enumerate(zip(group, group[1:]), sample_offset):
+            require(left["receivedAtMonotonicNs"] <= right["requestedAtMonotonicNs"], "Overlapping/reordered host requests")
+            elapsed = (right["sample"]["clock"]-left["sample"]["clock"])/1e9
+            a, b = left["result"], right["result"]
+            distance = math.dist(a["player"]["position"][:2], b["player"]["position"][:2])
+            spatial_distance = math.dist(a["player"]["position"], b["player"]["position"])
+            if (all(row["locomotion"][flag] for row in (a, b) for flag in ("swimming", "moving")) and
+                    MIN_DISPLACEMENT <= distance and spatial_distance <= MAX_SPEED*elapsed):
+                positive = {"sampleNumbers": [index+1, index+2], "elapsedProducerSeconds": elapsed,
+                            "horizontalDisplacementGameUnits": distance, "spatialDisplacementGameUnits": spatial_distance}
+                if multiple:
+                    positive["segmentNumber"] = segment_number
+                positives.append(positive)
+        sample_offset += len(group)
     require(positives, "No nearby swimming/moving sample pair has genuine bounded horizontal displacement")
     first_clock = artifacts["outerBefore"]["result"]["sample"]["producerMonotonicNs"]
     last_clock = artifacts["outerAfter"]["result"]["sample"]["producerMonotonicNs"]
     outer_seconds = (last_clock-first_clock)/1e9
     maximum = outer_seconds+3*tick
-    require(number(maximum, math.nextafter(0., math.inf), 86400), "Outer observation opportunity exceeds the supported bound")
+    opportunities = []
+    if multiple:
+        for segment in segments:
+            span = (segment["lastProducerNs"]-segment["firstProducerNs"])/1e9
+            require(number(span, math.nextafter(0., math.inf), 86400), "Invalid bounded segment producer opportunity")
+            opportunities.append({"stepIndex": segment["stepIndex"], "baselineLine": segment["baselineLine"],
+                                  "settledLine": segment["settledLine"], "producerSeconds": span,
+                                  "leftEdgeSamplerAllowanceSeconds": 3*tick, "maximumEligibleSeconds": span+3*tick})
+        maximum = sum(row["maximumEligibleSeconds"] for row in opportunities)
+    require(number(maximum, math.nextafter(0., math.inf), 86400), "Observation opportunity exceeds the supported bound")
     require(all(sha256(Path(path).read_bytes()).hexdigest() == value for path, value in inputs.items()),
             "A pinned original changed during movement collection")
-    return {"schemaVersion": 1, "pass": True, "metadataContractBasis": FENCED_REVISION if fenced else METADATA_BASIS,
+    report = {"schemaVersion": 1, "pass": True, "metadataContractBasis": producer["revision"] if fenced else METADATA_BASIS,
             "workoutMode": workout_mode, "checkpointPositions": positions,
             "producerRevision": producer["revision"], "producerArchive": archive_pin,
             "runId": state["id"], "game": game, "worldGeneration": common_identity[0],
@@ -338,6 +405,11 @@ def collect(manifest_path):
                        "No mount/airborne/kill-move, uninterrupted input, calendar, save-state or fixture qualification",
                        "Producer times and host times are separate clock domains; no offset is assumed",
                        "Declared package/module pins and unsigned recorded custody do not prove deployment or authentic execution"]}
+    if multiple:
+        report["segmentOpportunities"] = opportunities
+        report["totalSamplerAllowanceSeconds"] = len(opportunities)*3*tick
+        report["limits"].append("Segment opportunities exclude gaps; endpoint samples do not establish continuous swimming in those gaps")
+    return report
 
 
 def publish(report, evidence_output, movement_output):
