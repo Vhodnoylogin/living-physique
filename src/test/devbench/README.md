@@ -1,4 +1,35 @@
-# Living Physique test reader for DevBench 1.36
+# Living Physique test reader for DevBench
+
+## Separate subject DLL
+
+`LivingPhysiqueReadbackSE.dll` adds the `inspect` kind
+`living_physique_actor_v1` through the public DevBench API 001. It targets the
+exact Skyrim SE 1.7.104.0 test runtime. Build it outside any installed profile:
+
+```powershell
+python src/test/devbench/build_standalone.py --reference <reviewed-SE-build-proof.json> --kits <Windows-Kits-10> --out <new-build-directory>
+```
+
+The recipe checks the compiler reference and SDK/CommonLib identities, links the
+LP-owned observer, and records hashes, commands and PE inspection. The generic
+DevBench host needs no LP sources. Stage the subject DLL independently from the
+LP game package and any other observer.
+
+The sidecar has one request slot, a 1.5-second SKSE UI-task deadline and a
+lifecycle fence across save loads. An unavailable or stale request returns
+`available:false` and can include a transport error. A completed read returns the
+same V1 fields as the original observer. Request shape:
+
+```json
+{"kind":"living_physique_actor_v1","actorFormId":"0x00000014","readSurvivalGlobals":true}
+```
+
+Require a successful `inspect kind=extensions` registry witness, exact loaded
+DLL identities, and a real read while paused before using this composition for
+qualification. An offline `config-check` proves the staged manifest and scenario
+only.
+
+## Archived DevBench 1.36 composition
 
 This read-only subject adapter builds in a separate DevBench checkout at the
 pinned commits in `stage.py`. Copy the exact external source closure, then run
@@ -16,7 +47,7 @@ records for the player. An absent or invalid global remains unavailable.
 The V1 structure contains scalars, uses a fixed byte length and carries no owned
 memory or engine pointers. Mode and source values are pinned by the LP runtime.
 
-For qualification, use the DevBench `inspect` extension `living_physique_actor`.
+In the previously staged Inventory scenario, the `inspect` kind is `living_physique_actor`.
 It takes `actorFormId` as an exact runtime `0xXXXXXXXX`; only the player permits
 `readSurvivalGlobals:true`. In the player meal scenario, bind the `player.read`
 operation to this fixed player identity and expose named `lp` fields. Keep
