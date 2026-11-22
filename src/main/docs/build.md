@@ -122,6 +122,20 @@ default build directory is `target/native`, configuration `Release`. Use
 `--build-dir` to isolate another build; use a fresh build directory when changing
 the generator, compiler, CRT or SDK mode. `--source-sdk` affects configuration.
 The separate build and test commands use the already configured build tree.
+
+For an offline, repeatable Release with MSVC 19.51 or newer, configure a fresh
+directory using the same compiler, SDK and frozen dependency inputs:
+
+```text
+python src/main/python/build.py all --reproducible --offline --projection-dir <verified-inputs> --build-dir <fresh-directory> --jobs 1
+```
+
+The equivalent CMake option is `LP_REPRODUCIBLE_RELEASE=ON`. It maps diagnostic
+paths from the source and build directories and the configured dependencies to
+stable names, and enables deterministic compilation and linking for Release.
+Run reference builds serially and compare the resulting DLL and archives by
+SHA-256. Packaging also requires identical compiled Papyrus and optional MCM inputs.
+
 The `papyrus` command does not require CMake. It invokes the configured compiler
 with `LivingPhysique.psc`, `-f=<flags>`, `-i=<source directory>` and
 `-o=<target/papyrus>` as separate arguments, from `src/main/papyrus`. It creates
@@ -147,11 +161,10 @@ Targets are `LivingPhysique`, `living-physique-core-tests` and
 errors. These are source-level tests; compilation and CTest do not establish
 SE, AE or VR game acceptance.
 
-This freezes projection acquisition and numerical inputs, not the entire Windows
-toolchain. SDK/prefix/compiler identity must still match the external inputs
-above. It does not promise bit-identical DLLs across compiler/linker versions or
-machine paths. Downloaded dependency source stays in generated output; no new
-source redistribution licence is implied.
+SDK, dependency prefix and compiler identities must still match the reviewed
+external inputs. Compiler and linker upgrades require a new reference build.
+Downloaded dependency source stays in generated output; no new source
+redistribution licence is implied.
 
 ## Runtime archive
 

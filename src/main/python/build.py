@@ -103,9 +103,12 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     parser.add_argument("--core-only", action="store_true", help="Build and test without Skyrim/CommonLib/RaceMenu")
     parser.add_argument("--source-sdk", action="store_true", help="Build the pinned SDK source even if commonlibLibrary is configured")
+    parser.add_argument("--reproducible", action="store_true", help="Configure a reproducible MSVC Release build")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.reproducible and (args.config != "Release" or args.command not in {"configure", "all"}):
+        parser.error("--reproducible applies to configure or all in Release")
     build_dir = output_path(args.build_dir)
     if args.command == "package":
         if args.core_only:
@@ -134,6 +137,7 @@ def main() -> int:
     if args.command in {"configure", "all"}:
         command = [cmake, "-S", str(ROOT), "-B", str(build_dir),
                    f"-DCMAKE_BUILD_TYPE={args.config}", "-DLP_BUILD_TESTS=ON",
+                   f"-DLP_REPRODUCIBLE_RELEASE={'ON' if args.reproducible else 'OFF'}",
                    f"-DLP_BUILD_PLUGIN={'OFF' if args.core_only else 'ON'}"]
         if generator:
             command += ["-G", generator]
