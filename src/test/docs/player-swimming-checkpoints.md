@@ -44,12 +44,14 @@ reads. Verify actual callable metadata and preserve the raw responses in
 the qualified route. Sparse `true` samples alone leave the intervening
 movement and time uncertain.
 
-The current composed executor has ordinary directional movement pulses
-bounded to 0.05–1 seconds and verifies horizontal displacement. It has no
-dedicated ordinary swim/sprint or in-game waiting operation. A pulse receipt
+The composed SE executor supports directional movement pulses bounded to
+0.05–1 seconds and verifies horizontal displacement. A pulse receipt
 establishes an input duration. LP units come from the runtime sampler.
-Combine an authorized operator swim with an independent readback route if
-the executor cannot maintain and observe the interval.
+For a sustained swim, qualify an operator action and independent readback
+route together. After returning to a suitable quiet location, the executor's
+`wait_game_hours` operation drives the ordinary wait transition and brackets
+it with independent calendar reads. Movement to and from the water can
+contribute activity. Retain that interval and account for its contribution.
 
 At the shipped one-second player tick, each LP sample can credit up to
 three real seconds, must have moved at least five game units, and rejects
@@ -98,21 +100,25 @@ projection is below the normal 0.002 application threshold. A reference
 of 120 admitted seconds moves multiple morphs above the threshold in each
 profile. These are replay inputs and provide planning magnitudes only.
 
-The first useful live swim proves a small numerical increase across all six
-regions. A separate qualified checkpoint checks any projected morph that
-actually exceeds the apply threshold through the independent
+An independently witnessed live swim can establish a small numerical increase
+across all six regions. A separate qualified checkpoint checks each projected
+morph above the apply threshold through the independent
 `LivingPhysique.Morphs` key. The ordinary melee comparison in
 [player-activity-checkpoints.md](player-activity-checkpoints.md) adds a
 matched hit and quiet idle control without claiming leg growth from a hit.
 For decline from a fresh baseline, compare recorded ordinary 24-hour waits
 across the grace period. Use the actual elapsed calendar and the saved
 `lastActiveDay` of each region to determine when each should fall below zero.
-The operator's wait route is a separate qualification.
+Qualify the ordinary wait route and retain its unique action receipts.
 
 For a photo labelled as an ordinary gameplay outcome, retain the achieved
 LP state, same applied key readback, exact body/outfit and matched pose,
-camera and light. The 21-day Morphbench pacing reference uses eleven
+camera and light. For a same-player neutral, trained and rested sequence,
+use [the photo-series comparison](../python/compare_player_photo_series.py)
+with the original PNGs, portable metadata and separate LP and RaceMenu
+brackets. Keep the gameplay evidence and verified deployment with the run.
+The 21-day Morphbench pacing reference uses eleven
 scheduled sessions of 300 swim seconds, 30 melee hits, 12 power hits and
-120 run seconds. Its already rendered comparison provides an offline
-reference for the shape, while a short live swim supplies different
-physiology and its own honest capture label.
+120 run seconds. Its rendered sequence follows those sessions with 21 days
+of idle from the same trained state. Keep the short live swim caption tied
+to the observed delivery and the captured outcome.
