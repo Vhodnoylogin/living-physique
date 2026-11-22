@@ -277,7 +277,7 @@ struct Runtime::Impl {
             invalidateOrigins(id);
             // Engine weak handles are transient. Rebinding a stable saved reference
             // preserves physiology/events while invalidating old numerical jobs.
-            calculation.renewActor(id);
+            if (!calculation.renewActor(id)) { warnBackpressure(); return nullptr; }
             found->second = View{};
         }
         if (!state) {

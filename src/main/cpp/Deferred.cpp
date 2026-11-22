@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <new>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -70,9 +71,15 @@ bool checkpointValid(const DeferredCheckpoint& checkpoint) {
     }
     return (checkpoint.actors.size() + total) * chargedBytes <= payloadBudget;
 }
+struct Physiology {
+    State state;
+    std::optional<SurvivalSample> observation;
+    bool active;
+    double pauseDay;
+};
 // Advances the physiological checkpoint using the original event times and the
 // observation held during each interval. No wall clock enters these formulas.
-void apply(ActorCheckpoint& actor, const DeferredCommand& c) {
+void apply(Physiology& actor, const DeferredCommand& c) {
     if (c.kind == CommandKind::resume) {
         const auto gap = c.day - actor.pauseDay;
         auto& state = actor.state;
@@ -148,6 +155,7 @@ std::uint32_t checksum(std::span<const std::uint8_t> bytes) { std::uint32_t hash
 } // namespace
 
 struct Deferred::Impl {
+    using Due = std::multimap<Clock::time_point, ActorId>;
     struct Record {
         ActorCheckpoint checkpoint;
         std::uint64_t incarnation{}, revision{};
@@ -155,22 +163,40 @@ struct Deferred::Impl {
         bool includeNutrition{};
         std::uint64_t token{}, projectionRevision{};
         bool scheduled{}, inFlight{}, ready{};
-        std::multimap<Clock::time_point, ActorId>::iterator due;
-        std::optional<DeferredResult> result;
+        Clock::time_point retryAfter{Clock::time_point::min()};
+        Due::iterator due;
+        std::unique_ptr<DeferredResult> result;
     };
     explicit Impl(DeferredOptions value) : options(value), paused(value.calculationPaused) {
         if (!options.maxActors || options.maxActors > maxActors || !options.maxEvents || options.maxEvents > maxEvents ||
             !options.maxEventsPerActor || options.maxEventsPerActor > 1024 || !options.batchEvents || options.batchEvents > 1024) throw std::invalid_argument("invalid deferred limits");
+        batch.resize(options.batchEvents);
         worker = std::jthread([this](std::stop_token stop) { run(stop); });
     }
-    ~Impl() { worker.request_stop(); cv.notify_all(); }
-    void schedule(ActorId id, Record& actor, std::chrono::milliseconds delay) {
-        const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
-        if (actor.scheduled && actor.due->first <= when) return;
-        // A failed node allocation must retain the old valid schedule/iterator.
-        const auto next = due.emplace(when, id);
+    ~Impl() {
+        { std::scoped_lock lock(mutex); worker.request_stop(); }
+        cv.notify_all();
+    }
+    bool schedule(ActorId id, Record& actor, std::chrono::milliseconds delay) {
+        const auto when = std::max(actor.retryAfter, Clock::now() + std::max(delay, std::chrono::milliseconds{0}));
+        if (actor.scheduled) {
+            if (actor.due->first <= when) return true;
+            auto node = due.extract(actor.due);
+            node.key() = when;
+            actor.due = due.insert(std::move(node));
+        } else {
+            try { actor.due = due.emplace(when, id); }
+            catch (const std::bad_alloc&) { return reject(); }
+            actor.scheduled = true;
+        }
+        cv.notify_all(); return true;
+    }
+    void requeue(Record& actor, Due::node_type node, Clock::time_point when) {
+        if (actor.scheduled && actor.due->first >= actor.retryAfter && actor.due->first <= when) return;
         if (actor.scheduled) due.erase(actor.due);
-        actor.due = next; actor.scheduled = true; cv.notify_all();
+        node.key() = when;
+        actor.due = due.insert(std::move(node));
+        actor.scheduled = true;
     }
     bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
         const bool boundary = control(c);
@@ -190,18 +216,13 @@ struct Deferred::Impl {
         // particular, a first/earlier due-node allocation cannot throw after the
         // command has entered pending and cause its caller to replay it.
         static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand>);
-        std::multimap<Clock::time_point, ActorId> preparedDue;
-        const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
-        if (!actor.scheduled || actor.due->first > when) preparedDue.emplace(when, id);
         auto& events = actor.checkpoint.pending;
-        if (events.size() == events.capacity()) events.reserve(std::max(events.size() + 1, events.capacity() * 2));
+        try {
+            if (events.size() == events.capacity()) events.reserve(std::max(events.size() + 1, events.capacity() * 2));
+        } catch (const std::bad_alloc&) { return reject(); }
+        if (!schedule(id, actor, delay)) return false;
         events.push_back(c); actor.checkpoint.admissionActive = selection; ++pending;
-        if (!preparedDue.empty()) {
-            if (actor.scheduled) due.erase(actor.due);
-            actor.due = due.insert(preparedDue.extract(preparedDue.begin()));
-            actor.scheduled = true;
-        }
-        cv.notify_all(); return true;
+        return true;
     }
     bool reject() { ++rejected; return false; }
     void run(std::stop_token stop) {
@@ -211,29 +232,35 @@ struct Deferred::Impl {
         const bool priority = false;
 #endif
         std::unique_lock lock(mutex); lowPriority = priority;
+        auto workerRetryAfter = Clock::time_point::min();
         while (!stop.stop_requested()) {
             if (due.empty()) { cv.wait(lock); continue; }
-            if (due.begin()->first > Clock::now()) {
-                // The registry can erase/reorder this entry while wait_until
-                // releases the mutex, so its deadline must be a value copy.
-                const auto deadline = due.begin()->first;
+            const auto now = Clock::now();
+            const auto deadline = std::max(due.begin()->first, workerRetryAfter);
+            if (deadline > now) {
                 cv.wait_until(lock, deadline); continue;
             }
-            const auto id = due.begin()->second; due.erase(due.begin());
+            auto dueNode = due.extract(due.begin());
+            const auto id = dueNode.mapped();
             auto found = actors.find(id); if (found == actors.end()) continue;
-            auto& actor = found->second; actor.scheduled = false; actor.inFlight = true; inFlight = 1;
+            auto& actor = found->second;
+            actor.scheduled = false;
+            if (actor.retryAfter > now) {
+                requeue(actor, std::move(dueNode), actor.retryAfter);
+                continue;
+            }
+            actor.inFlight = true; inFlight = 1;
             const auto jobGeneration = generation, jobIncarnation = actor.incarnation, revision = actor.revision;
             const auto projectionRevision = actor.projectionRevision, token = actor.token;
             const auto profile = actor.profile; const auto nutrition = actor.includeNutrition;
-            ActorCheckpoint candidate;
-            candidate.id = actor.checkpoint.id; candidate.baseId = actor.checkpoint.baseId;
-            candidate.state = actor.checkpoint.state; candidate.observation = actor.checkpoint.observation;
-            candidate.active = actor.checkpoint.active; candidate.admissionActive = actor.checkpoint.admissionActive;
-            candidate.pauseDay = actor.checkpoint.pauseDay; candidate.committedSequence = actor.checkpoint.committedSequence;
-            const auto count = std::min(actor.checkpoint.pending.size(), options.batchEvents);
-            candidate.pending.assign(actor.checkpoint.pending.begin(), actor.checkpoint.pending.begin() + static_cast<std::ptrdiff_t>(count));
-            const bool foldPause = count == actor.checkpoint.pending.size() && count < options.batchEvents && actor.checkpoint.pendingPause.has_value();
-            if (foldPause) candidate.pending.push_back(*actor.checkpoint.pendingPause);
+            const auto& saved = actor.checkpoint;
+            Physiology candidate{saved.state, saved.observation, saved.active, saved.pauseDay};
+            const auto count = std::min(saved.pending.size(), options.batchEvents);
+            static_assert(std::is_nothrow_copy_assignable_v<DeferredCommand> && std::is_nothrow_move_assignable_v<DeferredCommand>);
+            std::copy_n(saved.pending.begin(), count, batch.begin());
+            const bool foldPause = count == saved.pending.size() && count < options.batchEvents && saved.pendingPause.has_value();
+            if (foldPause) batch[count] = *saved.pendingPause;
+            const auto consumed = count + static_cast<std::size_t>(foldPause);
             cv.notify_all();
             // A load hint may gate numerical work without holding the mutex.
             // Tests also use this to deterministically retain an in-flight prefix.
@@ -241,29 +268,51 @@ struct Deferred::Impl {
             if (stop.stop_requested()) break;
             lock.unlock();
             const auto begin = Clock::now();
-            MorphValues morphs; bool success = true;
+            std::unique_ptr<DeferredResult> prepared;
+            bool success = true;
             try {
-                for (const auto& command : candidate.pending) apply(candidate, command);
-                if (candidate.active && profile) morphs = evaluate(candidate.state, *profile->projection, nutrition);
+                for (const auto& command : std::span{batch}.first(consumed)) apply(candidate, command);
+                if (candidate.active && profile) {
+                    prepared = std::make_unique<DeferredResult>();
+                    prepared->id = id; prepared->incarnation = jobIncarnation;
+                    prepared->revision = revision + 1; prepared->token = token;
+                    prepared->profile = profile;
+                    prepared->morphs = evaluate(candidate.state, *profile->projection, nutrition);
+                }
             } catch (...) { success = false; }
             const auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
             lock.lock(); inFlight = 0; computeMilliseconds += elapsed; ++jobs;
             found = actors.find(id);
             if (jobGeneration != generation || found == actors.end() || found->second.incarnation != jobIncarnation || found->second.revision != revision) { ++stale; cv.notify_all(); continue; }
             auto& current = found->second; current.inFlight = false;
-            if (!success) { ++rejected; cv.notify_all(); continue; } // retain pending checkpoint for diagnosis/save
+            const bool publish = prepared && current.projectionRevision == projectionRevision;
+            if (success && publish && !current.ready) {
+                // This is the last allocation before committing the prefix.
+                try { ready.push_back(id); }
+                catch (const std::bad_alloc&) { success = false; }
+            }
+            if (!success) {
+                ++workerFailures;
+                // Keep both the commands and the extracted schedule node. A
+                // common gate also throttles failures across many due actors.
+                workerRetryAfter = Clock::now() + std::chrono::milliseconds{100};
+                current.retryAfter = workerRetryAfter;
+                requeue(current, std::move(dueNode), current.retryAfter);
+                cv.notify_all(); continue;
+            }
+            current.retryAfter = Clock::time_point::min();
             current.checkpoint.state = candidate.state; current.checkpoint.observation = candidate.observation;
             current.checkpoint.active = candidate.active; current.checkpoint.pauseDay = candidate.pauseDay;
-            const auto consumed = count + static_cast<std::size_t>(foldPause);
             current.checkpoint.committedSequence += consumed;
             current.checkpoint.pending.erase(current.checkpoint.pending.begin(), current.checkpoint.pending.begin() + static_cast<std::ptrdiff_t>(count));
             if (foldPause) current.checkpoint.pendingPause.reset();
             pending -= consumed; commands += consumed; ++current.revision;
-            if (current.projectionRevision == projectionRevision && profile && candidate.active) {
-                current.result = DeferredResult{id, jobIncarnation, current.revision, token, profile, std::move(morphs)};
-                if (!current.ready) { current.ready = true; ready.push_back(id); }
+            if (publish) {
+                current.result = std::move(prepared);
+                current.ready = true;
             }
-            if (!current.checkpoint.pending.empty() || current.checkpoint.pendingPause || current.projectionRevision != projectionRevision) schedule(id, current, std::chrono::milliseconds{0});
+            if (!current.checkpoint.pending.empty() || current.checkpoint.pendingPause || current.projectionRevision != projectionRevision)
+                requeue(current, std::move(dueNode), Clock::now());
             cv.notify_all();
         }
         inFlight = 0; cv.notify_all();
@@ -272,10 +321,11 @@ struct Deferred::Impl {
     mutable std::mutex mutex;
     std::condition_variable cv;
     std::unordered_map<ActorId, Record> actors;
-    std::multimap<Clock::time_point, ActorId> due;
+    Due due;
     std::deque<ActorId> ready;
+    std::vector<DeferredCommand> batch; // reserved before the worker starts, owned by that worker
     std::size_t pending{}, inFlight{};
-    std::uint64_t generation{}, incarnation{}, commands{}, jobs{}, rejected{}, stale{};
+    std::uint64_t generation{}, incarnation{}, commands{}, jobs{}, rejected{}, stale{}, workerFailures{};
     bool paused{}, lowPriority{};
     double computeMilliseconds{};
     std::jthread worker; // destroyed FIRST: joins before mutex/cv/registry lifetime ends
@@ -290,8 +340,10 @@ bool Deferred::addActor(ActorId id, const State& stateValue, bool active, std::u
         (impl_->actors.size() + impl_->pending + 1) * chargedBytes > payloadBudget - impl_->options.maxActors * 3 * chargedBytes) return impl_->reject();
     Impl::Record record; record.checkpoint.id = id; record.checkpoint.baseId = baseId; record.checkpoint.state = stateValue;
     record.checkpoint.active = active; record.checkpoint.admissionActive = active; record.checkpoint.pauseDay = stateValue.day;
-    record.incarnation = ++impl_->incarnation;
-    impl_->actors.emplace(id, std::move(record)); return true;
+    record.incarnation = impl_->incarnation + 1;
+    try { impl_->actors.emplace(id, std::move(record)); }
+    catch (const std::bad_alloc&) { return impl_->reject(); }
+    ++impl_->incarnation; return true;
 }
 bool Deferred::enqueue(ActorId id, const DeferredCommand& command, std::chrono::milliseconds delay) {
     if (!control(command)) {
@@ -304,7 +356,7 @@ bool Deferred::enqueue(ActorId id, const DeferredCommand& command, std::chrono::
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id);
     return found != impl_->actors.end() && impl_->admit(id, found->second, command, delay);
 }
-bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono::milliseconds delay) {
+bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono::milliseconds delay) try {
     if (commands.size() > impl_->options.maxEvents) return false;
     for (const auto& entry : commands)
         if (!entry.id || control(entry.command) || !commandValid(entry.command)) return false;
@@ -349,14 +401,15 @@ bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono:
     // contain only value fields; copies cannot fail once vector capacity exists.
     // Prepared multimap nodes transfer into the live schedule without allocation.
     static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand>);
-    std::multimap<Clock::time_point, ActorId> preparedDue;
+    Impl::Due preparedDue;
     const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
     for (auto& [id, next] : projected) {
         auto& actor = *next.record;
         auto& events = actor.checkpoint.pending;
         const auto required = events.size() + next.added;
         if (required > events.capacity()) events.reserve(std::max(required, events.capacity() * 2));
-        if (!actor.scheduled || actor.due->first > when) preparedDue.emplace(when, id);
+        const auto deadline = std::max(actor.retryAfter, when);
+        if (!actor.scheduled || actor.due->first > deadline) preparedDue.emplace(deadline, id);
     }
     for (const auto& entry : commands) projected.at(entry.id).record->checkpoint.pending.push_back(entry.command);
     impl_->pending += count;
@@ -369,6 +422,9 @@ bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono:
     }
     impl_->cv.notify_all();
     return true;
+} catch (const std::bad_alloc&) {
+    std::scoped_lock lock(impl_->mutex);
+    return impl_->reject();
 }
 bool Deferred::setActive(ActorId id, bool active, DeferredCommand boundary, std::chrono::milliseconds delay) {
     boundary.kind = active ? CommandKind::resume : CommandKind::pause;
@@ -378,7 +434,7 @@ bool Deferred::setActive(ActorId id, bool active, DeferredCommand boundary, std:
     if (found->second.checkpoint.admissionActive == active) return true;
     return impl_->admit(id, found->second, boundary, delay);
 }
-bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chrono::milliseconds delay) {
+bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chrono::milliseconds delay) try {
     if (changes.size() > impl_->options.maxActors) return false;
     std::unordered_set<ActorId> ids;
     for (const auto& change : changes) {
@@ -397,13 +453,35 @@ bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chr
         if (projectedPending > impl_->options.maxEvents + impl_->options.maxActors * 2 ||
             (impl_->actors.size() + projectedPending) * chargedBytes > payloadBudget - impl_->options.maxActors * chargedBytes) return impl_->reject();
     }
+    // Prepare every allocation before publishing any selection. A later actor's
+    // vector or due-node allocation must not partially change this batch.
+    static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand>);
+    Impl::Due preparedDue;
+    const auto when = Clock::now() + std::max(delay, std::chrono::milliseconds{0});
+    for (const auto& change : changes) {
+        auto& actor = impl_->actors.at(change.id);
+        if (actor.checkpoint.admissionActive == change.active) continue;
+        auto& events = actor.checkpoint.pending;
+        if (events.size() == events.capacity()) events.reserve(std::max(events.size() + 1, events.capacity() * 2));
+        const auto deadline = std::max(actor.retryAfter, when);
+        if (!actor.scheduled || actor.due->first > deadline) preparedDue.emplace(deadline, change.id);
+    }
     for (const auto& change : changes) {
         auto& actor = impl_->actors.at(change.id); if (actor.checkpoint.admissionActive == change.active) continue;
         auto c = change.boundary; c.kind = change.active ? CommandKind::resume : CommandKind::pause;
         actor.checkpoint.pending.push_back(c); actor.checkpoint.admissionActive = change.active; ++impl_->pending;
-        impl_->schedule(change.id, actor, delay);
     }
+    while (!preparedDue.empty()) {
+        auto node = preparedDue.extract(preparedDue.begin());
+        auto& actor = impl_->actors.at(node.mapped());
+        if (actor.scheduled) impl_->due.erase(actor.due);
+        actor.due = impl_->due.insert(std::move(node)); actor.scheduled = true;
+    }
+    impl_->cv.notify_all();
     return true;
+} catch (const std::bad_alloc&) {
+    std::scoped_lock lock(impl_->mutex);
+    return impl_->reject();
 }
 bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::milliseconds delay) {
     boundary.kind = CommandKind::pause; if (!commandValid(boundary)) return false;
@@ -414,8 +492,10 @@ bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::mil
         actor.checkpoint.pending.size() >= std::numeric_limits<std::uint64_t>::max() - actor.checkpoint.committedSequence ||
         impl_->pending >= impl_->options.maxEvents + impl_->options.maxActors * 3 ||
         (impl_->actors.size() + impl_->pending + 1) * chargedBytes > payloadBudget) return impl_->reject();
+    if (!impl_->schedule(id, actor, delay)) return false;
+    static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand> && std::is_nothrow_copy_assignable_v<DeferredCommand>);
     actor.checkpoint.pendingPause = boundary; actor.checkpoint.admissionActive = false; ++impl_->pending;
-    impl_->schedule(id, actor, delay); return true;
+    return true;
 }
 bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> profile, bool includeNutrition,
     std::uint64_t token, std::chrono::milliseconds delay) {
@@ -430,11 +510,12 @@ bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> prof
     } catch (...) { return false; }
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
     auto& actor = found->second;
+    if (!impl_->schedule(id, actor, delay)) return false;
     if (actor.profile != profile || actor.includeNutrition != includeNutrition || actor.token != token) {
         actor.profile = std::move(profile); actor.includeNutrition = includeNutrition; actor.token = token; ++actor.projectionRevision;
         actor.result.reset();
     }
-    impl_->schedule(id, actor, delay); return true;
+    return true;
 }
 std::optional<DeferredState> Deferred::state(ActorId id) const {
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return {};
@@ -443,14 +524,26 @@ std::optional<DeferredState> Deferred::state(ActorId id) const {
         actor.checkpoint.pending.size() + static_cast<std::size_t>(actor.checkpoint.pendingPause.has_value()), tailDay(actor.checkpoint)};
 }
 std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
-    std::vector<DeferredResult> result; result.reserve(std::min(maximum, impl_->options.maxActors));
+    static_assert(std::is_nothrow_move_assignable_v<DeferredResult>);
+    std::vector<DeferredResult> result;
+    try { result.reserve(std::min(maximum, impl_->options.maxActors)); }
+    catch (const std::bad_alloc&) { return result; }
     std::scoped_lock lock(impl_->mutex);
     while (result.size() < maximum && !impl_->ready.empty()) {
-        const auto id = impl_->ready.front(); impl_->ready.pop_front();
-        const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) continue;
-        auto& actor = found->second; if (!actor.ready) continue; actor.ready = false;
-        if (actor.result && actor.result->token == actor.token && actor.checkpoint.admissionActive) result.push_back(std::move(*actor.result));
-        actor.result.reset();
+        const auto found = impl_->actors.find(impl_->ready.front());
+        if (found != impl_->actors.end() && found->second.ready) {
+            auto& actor = found->second;
+            if (actor.result && actor.result->token == actor.token && actor.checkpoint.admissionActive) {
+                // Some standard libraries allocate even for an empty map.
+                // Prepare the destination before taking ownership of the result.
+                try { result.emplace_back(); }
+                catch (const std::bad_alloc&) { break; }
+                result.back() = std::move(*actor.result);
+            }
+            actor.ready = false;
+            actor.result.reset();
+        }
+        impl_->ready.pop_front();
     }
     return result;
 }
@@ -458,15 +551,15 @@ bool Deferred::renewActor(ActorId id) {
     std::scoped_lock lock(impl_->mutex);
     const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
     auto& actor = found->second;
-    if (actor.scheduled) { impl_->due.erase(actor.due); actor.scheduled = false; }
+    // Prepare the due time before invalidating the old incarnation. Its
+    // in-flight copy will be discarded and admitted history keeps its order.
+    const bool hasWork = !actor.checkpoint.pending.empty() || actor.checkpoint.pendingPause;
+    if (hasWork && !impl_->schedule(id, actor, std::chrono::milliseconds{0})) return false;
+    if (!hasWork && actor.scheduled) { impl_->due.erase(actor.due); actor.scheduled = false; }
     actor.incarnation = ++impl_->incarnation;
     actor.inFlight = false;
     actor.profile.reset(); actor.includeNutrition = false; actor.token = 0; ++actor.projectionRevision;
     actor.result.reset(); actor.ready = false; std::erase(impl_->ready, id);
-    // An old in-flight copy remains unapplied in checkpoint.pending; its changed
-    // incarnation rejects that result, and this schedules the same history anew.
-    if (!actor.checkpoint.pending.empty() || actor.checkpoint.pendingPause)
-        impl_->schedule(id, actor, std::chrono::milliseconds{0});
     impl_->cv.notify_all(); return true;
 }
 bool Deferred::removeActor(ActorId id) {
@@ -481,7 +574,7 @@ DeferredCheckpoint Deferred::snapshot() const {
     std::sort(checkpoint.actors.begin(), checkpoint.actors.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return checkpoint;
 }
-bool Deferred::restore(const DeferredCheckpoint& checkpoint) {
+bool Deferred::restore(const DeferredCheckpoint& checkpoint) try {
     if (!checkpointValid(checkpoint) || checkpoint.actors.size() > impl_->options.maxActors) return false;
     std::unordered_map<ActorId, Impl::Record> candidate;
     std::size_t pending{};
@@ -491,20 +584,35 @@ bool Deferred::restore(const DeferredCheckpoint& checkpoint) {
         pending += saved.pending.size() + static_cast<std::size_t>(saved.pendingPause.has_value());
     }
     if (pending > impl_->options.maxEvents + impl_->options.maxActors * 3) return false;
-    std::scoped_lock lock(impl_->mutex); ++impl_->generation; impl_->due.clear(); impl_->ready.clear();
-    impl_->actors = std::move(candidate); impl_->pending = pending;
-    for (auto& [id, actor] : impl_->actors) { actor.incarnation = ++impl_->incarnation; if (!actor.checkpoint.pending.empty() || actor.checkpoint.pendingPause) impl_->schedule(id, actor, std::chrono::milliseconds{0}); }
+    // Build the complete replacement schedule before replacing the old session.
+    // Map iterators remain valid across swap, so each candidate already owns its
+    // final due iterator without allocating inside the authoritative commit.
+    Impl::Due preparedDue;
+    const auto when = Clock::now();
+    for (auto& [id, actor] : candidate) {
+        if (actor.checkpoint.pending.empty() && !actor.checkpoint.pendingPause) continue;
+        actor.due = preparedDue.emplace(when, id); actor.scheduled = true;
+    }
+    std::scoped_lock lock(impl_->mutex);
+    for (auto& [id, actor] : candidate) { (void)id; actor.incarnation = ++impl_->incarnation; }
+    ++impl_->generation; impl_->ready.clear();
+    impl_->actors.swap(candidate); impl_->due.swap(preparedDue); impl_->pending = pending;
     impl_->cv.notify_all(); return true;
+} catch (const std::bad_alloc&) {
+    std::scoped_lock lock(impl_->mutex);
+    return impl_->reject();
 }
 void Deferred::clear() { std::scoped_lock lock(impl_->mutex); ++impl_->generation; impl_->actors.clear(); impl_->due.clear(); impl_->ready.clear(); impl_->pending = 0; impl_->cv.notify_all(); }
 DeferredStats Deferred::stats() const {
     std::scoped_lock lock(impl_->mutex);
     return {impl_->actors.size(), impl_->pending, impl_->due.size(), impl_->ready.size(), impl_->inFlight,
-        impl_->commands, impl_->jobs, impl_->rejected, impl_->stale, impl_->lowPriority, impl_->computeMilliseconds};
+        impl_->commands, impl_->jobs, impl_->rejected, impl_->stale, impl_->lowPriority, impl_->computeMilliseconds,
+        impl_->workerFailures};
 }
 void Deferred::setCalculationPaused(bool paused) { std::scoped_lock lock(impl_->mutex); impl_->paused = paused; impl_->cv.notify_all(); }
 bool Deferred::waitIdle(std::chrono::milliseconds timeout) {
-    std::unique_lock lock(impl_->mutex); return impl_->cv.wait_for(lock, timeout, [&] { return impl_->due.empty() && impl_->inFlight == 0; });
+    std::unique_lock lock(impl_->mutex);
+    return impl_->cv.wait_for(lock, timeout, [&] { return impl_->pending == 0 && impl_->due.empty() && impl_->inFlight == 0; });
 }
 std::vector<std::uint8_t> encodeDeferred(const DeferredCheckpoint& checkpoint) {
     if (!checkpointValid(checkpoint)) throw std::invalid_argument("invalid deferred checkpoint");

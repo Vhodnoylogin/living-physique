@@ -38,7 +38,13 @@ flowchart LR
   3D objects, SKEE interfaces and callbacks never enter numerical jobs.
 * `Deferred` owns committed per-actor state, pending chronological commands,
   one worker, deadlines, generations/incarnations and coalesced results. It
-  copies at most 64 pending commands per job and computes outside its mutex.
+  copies up to the configured batch size (64 by default) into a reusable
+  buffer and computes outside its mutex. It prepares result publication before
+  advancing the committed sequence. If a job fails, its original commands stay
+  in the checkpoint and the worker reuses the due entry for a retry after
+  100 ms. An intervening load or actor-incarnation change invalidates the old
+  attempt. Failed worker attempts are counted separately from admission refusals.
+  The offline idle check also accounts for retained pending commands.
 * `MorphQueue` owns the latest ready result/clear per actor. It has a fair FIFO,
   coalesces superseded results and rotates deferred actors without busy loops.
   It resolves eligibility and identity immediately before a provider write.
@@ -50,6 +56,10 @@ and 3D tokens are never saved. Confirmed deleted references release tracking and
 application capacity. Same-base dynamic reference recycling without a deletion
 witness remains an engine qualification case; a transient handle is not proof of
 a new logical actor.
+
+Selection batches and restore prepare their required queues before publishing
+the new selection or session. If the game task cannot allocate a result buffer,
+the ready result stays available to the next drain.
 
 ## Scope and defaults
 

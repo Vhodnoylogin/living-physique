@@ -378,7 +378,8 @@ Json benchmark(const lp::Configuration& config) {
                 {"p99", percentile(captureMicroseconds, .99)}, {"max", *std::max_element(captureMicroseconds.begin(), captureMicroseconds.end())}}},
             {"individualAdmissionAttemptMicroseconds", {{"p50", percentile(admissionAttemptMicroseconds, .5)}, {"p95", percentile(admissionAttemptMicroseconds, .95)},
                 {"p99", percentile(admissionAttemptMicroseconds, .99)}, {"max", *std::max_element(admissionAttemptMicroseconds.begin(), admissionAttemptMicroseconds.end())}}},
-            {"admissionRetries", retries}, {"belowNormalPriority", stats.lowPriority}, {"idle250msCpuMs", idleCpuMs},
+            {"admissionRetries", retries}, {"workerFailures", stats.workerFailures},
+            {"belowNormalPriority", stats.lowPriority}, {"idle250msCpuMs", idleCpuMs},
             {"idleJobs", queue.stats().jobs - idleJobs}, {"sequentialStateBitExact", true}, {"fourProfileOutputsExact", true}});
     }
     // Nominal two-second debounce: receive a burst, save without waiting for the
@@ -420,6 +421,7 @@ Json benchmark(const lp::Configuration& config) {
             {"individualAdmissionAttemptMicroseconds", {{"p50", percentile(admissions, .5)}, {"p95", percentile(admissions, .95)}, {"p99", percentile(admissions, .99)}, {"max", *std::max_element(admissions.begin(), admissions.end())}}},
             {"checkpoint", {{"snapshotMs", snapshotMs}, {"encodeMs", encodeMs}, {"decodeMs", decodeMs}, {"bytes", bytes.size()}, {"savedPendingCommands", savedPending}}},
             {"memoryBeforeActors", memoryBefore}, {"memoryWithQueuedHistoryAndCheckpointCopies", memoryWithCheckpoint}, {"memoryAfterDrain", processMemory()},
+            {"workerFailures", stats.workerFailures},
             {"belowNormalPriority", stats.lowPriority}, {"sequentialStateBitExact", true}, {"fourProfileOutputsExact", true}});
     }
     return {{"schema", 2}, {"pass", true}, {"scope", "Actual native Deferred worker and Core; no engine/SKEE/frame-time qualification. Process CPU includes sequential oracle/producer and has coarse Windows accounting. Capture includes retries only in burst-producer timing; individualAdmissionAttempt excludes sleeps. Worker compute is wall time inside pure batch. Memory is the whole test process, not per-actor or game memory."}, {"workloads", reports}};

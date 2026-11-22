@@ -48,6 +48,12 @@ preparation callback. An integrated blocked-hit/API/food sequence crosses midnig
 with a full defender queue and a paired save/load; both actors match the exact
 sequential core result without missing or repeated training.
 
+`WorkerFaultTests` injects allocation failures only in a separate test executable.
+It checks retained commands during failed calculation and publication, recovery
+with concurrent admission, stale work after restore or actor renewal, and result
+drain under allocation failure. Recovered state is compared with the sequential
+core result.
+
 Run the actual Release executable:
 
 ```text

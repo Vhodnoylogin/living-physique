@@ -50,6 +50,7 @@ struct DeferredStats {
     std::uint64_t commands{}, jobs{}, rejected{}, stale{};
     bool lowPriority{};
     double computeMilliseconds{};
+    std::uint64_t workerFailures{};
 };
 struct DeferredOptions {
     std::size_t maxActors{4096}, maxEvents{16384}, maxEventsPerActor{1024}, batchEvents{64};
