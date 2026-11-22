@@ -29,7 +29,7 @@ constexpr std::uint32_t actorRecord = 0x5341504C; // LPAS
 constexpr std::uint32_t inboxRecord = 0x4E49504C; // LPIN
 constexpr std::uint32_t clockRecord = 0x4B43504C; // LPCK
 constexpr std::uint32_t invalidRecord = 0x5252504C; // LPRR
-constexpr ActorId playerID = 0x14;
+constexpr ActorId playerID = playerActorId;
 constexpr std::size_t maximumRecord = 32 * 1024 * 1024;
 static_assert(static_cast<unsigned>(NutritionMode::off) == 0 &&
     static_cast<unsigned>(NutritionMode::standalone) == 1 &&
@@ -118,9 +118,9 @@ struct Runtime::Impl {
     mutable std::mutex mutex;
     std::shared_ptr<const Configuration> fileConfig;
     std::shared_ptr<const Configuration> config;
-    Deferred calculation;
+    Deferred calculation{DeferredOptions{.reservePlayer = true}};
     Skee skee;
-    MorphQueue applications;
+    MorphQueue applications{maxOrdinaryActors + 1};
     std::vector<DeferredResult> pendingPublication;
     std::size_t publicationCursor{};
     ObservationInbox inbox;
@@ -291,6 +291,11 @@ struct Runtime::Impl {
         // Resume and ordinary time advancement still wait behind the receipts.
         transition(id, view, policy, day);
     }
+    bool canTrackNewActor(ActorId id) const {
+        const auto count = views.size();
+        return count < maxOrdinaryActors ||
+            (count == maxOrdinaryActors && (id == playerID || views.contains(playerID)));
+    }
     View* observeIdentity(RE::Actor* actor, double day) {
         if (!actor || !actor->GetActorBase()) return nullptr;
         const auto id = actor->GetFormID();
@@ -320,7 +325,7 @@ struct Runtime::Impl {
         }
         if (!state) {
             if (!actor->Is3DLoaded() || eligibility(actor, false, *config) != ActorEligibility::active) return nullptr;
-            if (!views.contains(id) && views.size() >= 4096) { warnBackpressure(); return nullptr; }
+            if (found == views.end() && !canTrackNewActor(id)) { warnBackpressure(); return nullptr; }
             if (!calculation.addActor(id, initialState(day), true, baseId)) { warnBackpressure(); return nullptr; }
         }
         auto [it, inserted] = views.try_emplace(id);
@@ -345,7 +350,7 @@ struct Runtime::Impl {
         if (eligibility(actor, calculation.state(id).has_value(), *config) != ActorEligibility::excluded) return;
         auto found = views.find(id);
         if (found == views.end()) {
-            if (views.size() >= 4096 || !skee.hasOwned(actor)) return;
+            if (!canTrackNewActor(id) || !skee.hasOwned(actor)) return;
             found = views.try_emplace(id).first;
             tracked.push_back(id);
         }

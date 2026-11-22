@@ -24,10 +24,11 @@ namespace lp {
 namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
-constexpr std::size_t maxActors = 4096, maxEvents = 16384, controls = maxActors * 3;
+constexpr std::size_t maxEvents = 16384;
 constexpr std::size_t maxBytes = 32 * 1024 * 1024;
 // Compact JSON objects are <1024 bytes each even with longest binary64 literals.
-// Keep an extra MiB for the envelope and future metadata; controls have a reserve.
+// Keep an extra MiB for the envelope, metadata and one separately charged
+// player record. Commands for the player still count against the shared budget.
 constexpr std::size_t chargedBytes = 1024, payloadBudget = maxBytes - 1024 * 1024;
 bool dayValid(double day) { return std::isfinite(day) && day >= 0 && day < 9223372036854775808.0; }
 bool commandValid(const DeferredCommand& c) {
@@ -44,8 +45,9 @@ double tailDay(const ActorCheckpoint& actor) {
     if (actor.pendingPause) return actor.pendingPause->day;
     return actor.pending.empty() ? actor.state.day : actor.pending.back().day;
 }
-bool checkpointValid(const DeferredCheckpoint& checkpoint) {
-    if (checkpoint.actors.size() > maxActors) return false;
+bool checkpointValid(const DeferredCheckpoint& checkpoint, bool reservePlayer) {
+    const auto slots = maxOrdinaryActors + static_cast<std::size_t>(reservePlayer);
+    if (checkpoint.actors.size() > slots) return false;
     std::unordered_set<ActorId> ids;
     std::size_t total{};
     for (const auto& actor : checkpoint.actors) {
@@ -67,9 +69,10 @@ bool checkpointValid(const DeferredCheckpoint& checkpoint) {
         }
         if (active != actor.admissionActive) return false;
         total += actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value());
-        if (total > maxEvents + controls) return false;
+        if (total > maxEvents + slots * 3) return false;
     }
-    return (checkpoint.actors.size() + total) * chargedBytes <= payloadBudget;
+    const auto ordinary = checkpoint.actors.size() - static_cast<std::size_t>(reservePlayer && ids.contains(playerActorId));
+    return ordinary <= maxOrdinaryActors && (ordinary + total) * chargedBytes <= payloadBudget;
 }
 struct Physiology {
     State state;
@@ -168,7 +171,7 @@ struct Deferred::Impl {
         std::unique_ptr<DeferredResult> result;
     };
     explicit Impl(DeferredOptions value) : options(value), paused(value.calculationPaused) {
-        if (!options.maxActors || options.maxActors > maxActors || !options.maxEvents || options.maxEvents > maxEvents ||
+        if (!options.maxActors || options.maxActors > maxOrdinaryActors || !options.maxEvents || options.maxEvents > maxEvents ||
             !options.maxEventsPerActor || options.maxEventsPerActor > 1024 || !options.batchEvents || options.batchEvents > 1024) throw std::invalid_argument("invalid deferred limits");
         batch.resize(options.batchEvents);
         worker = std::jthread([this](std::stop_token stop) { run(stop); });
@@ -176,6 +179,10 @@ struct Deferred::Impl {
     ~Impl() {
         { std::scoped_lock lock(mutex); worker.request_stop(); }
         cv.notify_all();
+    }
+    std::size_t actorSlots() const { return options.maxActors + static_cast<std::size_t>(options.reservePlayer); }
+    std::size_t chargedActors() const {
+        return actors.size() - static_cast<std::size_t>(options.reservePlayer && actors.contains(playerActorId));
     }
     bool schedule(ActorId id, Record& actor, std::chrono::milliseconds delay) {
         const auto when = std::max(actor.retryAfter, Clock::now() + std::max(delay, std::chrono::milliseconds{0}));
@@ -200,17 +207,17 @@ struct Deferred::Impl {
     }
     bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
         const bool boundary = control(c);
-        const auto reserved = options.maxActors * 2;
+        const auto reserved = actorSlots() * 2;
         const auto limit = options.maxEvents + (boundary ? reserved : 0);
         const auto actorLimit = options.maxEventsPerActor + (boundary ? 2 : 0);
-        const auto budget = payloadBudget - (boundary ? options.maxActors : options.maxActors * 3) * chargedBytes;
+        const auto budget = payloadBudget - actorSlots() * (boundary ? 1 : 3) * chargedBytes;
         const auto day = tailDay(actor.checkpoint);
         if (actor.checkpoint.pendingPause) return reject();
         bool selection = actor.checkpoint.admissionActive;
         if (c.kind == CommandKind::resume) { if (selection) return reject(); selection = true; }
         else { if (!selection) return reject(); if (c.kind == CommandKind::pause) selection = false; }
         if (c.day < day || actor.checkpoint.pending.size() >= actorLimit || pending >= limit ||
-            (actors.size() + pending + 1) * chargedBytes > budget ||
+            (chargedActors() + pending + 1) * chargedBytes > budget ||
             actor.checkpoint.pending.size() >= std::numeric_limits<std::uint64_t>::max() - actor.checkpoint.committedSequence) return reject();
         // Prepare every allocation before committing an ordinary receipt. In
         // particular, a first/earlier due-node allocation cannot throw after the
@@ -336,8 +343,12 @@ Deferred::~Deferred() = default;
 bool Deferred::addActor(ActorId id, const State& stateValue, bool active, std::uint32_t baseId) {
     if (!id || !valid(stateValue)) return false;
     std::scoped_lock lock(impl_->mutex);
-    if (impl_->actors.contains(id) || impl_->actors.size() >= impl_->options.maxActors ||
-        (impl_->actors.size() + impl_->pending + 1) * chargedBytes > payloadBudget - impl_->options.maxActors * 3 * chargedBytes) return impl_->reject();
+    if (impl_->actors.contains(id)) return impl_->reject();
+    if (!impl_->options.reservePlayer || id != playerActorId) {
+        const auto ordinary = impl_->chargedActors();
+        if (ordinary >= impl_->options.maxActors || (ordinary + impl_->pending + 1) * chargedBytes >
+            payloadBudget - impl_->actorSlots() * 3 * chargedBytes) return impl_->reject();
+    }
     Impl::Record record; record.checkpoint.id = id; record.checkpoint.baseId = baseId; record.checkpoint.state = stateValue;
     record.checkpoint.active = active; record.checkpoint.admissionActive = active; record.checkpoint.pauseDay = stateValue.day;
     record.incarnation = impl_->incarnation + 1;
@@ -370,9 +381,9 @@ bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono:
         return found != impl_->actors.end() && impl_->admit(entry.id, found->second, entry.command, delay);
     }
     const auto count = commands.size();
-    const auto budget = payloadBudget - impl_->options.maxActors * 3 * chargedBytes;
+    const auto budget = payloadBudget - impl_->actorSlots() * 3 * chargedBytes;
     if (impl_->pending > impl_->options.maxEvents || count > impl_->options.maxEvents - impl_->pending ||
-        (impl_->actors.size() + impl_->pending + count) * chargedBytes > budget) return impl_->reject();
+        (impl_->chargedActors() + impl_->pending + count) * chargedBytes > budget) return impl_->reject();
     struct Projected {
         Impl::Record* record{};
         std::size_t added{};
@@ -435,7 +446,7 @@ bool Deferred::setActive(ActorId id, bool active, DeferredCommand boundary, std:
     return impl_->admit(id, found->second, boundary, delay);
 }
 bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chrono::milliseconds delay) try {
-    if (changes.size() > impl_->options.maxActors) return false;
+    if (changes.size() > impl_->actorSlots()) return false;
     std::unordered_set<ActorId> ids;
     for (const auto& change : changes) {
         auto c = change.boundary; c.kind = change.active ? CommandKind::resume : CommandKind::pause;
@@ -443,6 +454,7 @@ bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chr
     }
     std::scoped_lock lock(impl_->mutex);
     auto projectedPending = impl_->pending;
+    const auto ordinary = impl_->chargedActors();
     for (const auto& change : changes) {
         const auto found = impl_->actors.find(change.id); if (found == impl_->actors.end()) return impl_->reject();
         const auto& actor = found->second.checkpoint;
@@ -450,8 +462,8 @@ bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chr
         if (actor.pendingPause || change.boundary.day < tailDay(actor) || actor.pending.size() >= impl_->options.maxEventsPerActor + 2 ||
             actor.pending.size() >= std::numeric_limits<std::uint64_t>::max() - actor.committedSequence) return impl_->reject();
         ++projectedPending;
-        if (projectedPending > impl_->options.maxEvents + impl_->options.maxActors * 2 ||
-            (impl_->actors.size() + projectedPending) * chargedBytes > payloadBudget - impl_->options.maxActors * chargedBytes) return impl_->reject();
+        if (projectedPending > impl_->options.maxEvents + impl_->actorSlots() * 2 ||
+            (ordinary + projectedPending) * chargedBytes > payloadBudget - impl_->actorSlots() * chargedBytes) return impl_->reject();
     }
     // Prepare every allocation before publishing any selection. A later actor's
     // vector or due-node allocation must not partially change this batch.
@@ -490,8 +502,8 @@ bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::mil
     if (!actor.checkpoint.admissionActive) return true;
     if (actor.checkpoint.pendingPause || boundary.day < tailDay(actor.checkpoint) ||
         actor.checkpoint.pending.size() >= std::numeric_limits<std::uint64_t>::max() - actor.checkpoint.committedSequence ||
-        impl_->pending >= impl_->options.maxEvents + impl_->options.maxActors * 3 ||
-        (impl_->actors.size() + impl_->pending + 1) * chargedBytes > payloadBudget) return impl_->reject();
+        impl_->pending >= impl_->options.maxEvents + impl_->actorSlots() * 3 ||
+        (impl_->chargedActors() + impl_->pending + 1) * chargedBytes > payloadBudget) return impl_->reject();
     if (!impl_->schedule(id, actor, delay)) return false;
     static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand> && std::is_nothrow_copy_assignable_v<DeferredCommand>);
     actor.checkpoint.pendingPause = boundary; actor.checkpoint.admissionActive = false; ++impl_->pending;
@@ -526,7 +538,7 @@ std::optional<DeferredState> Deferred::state(ActorId id) const {
 std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
     static_assert(std::is_nothrow_move_assignable_v<DeferredResult>);
     std::vector<DeferredResult> result;
-    try { result.reserve(std::min(maximum, impl_->options.maxActors)); }
+    try { result.reserve(std::min(maximum, impl_->actorSlots())); }
     catch (const std::bad_alloc&) { return result; }
     std::scoped_lock lock(impl_->mutex);
     while (result.size() < maximum && !impl_->ready.empty()) {
@@ -575,7 +587,7 @@ DeferredCheckpoint Deferred::snapshot() const {
     return checkpoint;
 }
 bool Deferred::restore(const DeferredCheckpoint& checkpoint) try {
-    if (!checkpointValid(checkpoint) || checkpoint.actors.size() > impl_->options.maxActors) return false;
+    if (!checkpointValid(checkpoint, impl_->options.reservePlayer) || checkpoint.actors.size() > impl_->actorSlots()) return false;
     std::unordered_map<ActorId, Impl::Record> candidate;
     std::size_t pending{};
     for (const auto& saved : checkpoint.actors) {
@@ -583,7 +595,8 @@ bool Deferred::restore(const DeferredCheckpoint& checkpoint) try {
         Impl::Record actor; actor.checkpoint = saved; candidate.emplace(saved.id, std::move(actor));
         pending += saved.pending.size() + static_cast<std::size_t>(saved.pendingPause.has_value());
     }
-    if (pending > impl_->options.maxEvents + impl_->options.maxActors * 3) return false;
+    const auto ordinary = candidate.size() - static_cast<std::size_t>(impl_->options.reservePlayer && candidate.contains(playerActorId));
+    if (ordinary > impl_->options.maxActors || pending > impl_->options.maxEvents + impl_->actorSlots() * 3) return false;
     // Build the complete replacement schedule before replacing the old session.
     // Map iterators remain valid across swap, so each candidate already owns its
     // final due iterator without allocating inside the authoritative commit.
@@ -615,7 +628,7 @@ bool Deferred::waitIdle(std::chrono::milliseconds timeout) {
     return impl_->cv.wait_for(lock, timeout, [&] { return impl_->pending == 0 && impl_->due.empty() && impl_->inFlight == 0; });
 }
 std::vector<std::uint8_t> encodeDeferred(const DeferredCheckpoint& checkpoint) {
-    if (!checkpointValid(checkpoint)) throw std::invalid_argument("invalid deferred checkpoint");
+    if (!checkpointValid(checkpoint, true)) throw std::invalid_argument("invalid deferred checkpoint");
     Json actors = Json::array();
     for (const auto& actor : checkpoint.actors) {
         Json pending = Json::array(); for (const auto& command : actor.pending) pending.push_back(commandJson(command));
@@ -633,27 +646,28 @@ bool decodeDeferred(std::span<const std::uint8_t> bytes, DeferredCheckpoint& che
         if (bytes.size() < 16 || bytes.size() > maxBytes || bytes[0] != 'L' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' ||
             (read32(bytes, 4) != 1 && read32(bytes, 4) != 2) || read32(bytes, 8) != bytes.size() - 16 || read32(bytes, bytes.size() - 4) != checksum(bytes.first(bytes.size() - 4))) return false;
         const bool legacy = read32(bytes, 4) == 1;
+        const auto slots = maxOrdinaryActors + static_cast<std::size_t>(!legacy);
         const auto data = Json::parse(bytes.begin() + 12, bytes.end() - 4,
             [](int depth, Json::parse_event_t, Json&) {
                 if (depth > 32) throw std::invalid_argument("deferred JSON nesting exceeds limit");
                 return true;
             });
-        if (!data.is_object() || data.size() != 1 || !data.contains("actors") || !data["actors"].is_array() || data["actors"].size() > maxActors) return false;
+        if (!data.is_object() || data.size() != 1 || !data.contains("actors") || !data["actors"].is_array() || data["actors"].size() > slots) return false;
         DeferredCheckpoint candidate;
         std::size_t total{};
         for (const auto& j : data["actors"]) {
             if (!j.is_array() || j.size() != (legacy ? 9 : 10) || !j[4].is_boolean() || !j[5].is_boolean() || !j[7].is_number_unsigned() ||
                 !j[8].is_array() || j[8].size() > 1026) return false;
-            total += j[8].size(); if (total > maxEvents + controls) return false;
+            total += j[8].size(); if (total > maxEvents + slots * 3) return false;
             ActorCheckpoint actor; actor.id = unsignedSmall(j[0], std::numeric_limits<std::uint32_t>::max());
             actor.baseId = unsignedSmall(j[1], std::numeric_limits<std::uint32_t>::max()); actor.state = stateFrom(j[2]);
             if (!j[3].is_null()) actor.observation = sampleFrom(j[3]); actor.active = j[4].get<bool>(); actor.admissionActive = j[5].get<bool>();
             actor.pauseDay = j[6].get<double>(); actor.committedSequence = j[7].get<std::uint64_t>();
             for (const auto& c : j[8]) actor.pending.push_back(commandFrom(c));
-            if (!legacy && !j[9].is_null()) { actor.pendingPause = commandFrom(j[9]); ++total; if (total > maxEvents + controls) return false; }
+            if (!legacy && !j[9].is_null()) { actor.pendingPause = commandFrom(j[9]); ++total; if (total > maxEvents + slots * 3) return false; }
             candidate.actors.push_back(std::move(actor));
         }
-        if (!checkpointValid(candidate)) return false; checkpoint = std::move(candidate); return true;
+        if (!checkpointValid(candidate, !legacy)) return false; checkpoint = std::move(candidate); return true;
     } catch (...) { return false; }
 }
 } // namespace lp

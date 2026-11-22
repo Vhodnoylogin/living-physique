@@ -261,22 +261,59 @@ void boundsAndControlReserve() {
     queue.setCalculationPaused(false); check(queue.waitIdle(10s), "pressure drain timed out"); check(queue.stats().pending == 0, "admitted commands lost");
     // Worst supported selection toggle: every tracked actor must retain an off/on
     // boundary even when ordinary admission has reached its byte-budget limit.
+    constexpr lp::ActorId firstNPC = 0x1000, endNPC = firstNPC + lp::maxOrdinaryActors;
     lp::Deferred crowded({.calculationPaused = true});
-    for (std::uint32_t i = 1; i <= 4096; ++i) check(crowded.addActor(i, lp::initialState(0)), "4096 registration failed");
+    for (auto id = firstNPC; id < endNPC; ++id) check(crowded.addActor(id, lp::initialState(0)), "4096 NPC registrations failed");
     std::size_t accepted{};
-    for (unsigned round = 1; round <= 4; ++round) for (std::uint32_t i = 1; i <= 4096; ++i)
-        if (crowded.enqueue(i, command(round), 0ms)) ++accepted;
+    for (unsigned round = 1; round <= 4; ++round) for (auto id = firstNPC; id < endNPC; ++id)
+        if (crowded.enqueue(id, command(round), 0ms)) ++accepted;
     check(accepted > 0 && crowded.stats().rejected > 0, "normal queue pressure not reached");
-    for (std::uint32_t i = 1; i <= 4096; ++i) {
-        check(crowded.setActive(i, false, command(5), 0ms), "4096 reserved pause failed");
-        check(crowded.setActive(i, true, command(6), 0ms), "4096 reserved resume failed");
+    for (auto id = firstNPC; id < endNPC; ++id) {
+        check(crowded.setActive(id, false, command(5), 0ms), "4096 reserved pause failed");
+        check(crowded.setActive(id, true, command(6), 0ms), "4096 reserved resume failed");
     }
-    for (std::uint32_t i = 1; i <= 4096; ++i) check(crowded.deferPause(i, command(7), 0ms), "4096 emergency pause failed");
+    for (auto id = firstNPC; id < endNPC; ++id) check(crowded.deferPause(id, command(7), 0ms), "4096 emergency pause failed");
     const auto bytes = lp::encodeDeferred(crowded.snapshot()); check(bytes.size() < 32 * 1024 * 1024, "save byte cap exceeded");
     lp::DeferredCheckpoint restored; check(lp::decodeDeferred(bytes, restored), "full pressure checkpoint decode failed");
     for (const auto& actor : restored.actors) check(actor.pendingPause && actor.pendingPause->day == 7 && !actor.admissionActive, "emergency cutoff missing from full pressure save");
     crowded.setCalculationPaused(false); check(crowded.waitIdle(20s), "crowded queue drain timed out");
     check(crowded.stats().commands == accepted + 12288, "admitted crowded events lost");
+    crowded.clear();
+
+    // Start with an old, byte-saturated NPC-only save. A later player enable
+    // registers immediately, even though its ordinary actions must wait.
+    lp::Deferred expanded({.calculationPaused = true, .reservePlayer = true});
+    check(expanded.restore(restored) && expanded.stats().pending == 27648, "Full old NPC-only journal did not restore");
+    check(!expanded.addActor(endNPC, lp::initialState(7)), "An extra NPC consumed the player slot");
+    check(expanded.addActor(lp::playerActorId, lp::initialState(7), true, 7), "The player slot was blocked by the old NPC budget");
+    check(!expanded.addActor(lp::playerActorId, lp::initialState(7)) && !expanded.enqueue(lp::playerActorId, command(8), 0ms),
+        "Player identity duplicated or its events bypassed shared pressure");
+    const auto expandedBytes = lp::encodeDeferred(expanded.snapshot());
+    lp::DeferredCheckpoint roundTrip;
+    check(lp::decodeDeferred(expandedBytes, roundTrip) && roundTrip.actors.size() == lp::maxOrdinaryActors + 1 &&
+        roundTrip.actors.front().id == lp::playerActorId && expanded.restore(roundTrip), "Reserved player plus NPCs did not reload");
+    roundTrip.actors.front().id = endNPC;
+    check(!expanded.restore(roundTrip), "Extra nonplayer row accepted from a checkpoint");
+    roundTrip.actors.front().id = lp::playerActorId;
+    check(expanded.stats().actors == lp::maxOrdinaryActors + 1 && expanded.stats().pending == 27648 && expanded.state(lp::playerActorId)->active,
+        "Expanded restore lost a record, a pending NPC action, or the independent player selection");
+
+    expanded.setCalculationPaused(false); check(expanded.waitIdle(20s), "Expanded checkpoint drain timed out");
+    check(expanded.stats().commands == 27648 && !expanded.state(firstNPC)->active && expanded.state(lp::playerActorId)->active,
+        "Old NPC cutoffs affected the separate player record");
+    const auto action = command(8);
+    const auto body = profile();
+    check(expanded.enqueue(lp::playerActorId, action, 0ms) &&
+        expanded.requestProjection(lp::playerActorId, body, true, 44, 0ms) && expanded.waitIdle(5s), "New player action or projection failed");
+    auto expected = lp::initialState(7); std::optional<lp::SurvivalSample> previous;
+    reference(expected, previous, action);
+    const auto result = expanded.takeResults(1);
+    check(result.size() == 1 && result[0].id == lp::playerActorId && result[0].morphs == lp::evaluate(expected, *body, true),
+        "The later-enabled player did not get the exact projection");
+    std::vector<lp::SelectionChange> allOff;
+    for (const auto& actor : roundTrip.actors) allOff.push_back({actor.id, false, command(9)});
+    check(expanded.setActiveBatch(allOff, 0ms) && expanded.waitIdle(5s) && !expanded.state(lp::playerActorId)->active,
+        "Full-size independent scope reload did not include the player");
 }
 void earliestDeadlineAndIdle() {
     lp::Deferred queue; queue.addActor(20, lp::initialState(0));
@@ -340,7 +377,7 @@ double percentile(std::vector<double> values, double quantile) { std::sort(value
 Json benchmark(const lp::Configuration& config) {
     Json reports = Json::array();
     for (const unsigned actors : {1u, 16u, 256u, 4096u}) {
-        lp::Deferred queue;
+        lp::Deferred queue({.reservePlayer = true});
         std::vector<std::shared_ptr<const lp::Profile>> profiles;
         for (const auto* name : {"himbo", "cbbe", "3ba", "bhunp"}) profiles.push_back(std::make_shared<const lp::Profile>(config.profiles.at(name)));
         for (std::uint32_t i = 1; i <= actors; ++i) check(queue.addActor(i, lp::initialState(0)), "benchmark register failed");
@@ -386,7 +423,7 @@ Json benchmark(const lp::Configuration& config) {
     // worker, then verify the same admitted history after deferred integration.
     {
         constexpr std::uint32_t actors = 256; constexpr unsigned rounds = 20;
-        lp::Deferred queue;
+        lp::Deferred queue({.reservePlayer = true});
         std::vector<std::shared_ptr<const lp::Profile>> profiles;
         for (const auto* name : {"himbo", "cbbe", "3ba", "bhunp"}) profiles.push_back(std::make_shared<const lp::Profile>(config.profiles.at(name)));
         const auto memoryBefore = processMemory();

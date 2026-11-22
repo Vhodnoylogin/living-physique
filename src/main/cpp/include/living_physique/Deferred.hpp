@@ -7,6 +7,8 @@
 
 namespace lp {
 using ActorId = std::uint32_t;
+inline constexpr ActorId playerActorId = 0x14;
+inline constexpr std::size_t maxOrdinaryActors = 4096;
 enum class CommandKind : std::uint8_t { advance, activity, food, pause, resume };
 // Resolved immutable rules belong to the admitted event, including across reload/save.
 struct DeferredCommand {
@@ -53,8 +55,9 @@ struct DeferredStats {
     std::uint64_t workerFailures{};
 };
 struct DeferredOptions {
-    std::size_t maxActors{4096}, maxEvents{16384}, maxEventsPerActor{1024}, batchEvents{64};
+    std::size_t maxActors{maxOrdinaryActors}, maxEvents{16384}, maxEventsPerActor{1024}, batchEvents{64};
     bool calculationPaused{}; // clock/event capture may continue while calculation is gated
+    bool reservePlayer{}; // one extra player record; action queues remain shared and bounded
 };
 struct SelectionChange { ActorId id{}; bool active{}; DeferredCommand boundary; };
 struct ActorCommand { ActorId id{}; DeferredCommand command; };
@@ -103,7 +106,8 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
-// Stable schema 2 JSON byte envelope (reads schema 1), <=32 MiB; finite/atomic decode.
+// Schema 2 permits one player record beyond the ordinary limit. Reads schema 1.
+// Both versions use a <=32 MiB JSON envelope with finite, atomic decode.
 std::vector<std::uint8_t> encodeDeferred(const DeferredCheckpoint& checkpoint);
 bool decodeDeferred(std::span<const std::uint8_t> bytes, DeferredCheckpoint& checkpoint) noexcept;
 } // namespace lp

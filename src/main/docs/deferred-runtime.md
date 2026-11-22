@@ -161,10 +161,14 @@ The worker blocks on a condition variable when idle. Windows below-normal
 priority affects only that worker, not Skyrim's process priority. Earliest due
 time is retained when later events arrive, preventing endless debounce. Ready
 actors are processed fairly in bounded prefixes. Each actor has one authoritative
-checkpoint and no competing state jobs. The registry limit is 4096 actors;
-normal events are capped at 16384 globally/1024 per actor and additionally by
-the checkpoint byte budget. Reserved control capacity and one emergency OFF slot
-per actor keep selection transitions durable. Refusal is explicit backpressure.
+checkpoint and no competing state jobs. The runtime can retain 4096 nonplayer
+records and one reserved record for the player, including corresponding view and
+application slots. Enabling the player after loading a full NPC registry needs
+no NPC eviction. Normal events share the 16384 global/1024 per-actor limits and
+the checkpoint byte budget. The reserved player record uses part of the existing
+envelope margin, so it can be created before queues drain. Its events still follow
+ordinary backpressure. Reserved control capacity and one emergency OFF slot per
+actor keep selection transitions durable.
 
 Results carry actor incarnation, numerical revision and a per-actor projection
 request token. Config/profile/nutrition-source changes supersede that token;
@@ -188,6 +192,9 @@ waiting for the numerical worker; it still pays bounded snapshot/encoding cost.
 `LPIN` schema 3 (reads 1/2; 1 MiB) preserves the pending scalar inbox, its observed
 form origins and optional frozen food samples. Both records have
 length/schema/checksum validation; actor and event limits are enforced on load.
+Schema 2 accepts a 4097th row only when a player record is present. A schema 2
+co-save using this extra slot requires an updated DLL to load it. Existing saves
+within the previous bounds remain readable, including full NPC-only checkpoints.
 An orphan inbox or incomplete new-format pair is rejected.
 
 Legacy player `LPST` SKSE versions 1/2 migrate from their exact 176/192-byte
