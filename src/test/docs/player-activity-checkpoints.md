@@ -161,3 +161,29 @@ finish receipts with the attempt. This requires a separately qualified tool
 composition that supports both the engine hit witness and LP readback. The
 keyed checks measure SKEE storage. Visible deformations require in-game
 captures of the applied body and outfit.
+
+## Original 4b29 receipt chain
+
+For the exact receipt-aware executor, retain the submitted 16-step melee or
+26-step melee plus idle scenario with the initial saved fixture. Supply both
+save pairs and the staged resources alongside the module pins.
+
+```powershell
+python src/test/python/collect_melee_idle.py --run <run-directory> `
+  --scenario <submitted-scenario.json> --fixture <target-weapon-identities.json> `
+  --initial-ess <initial.ess> --initial-skse <initial.skse> `
+  --ess <owned.ess> --skse <owned.skse> --resources <staged-resources> `
+  --devbench <DevBench.dll> --lp-dll <LivingPhysique.dll> `
+  --lp-reader <LivingPhysiqueReadbackSE.dll> --executor-archive <checked-source.zip> `
+  --output <new-capture.json>
+```
+
+The collector ties the original StepReceipts to both LP-reader admissions,
+the matched engine hit's native arm, attack pulse and finish, and the saved
+checkpoint's original file pair and same-process reload. It also verifies
+the native 24-hour waits when present and matches each storage read to its
+original RaceMenu Papyrus value and observer anchors.
+Replay with `compare_observed_activity.py --require-engine-hit`. Add
+`--require-game-waits` for the 26-step scenario. Keep the original attempt
+directory with the generated capture. Visible body changes require their own
+gameplay images.
