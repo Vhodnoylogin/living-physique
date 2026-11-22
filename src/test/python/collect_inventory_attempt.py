@@ -6,12 +6,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from compare_live_meal import require, stationary_scenes, validate_consumption, validate_pair
+from build_checkpoint_steps import APPLE, PLAYER, POTION
+from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
-
-
-APPLE = "0x00064B2E"
-
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -90,38 +87,43 @@ def collect(run, scenario, pairs):
     def reply(name):
         return observations[name]["response"]
 
-    consume_name = "consume-exact-selected-apple"
-    consume = reply(consume_name)
-    validate_consumption(consume, APPLE)
+    def consumption(item_name, item_id, food):
+        name = f"consume-exact-selected-{item_name}"
+        before = f"lp-before-paused-{item_name}"
+        action_id = f"standalone-{item_name}"
+        consume = reply(name)
+        validate_consumption(consume, item_id)
+        action = state["seInventoryActions"][action_id]
+        request = steps[names.index(name)]["args"]["request"]
+        require(request.get("actionId") == action_id and request.get("itemFormId") == item_id and
+                request.get("action") == "inventory-consume-selected" and request.get("skyUi") is True and
+                action.get("status") == "completed" and action.get("inputState") == "acknowledged" and
+                action.get("keyboardNeutral") is True and canonical(action.get("request")) == canonical(request) and
+                canonical(action.get("result")) == canonical(consume), "Missing the acknowledged SkyUI Inventory action")
+        for observed, count in ((consume["beforeObservation"], 1), (consume["afterObservation"], 0)):
+            menu = observed["menu"]
+            item = menu["item"]
+            require(menu.get("open") is True and menu.get("worldPaused") is True and item.get("formId") == item_id and
+                    item.get("ownerFormId") == PLAYER["reference"] and item.get("food") is food and item.get("poison") is False and
+                    type(item.get("count")) is int and item["count"] == count,
+                    f"Native Inventory observation does not match the consumed {item_name} and pause")
+        taps = [(line, row) for line, row in journals[name] if row.get("tool") == "input" and
+                row.get("args", {}).get("action") == "tapUi"]
+        require(len(taps) == 1 and taps[0][1].get("kind") == "tool" and
+                canonical(taps[0][1]["scenarioStep"]) == canonical(accepted_contexts[name]) and
+                observations[before]["line"] < taps[0][0] < observations[name]["line"] and
+                canonical(taps[0][1].get("args")) == canonical(action["input"]) and
+                canonical(taps[0][1].get("result")) == canonical(action["inputReceipt"]) == canonical(consume["inputReceipt"]) and
+                canonical(action["beforeDispatchObservation"]) == canonical(consume["beforeObservation"]),
+                "No unique native UI tap with the original input receipt")
+        return action, taps[0][0]
+
+    action, tap_line = consumption("apple", APPLE, True)
     validate_pair(reply("lp-before-paused-apple"), reply("lp-committed-paused-apple"), APPLE, True, observed_clock=True)
     scenes = [reply(f"scene-{when}-inventory")["scene"] for when in ("before", "after")]
     stationary_scenes(*scenes)
     meal_day = reply("lp-committed-paused-apple")["cached"]["day"]
     require(scenes[0]["daysPassed"] <= meal_day <= scenes[1]["daysPassed"], "Committed meal day is outside the scene clock bracket")
-
-    action = state["seInventoryActions"]["standalone-apple"]
-    action_request = steps[names.index(consume_name)]["args"]["request"]
-    require(action_request.get("actionId") == "standalone-apple" and action_request.get("itemFormId") == APPLE and
-            action_request.get("action") == "inventory-consume-selected" and action_request.get("skyUi") is True and
-            action.get("status") == "completed" and action.get("inputState") == "acknowledged" and
-            action.get("keyboardNeutral") is True and canonical(action.get("request")) == canonical(action_request) and
-            canonical(action.get("result")) == canonical(consume), "Missing the acknowledged SkyUI Inventory action")
-    for observed, count in ((consume["beforeObservation"], 1), (consume["afterObservation"], 0)):
-        menu = observed["menu"]
-        item = menu["item"]
-        require(menu.get("open") is True and menu.get("worldPaused") is True and
-                item.get("formId") == APPLE and item.get("ownerFormId") == "0x00000014" and item.get("food") is True and
-                type(item.get("count")) is int and item["count"] == count,
-                "Native Inventory observation does not match the consumed apple and pause")
-    taps = [(line, row) for line, row in journals[consume_name] if row.get("tool") == "input" and
-            row.get("args", {}).get("action") == "tapUi"]
-    require(len(taps) == 1 and taps[0][1].get("kind") == "tool" and
-            canonical(taps[0][1]["scenarioStep"]) == canonical(accepted_contexts[consume_name]) and
-            observations["lp-before-paused-apple"]["line"] < taps[0][0] < observations[consume_name]["line"] and
-            canonical(taps[0][1].get("args")) == canonical(action["input"]) and
-            canonical(taps[0][1].get("result")) == canonical(action["inputReceipt"]) == canonical(consume["inputReceipt"]) and
-            canonical(action["beforeDispatchObservation"]) == canonical(consume["beforeObservation"]),
-            "No unique native UI tap with the original input receipt")
 
     history = state["ownedLoadHistory"]
     require([load.get("saveTag") for load in history] == ["baseline", "fed"], "Expected only the two ordered owned loads")
@@ -142,9 +144,44 @@ def collect(run, scenario, pairs):
                 f"Missing original same-world journal binding for the {tag} load")
         saves[tag] = {"ess": str(ess), "skse": str(skse), "transition": transition, "line": bound[0][0]}
     require(saves["baseline"]["ess"] != saves["fed"]["ess"], "The A/B evidence must contain two distinct save pairs")
+    report = {"contract": "living_physique.inventory_attempt/1", "runId": run_id, "observations": observations,
+              "nativeUiTapLine": tap_line, "saves": saves}
+    if "consume-exact-selected-potion" in observations:
+        potion_action, potion_tap = consumption("potion", POTION, False)
+        before, after, closed = (reply(label) for label in
+                                 ("lp-before-paused-potion", "lp-after-paused-potion", "lp-after-potion-closed"))
+        validate_pair(before, after, POTION, False)
+        settled = validate_checkpoint(closed, "closed after potion", paused=False)
+        fed = reply("fed-lp-after-morph")
+        validate_checkpoint(fed, "fed restore before potion", paused=False)
+        alchemy = reply("verify-fixture-nonfood-potion-form")["alchemy"]
+        closed_menu = reply("verify-no-potion-after-inventory")["menu"]
+        closed_item = closed_menu["item"]
+        require(alchemy.get("runtimeId") == POTION and alchemy.get("food") is False and alchemy.get("poison") is False and
+                closed_menu.get("open") is False and closed_menu.get("worldPaused") is False and
+                closed_item.get("formId") == POTION and closed_item.get("ownerFormId") == PLAYER["reference"] and
+                type(closed_item.get("count")) is int and closed_item["count"] == 0,
+                "Nonfood control lacks the exact independent form or closed-menu item count")
+        require(potion_action["game"] == action["game"] and
+                potion_action["worldGeneration"] == saves["fed"]["transition"]["worldGeneration"] and
+                observations["fed-lp-after-morph"]["line"] < observations["lp-before-paused-potion"]["line"] < potion_tap <
+                observations["lp-after-paused-potion"]["line"] < observations["lp-after-potion-closed"]["line"] and
+                all(value["session"] == fed["session"] and value["cached"]["incarnation"] == fed["cached"]["incarnation"] and
+                    value["nutritionMode"] == 1 and value["admittedMeals"] == 0 and "lastAdmittedMeal" not in value
+                    for value in (before, after, closed)), "Nonfood control did not stay in the restored actor and food-free session")
+        start, end = before["cached"], after["cached"]
+        require(-1 < start["reserve"] < 1 and start["reserve"] == end["reserve"] and
+                settled["reserve"] <= end["reserve"] + 1e-6 and end["day"] <= settled["day"],
+                "Nonfood control changed reserve in pause or added reserve after closing Inventory")
+        require(all(current <= prior + 1e-12 for current, prior in zip(settled["conditions"], end["conditions"])),
+                "Nonfood control acquired muscle load after closing Inventory")
+        stationary_scenes(*(reply(f"scene-{when}-potion-inventory")["scene"] for when in ("before", "after")))
+        report["nonfoodControl"] = {"itemFormId": POTION, "nativeUiTapLine": potion_tap,
+                                    "reserveBefore": start["reserve"], "reserveWhilePausedAfter": end["reserve"],
+                                    "reserveAfterClose": settled["reserve"], "admittedMealsAfterClose": closed["admittedMeals"]}
     require(all(digest(path) == expected for path, expected in pins.items()), "An original evidence file changed during collection")
-    return {"contract": "living_physique.inventory_attempt/1", "runId": run_id, "observations": observations,
-            "nativeUiTapLine": taps[0][0], "saves": saves, "inputs": {str(path): value for path, value in pins.items()}}
+    report["inputs"] = {str(path): value for path, value in pins.items()}
+    return report
 
 
 def main():

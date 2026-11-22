@@ -2,7 +2,8 @@
 
 Regular tests use a controlled receipt emitter and only this repository. Set
 LP_INVENTORY_453_PACKET to an exact staged packet to additionally exercise its
-unmodified StepReceipt and Session.log producer against all 32 pinned steps.
+unmodified StepReceipt and Session.log producer against the pinned 32 steps and
+the optional 46-step potion control.
 """
 
 from copy import deepcopy
@@ -23,6 +24,9 @@ import collect_inventory_attempt as collector
 HERE = Path(__file__).resolve().parent
 APPLE = "0x00064B2E"
 CONSUME = "consume-exact-selected-apple"
+POTION_CONSUME = "consume-exact-selected-potion"
+CONSUME_ACTIONS = {CONSUME: ("standalone-apple", APPLE, True, 3),
+                   POTION_CONSUME: ("standalone-potion", checkpoints.POTION, False, 5)}
 PRODUCER_PINS = {
     "runner.py": "dea0d215cfc80209b4e3d720919692d5d4d6998234531e13c2f20f272fccc599",
     "scenario_evidence.py": "671384320e35a2223ff3d606766573b3265eb42120320772b5319e126051b158",
@@ -43,10 +47,10 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def declaration():
+def declaration(*, potion=False):
     """Compile this repository's public checkpoint declaration for a test fixture."""
     paused = read(HERE.parent / "fixtures/live-acceptance/paused-standalone-apple.steps.json")
-    semantic = checkpoints.build(paused, None, None, None, 32, prepare=True)
+    semantic = checkpoints.build(paused, None, None, None, 32, prepare=True, potion_category_flag=8 if potion else None)
     steps = []
     for source in semantic:
         if source["operation"] == "player.read":
@@ -76,10 +80,10 @@ def checkpoint(*, paused=False, meals=0):
     return result
 
 
-def menu(count):
+def menu(count, item=APPLE, food=True):
     return {"menu": {"open": True, "worldPaused": True, "pausesGame": True, "sampleId": 12 - count,
-        "selection": {"status": "selected", "formId": APPLE}, "worldCellFormId": "0x00032AE7",
-        "item": {"formId": APPLE, "ownerFormId": "0x00000014", "food": True, "poison": False,
+        "selection": {"status": "selected", "formId": item}, "worldCellFormId": "0x00032AE7",
+        "item": {"formId": item, "ownerFormId": "0x00000014", "food": food, "poison": False,
                  "formType": "ALCH", "count": count}}}
 
 
@@ -119,16 +123,20 @@ class InventoryFixture:
         self.input_receipt = {"contract": {"name": "devbench.input", "version": {"major": 2, "minor": 0}},
             "action": "tapUi", "scancode": 28, "down": edge, "up": {**edge, "released": True}, "stalled": False}
         self.responses = {step["name"]: self.response(step) for step in self.scenario["steps"]}
-        consume = self.responses[CONSUME]
-        request = next(step["args"]["request"] for step in self.scenario["steps"] if step["name"] == CONSUME)
-        self.state["seInventoryActions"] = {"standalone-apple": {"request": request, "status": "completed",
-            "inputState": "acknowledged", "keyboardNeutral": True, "game": self.game, "worldGeneration": 3,
-            "input": self.input, "inputReceipt": self.input_receipt,
-            "beforeDispatchObservation": consume["beforeObservation"], "result": consume}}
+        self.state["seInventoryActions"] = {}
+        for name, (action, _, _, world) in CONSUME_ACTIONS.items():
+            if name not in self.responses:
+                continue
+            consume = self.responses[name]
+            request = next(step["args"]["request"] for step in self.scenario["steps"] if step["name"] == name)
+            self.state["seInventoryActions"][action] = {"request": request, "status": "completed",
+                "inputState": "acknowledged", "keyboardNeutral": True, "game": self.game, "worldGeneration": world,
+                "input": self.input, "inputReceipt": self.input_receipt,
+                "beforeDispatchObservation": consume["beforeObservation"], "result": consume}
         self.journal, self.receipts = [], {}
         for index, step in enumerate(self.scenario["steps"]):
             extras = []
-            if step["name"] == CONSUME:
+            if step["name"] in CONSUME_ACTIONS:
                 extras.append({"kind": "tool", "tool": "input", "args": self.input, "result": self.input_receipt})
             if step["name"] in ("baseline-load", "fed-load"):
                 tag = step["args"]["request"]["saveTag"]
@@ -149,14 +157,18 @@ class InventoryFixture:
             for offset, tag in enumerate(("baseline", "fed"), start=1):
                 if name in (tag + "-lp-restored", tag + "-lp-after-morph"):
                     result["session"], result["cached"]["incarnation"] = 8 + offset, 9 + offset
+            if name in ("lp-before-paused-potion", "lp-after-paused-potion", "lp-after-potion-closed"):
+                result["inventoryOpen"] = result["worldPaused"] = name != "lp-after-potion-closed"
+                result["session"], result["cached"]["incarnation"], result["cached"]["reserve"] = 10, 11, 1 / 42
             return result
         if name.startswith("scene-"):
             return {"world": {"ready": True}, "scene": {"playerLoaded": True, "cell": {"formId": "0x00032AE7"},
                     "position": [0., 0., 0.], "daysPassed": 10.}}
-        if name == CONSUME:
-            return {"gameplay": {"completed": True}, "inventory": {"consumed": True, "itemFormId": APPLE,
+        if name in CONSUME_ACTIONS:
+            _, item, food, _ = CONSUME_ACTIONS[name]
+            return {"gameplay": {"completed": True}, "inventory": {"consumed": True, "itemFormId": item,
                 "beforeCount": 1, "afterCount": 0, "quantityDeltaItems": -1, "open": True, "paused": True,
-                "activation": "skyui-pc-enter"}, "beforeObservation": menu(1), "afterObservation": menu(0),
+                "activation": "skyui-pc-enter"}, "beforeObservation": menu(1, item, food), "afterObservation": menu(0, item, food),
                 "inputReceipt": self.input_receipt}
         for tag in ("baseline", "fed"):
             if name in (tag + "-save", tag + "-owned-pair"):
@@ -212,8 +224,8 @@ class InventoryFixture:
         for row in self.journal:
             if row.get("kind") == "tool" and row.get("tool") == self.scenario["steps"][index]["tool"] and row["scenarioStep"]["index"] == index:
                 row["result"] = deepcopy(response)
-        if name == CONSUME:
-            action = self.state["seInventoryActions"]["standalone-apple"]
+        if name in CONSUME_ACTIONS:
+            action = self.state["seInventoryActions"][CONSUME_ACTIONS[name][0]]
             action["result"] = deepcopy(response)
             action["beforeDispatchObservation"] = deepcopy(response["beforeObservation"])
         self.save()
@@ -259,7 +271,11 @@ def emit_with_pinned_producer(packet, output):
 
     fixture = InventoryFixture(output, scenario, produce)
     report = fixture.collect()
+    extended = declaration(potion=True)
+    scenarios.validate(extended)
+    control = InventoryFixture(output / "potion", extended, produce).collect()
     print(json.dumps({"synthetic": True, "actualGame": False, "observations": len(report["observations"]),
+                      "controlObservations": len(control["observations"]), "nonfoodControl": control["nonfoodControl"],
                       "receiptProducer": PRODUCER_PINS, "scenarioSha256": SCENARIO_SHA}))
 
 
@@ -276,6 +292,51 @@ class InventoryAttemptTests(unittest.TestCase):
         self.assertEqual(set(report["saves"]), {"baseline", "fed"})
         self.assertLess(report["observations"]["lp-before-paused-apple"]["line"], report["nativeUiTapLine"])
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.iterdir() if path.is_file()})
+
+    def test_nonfood_control_after_fed_restore_consumes_once_without_nutrition(self):
+        extended = declaration(potion=True)
+        self.assertEqual(extended["steps"][:32], self.fixture.scenario["steps"])
+        report = InventoryFixture(self.root / "control", extended).collect()
+        proof = report["nonfoodControl"]
+        self.assertEqual(len(report["observations"]), 46)
+        self.assertEqual(proof["itemFormId"], checkpoints.POTION)
+        self.assertGreater(proof["nativeUiTapLine"], report["saves"]["fed"]["line"])
+        self.assertEqual(proof["reserveBefore"], proof["reserveWhilePausedAfter"])
+        self.assertEqual(proof["reserveAfterClose"], 1 / 42)
+        self.assertEqual(proof["admittedMealsAfterClose"], 0)
+
+    def test_nonfood_control_rejects_reserve_credit_and_late_admission(self):
+        fixture = InventoryFixture(self.root / "control", declaration(potion=True))
+        for label, changes, expected in (
+            ("lp-after-paused-potion", {"reserve": 2 / 42}, "changed reserve"),
+            ("lp-after-potion-closed", {"reserve": 2 / 42}, "added reserve"),
+            ("lp-after-potion-closed", {"admittedMeals": 1}, "food-free session"),
+        ):
+            with self.subTest(label=label, changes=changes):
+                original = deepcopy(fixture.responses[label])
+                changed = deepcopy(original)
+                if "reserve" in changes:
+                    changed["cached"].update(changes)
+                else:
+                    changed.update(changes)
+                fixture.replace_response(label, changed)
+                with self.assertRaisesRegex(ValueError, expected):
+                    fixture.collect()
+                fixture.replace_response(label, original)
+
+    def test_nonfood_control_rejects_wrong_classification_or_pre_reload_action(self):
+        fixture = InventoryFixture(self.root / "control", declaration(potion=True))
+        original = deepcopy(fixture.responses[POTION_CONSUME])
+        changed = deepcopy(original)
+        changed["beforeObservation"]["menu"]["item"]["food"] = True
+        fixture.replace_response(POTION_CONSUME, changed)
+        with self.assertRaisesRegex(ValueError, "consumed potion and pause"):
+            fixture.collect()
+        fixture.replace_response(POTION_CONSUME, original)
+        fixture.state["seInventoryActions"]["standalone-potion"]["worldGeneration"] = 3
+        fixture.save()
+        with self.assertRaisesRegex(ValueError, "restored actor and food-free session"):
+            fixture.collect()
 
     def test_accepted_poll_reply_must_match_the_receipts_final_attempt(self):
         path = self.fixture.receipts["lp-before-paused-apple"]
@@ -375,7 +436,7 @@ class InventoryAttemptTests(unittest.TestCase):
                 self.fixture.save()
 
     @unittest.skipUnless(os.environ.get("LP_INVENTORY_453_PACKET"), "optional exact 453bdaf staged producer")
-    def test_exact_staged_stepreceipt_and_production_journal_collect_all_32_steps(self):
+    def test_exact_staged_stepreceipt_and_production_journal_collect_base_and_control(self):
         output = self.root / "real-producer-synthetic-replies"
         command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--emit453",
                    os.environ["LP_INVENTORY_453_PACKET"], str(output)]
@@ -383,6 +444,8 @@ class InventoryAttemptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["observations"], 32)
+        self.assertEqual(report["controlObservations"], 46)
+        self.assertEqual(report["nonfoodControl"]["admittedMealsAfterClose"], 0)
         self.assertTrue(report["synthetic"])
         self.assertFalse(report["actualGame"])
 

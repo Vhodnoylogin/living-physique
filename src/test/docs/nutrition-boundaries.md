@@ -168,6 +168,16 @@ collection report covers the sampled pause and the source of the observations.
 Continuous pause, provenance of the installed profile, decoded co-save state,
 the applied SKEE values and visible geometry each need their own evidence.
 
+The optional `--potion-category-flag` on `build_checkpoint_steps.py` extends
+the observed-clock SkyUI case after the fed reload. Use the flag verified for
+the actual Inventory movie. In the audited SkyUI movie the potion category is
+`8` and Food is `32`. The control adds one `Skyrim.esm:03EADD` potion, confirms
+its nonfood classification, consumes it with one ordinary paused UI input,
+and independently checks item count zero after closing Inventory. The collector
+ties these samples to the fed world and player session. It checks unchanged
+reserve and muscle in pause, zero meal admissions, and no reserve gain at the
+settled closed-menu sample. The report covers only this observation interval.
+
 ### Standalone A/B with the observed calendar
 
 Use `build_checkpoint_steps.py --observed-clock --prepare-apple` with the
