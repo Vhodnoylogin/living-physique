@@ -140,6 +140,37 @@ and fresh cache after load must agree. A/B should retain distinct reserves and
 apple counts. This case has no outstanding work at the checkpoint. Do not claim
 pending-receipt replay from it.
 
+### Standalone A/B with the observed calendar
+
+Use `build_checkpoint_steps.py --observed-clock --prepare-apple` with the
+same `--native`, `--resources`, `--output` and qualified menu selection.
+The observed-clock case starts with a new male HIMBO player and an unre-based
+calendar. Keep the player at rest with no other meals or training. The plan
+records unpaused scenes before opening and after closing Inventory. The scene
+provider uses the game-task queue, so the two in-menu physiology measurements
+still use the paused LP readback and native Inventory UI witness.
+
+Call `compare_live_meal.py --kind food --observed-clock` with the same two
+paused player payloads, `--consume` for the ordinary input result and
+`--scene-before` and `--scene-after` for the raw `scene` objects from their
+unpaused steps. The native replay accounts for the interval from the first
+committed LP day to the food receipt day. The meal day must land between the
+independently observed game days. Endpoint position checks supplement the
+record of continuous stationary behavior. The report gives elapsed reserve
+consumption and the native result for the same interval without a meal.
+
+Verify both owned restores with `compare_save_checkpoint.py`. Keep the usual
+before/save pair/load/after inputs and also supply `--native`, `--resources`,
+`--applied-morph` with the complete successful keyed `world.read` tool row,
+and `--after-morph` with the following LP payload. The inspector reads the
+exact portable state and can fold a saved queue of standalone advances. Other
+pending work requires separate evidence. The comparator checks the restored
+conditions and reserve after the actual elapsed time, and the keyed morph
+against the interval allowed by those observations. Require the fed save to
+retain a distinguishable positive contribution. Keep both `1 → 0` Inventory
+counts, distinct owned file pairs and the actual load transitions with the
+report. The observed-clock path changes neither game time nor Survival values.
+
 ## B. Bethesda Survival read-only sampling
 
 Use two naturally prepared player fixtures with Survival enabled through its

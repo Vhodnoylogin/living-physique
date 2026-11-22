@@ -39,9 +39,13 @@ def player(name, reserve, day, meals):
     checks = equals({"lp.available": True, "lp.ready": True, "lp.hasState": True, "lp.admissionActive": True,
                      "lp.inventoryOpen": False, "lp.worldPaused": False, "lp.nutritionMode": 1,
                      "lp.pendingReceipts": 0, "lp.cached.pendingCommands": 0, "lp.admittedMeals": meals,
-                     "lp.cached.baseFormId": PLAYER["base"], "lp.cached.day": day,
-                     "lp.cached.nutritionDay": day, "lp.cached.conditions": [0] * 6})
-    return step(name, "player.read", checks=checks + near("lp.cached.reserve", reserve), poll=True)
+                     "lp.cached.baseFormId": PLAYER["base"], "lp.cached.conditions": [0] * 6})
+    if day is None:
+        checks += equals({"lp.cached.nutritionSource": 1})
+        checks += [(field, "exists", True) for field in ("lp.cached.day", "lp.cached.nutritionDay", "lp.cached.reserve")]
+    else:
+        checks += equals({"lp.cached.day": day, "lp.cached.nutritionDay": day}) + near("lp.cached.reserve", reserve)
+    return step(name, "player.read", checks=checks, poll=True)
 
 
 def inventory(name, count):
@@ -94,6 +98,8 @@ def saved(tag):
 
 
 def restored(tag, count, day, reserve, morph):
+    morph_check = [("morph.value", "exists", True)] if day is None else near("morph.value", morph)
+    after_morph = [player(f"{tag}-lp-after-morph", reserve, day, 0)] if day is None else []
     return [step(f"{tag}-load", "input.perform", {"action": "load_game", "saveTag": tag,
                  "scope": "owned-disposable-profile"}, timeout=35),
             step(f"{tag}-loaded-lifecycle", "world.read", {"observation": "lifecycle.state", "afterSaveTag": tag},
@@ -103,14 +109,21 @@ def restored(tag, count, day, reserve, morph):
             step(f"{tag}-owned-morph-restored", "world.read", {"quantity": "body-morph-storage", "actor": PLAYER,
                  "morph": MORPH, "key": "LivingPhysique.Morphs"},
                  equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"],
-                         "actor.loaded3D": True}) + near("morph.value", morph), poll=True)]
+                         "actor.loaded3D": True}) + morph_check, poll=True), *after_morph]
 
 
 def build(paused, day, reserve, morph, category_flag=None, *, prepare=False):
     fixture = prepare_apple() if prepare else []
     initial_inventory = [] if prepare else [inventory("baseline-apple-before-save", 1)]
+    menu = meal_menu(paused, category_flag)
+    if day is None:
+        fixture.insert(0, step("verify-male-fixture", "world.read", {"quantity": "actor-base-weight", "actor": PLAYER},
+                               equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"],
+                                       "actor.loaded3D": True, "actor.sex": "male"})))
+        menu = [step("scene-before-inventory", "state.read", checks=equals({"world.ready": True})), *menu,
+                step("scene-after-inventory", "state.read", checks=equals({"world.ready": True}))]
     return [*fixture, player("baseline-lp-before-save", 0, day, 0), *initial_inventory,
-            *saved("baseline"), *meal_menu(paused, category_flag), player("fed-lp-before-save", reserve, day, 1),
+            *saved("baseline"), *menu, player("fed-lp-before-save", reserve, day, 1),
             inventory("fed-apple-before-save", 0), *saved("fed"),
             *restored("baseline", 1, day, 0, 0), *restored("fed", 0, day, reserve, morph)]
 
@@ -119,7 +132,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", type=Path, required=True)
     parser.add_argument("--resources", type=Path, required=True, help="Pinned fixture settings and profiles")
-    parser.add_argument("--day", type=float, required=True, help="Observed frozen fixture day")
+    timing = parser.add_mutually_exclusive_group(required=True)
+    timing.add_argument("--day", type=float, help="Observed frozen fixture day")
+    timing.add_argument("--observed-clock", action="store_true", help="Check actual readback times after running the fixture")
     parser.add_argument("--skyui-category-flag", type=int, help="Observed SkyUI category containing the apple")
     parser.add_argument("--prepare-apple", action="store_true", help="Set one apple in the owned fixture player inventory")
     parser.add_argument("--output", type=Path, required=True)
@@ -132,14 +147,17 @@ def main():
         raise ValueError("This case requires a pinned standalone HIMBO fixture")
     base = {"schema": 1, "config": config, "profile": "himbo"}
     native = [str(args.native.resolve())]
-    initial, describe = exchange(native, [{**base, "op": "initial", "day": args.day}, {**base, "op": "describe"}])
-    fed = exchange(native, [{**base, "op": "feed", "state": initial["state"], "day": args.day,
-                             "portions": describe["nutrition"]["foodPortion"]}])[0]
-    morph = fed["morphs"].get(MORPH, 0)
-    if not morph > EPSILON:
-        raise ValueError("Calibrated case has no measurable LP keyed SKEE change after reload")
+    reserved = morph = None
+    describe, = exchange(native, [{**base, "op": "describe"}])
+    if not args.observed_clock:
+        initial, = exchange(native, [{**base, "op": "initial", "day": args.day}])
+        fed, = exchange(native, [{**base, "op": "feed", "state": initial["state"], "day": args.day,
+                                 "portions": describe["nutrition"]["foodPortion"]}])
+        reserved, morph = fed["nutrition"]["reserve"], fed["morphs"].get(MORPH, 0)
+        if not morph > EPSILON:
+            raise ValueError("Calibrated case has no measurable LP keyed SKEE change after reload")
     paused = read(ROOT / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json")
-    steps = build(paused, args.day, fed["nutrition"]["reserve"], morph, args.skyui_category_flag,
+    steps = build(paused, args.day, reserved, morph, args.skyui_category_flag,
                   prepare=args.prepare_apple)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(steps, indent=2, allow_nan=False) + "\n", encoding="utf-8")

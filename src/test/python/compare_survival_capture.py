@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from compare_live_meal import compare, number, require, validate_checkpoint
+from compare_live_meal import compare, number, require, validate_checkpoint, validate_consumption
 from compare_save_checkpoint import digest
 from live_modes.projection_oracle import f32
 
@@ -35,12 +35,7 @@ def official(value, label):
 def classify_capture(before, after, consume, item, role):
     require(before.get("nutritionMode") == after.get("nutritionMode") == 2,
             "Expected the actual LP Survival mode throughout the capture")
-    inventory = consume.get("inventory", {})
-    require(consume.get("gameplay", {}).get("completed") is True and inventory.get("consumed") is True and
-            inventory.get("itemFormId") == item and inventory.get("open") is True and inventory.get("paused") is True and
-            type(inventory.get("beforeCount")) is int and inventory["beforeCount"] == 1 and
-            type(inventory.get("afterCount")) is int and inventory["afterCount"] == 0,
-            "Missing exact ordinary one-item Inventory action evidence")
+    validate_consumption(consume, item)
     initial = official(before, "before consumption")
     later = official(after, "after consumption")
     require(initial["raw"]["maximum"] == later["raw"]["maximum"] and

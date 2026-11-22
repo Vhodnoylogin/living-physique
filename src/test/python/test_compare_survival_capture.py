@@ -85,6 +85,20 @@ class SurvivalCaptureTests(unittest.TestCase):
             self.assertIn({"field": "menu.item.count", "equals": 1}, steps[2]["assert"])
             self.assertEqual(sum(step["name"] == "consume-exact-selected-apple" for step in steps), 1)
 
+    def test_observed_clock_brackets_inventory_and_the_keyed_restore(self):
+        path = Path(__file__).resolve().parents[3] / "src/test/fixtures/live-acceptance/paused-standalone-apple.steps.json"
+        paused = json.loads(path.read_bytes())
+        steps = build_save(paused, None, None, None, 32, prepare=True)
+        names = [entry["name"] for entry in steps]
+        self.assertLess(names.index("scene-before-inventory"), names.index("inventory-open"))
+        self.assertLess(names.index("inventory-close"), names.index("scene-after-inventory"))
+        for tag in ("baseline", "fed"):
+            self.assertLess(names.index(f"{tag}-lp-restored"), names.index(f"{tag}-owned-morph-restored"))
+            self.assertLess(names.index(f"{tag}-owned-morph-restored"), names.index(f"{tag}-lp-after-morph"))
+        checks = steps[names.index("fed-lp-before-save")]["assert"]
+        self.assertIn({"field": "lp.cached.day", "exists": True}, checks)
+        self.assertIn({"field": "lp.cached.reserve", "exists": True}, checks)
+
     def test_after_close_retains_same_lp_outcome_while_bethesda_may_settle(self):
         _, after, _ = case()
         closed = deepcopy(after)

@@ -49,7 +49,7 @@ def validate_attack(fixture, target, attack):
     return observed
 
 
-def keyed_value(raw, expected, name):
+def observed_keyed_value(raw, name):
     require(isinstance(raw, dict) and raw.get("kind") == "tool" and raw.get("tool") == "platform",
             "Owned morph evidence needs the complete platform tool row, including its original request")
     args = raw.get("args", {})
@@ -62,9 +62,14 @@ def keyed_value(raw, expected, name):
             isinstance(result.get("morph"), dict), "Owned morph provider result is unavailable")
     actor, morph = result["actor"], result["morph"]
     require(actor.get("reference") == PLAYER["reference"] and actor.get("base") == PLAYER["base"] and
-            actor.get("loaded3D") is True and number(morph.get("value"), -1, 1) and
-            abs(morph["value"] - expected) <= 2e-8, "Owned keyed morph differs from native replay")
+            actor.get("loaded3D") is True and number(morph.get("value"), -1, 1), "Owned keyed morph is unavailable")
     return morph["value"]
+
+
+def keyed_value(raw, expected, name):
+    value = observed_keyed_value(raw, name)
+    require(abs(value - expected) <= 2e-8, "Owned keyed morph differs from native replay")
+    return value
 
 
 def compare(fixture, outcomes, captures):

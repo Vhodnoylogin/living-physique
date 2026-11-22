@@ -5,10 +5,9 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-import re
 import subprocess
 
-from compare_live_meal import number, require, validate_checkpoint
+from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
 from compare_save_checkpoint import digest, verify_pair
 from compare_survival_capture import official
 from live_modes.projection_oracle import f32
@@ -60,18 +59,10 @@ def actor_endpoint(saved, observed, label):
 
 
 def check_scene(before, after, from_day, to_day, offset):
+    stationary_scenes(before, after)
     for scene, day in ((before, from_day), (after, to_day)):
-        require(scene.get("playerLoaded") is True and
-                number(scene.get("daysPassed"), 0, math.nextafter(float(2**63), 0.0)) and
-                abs(scene["daysPassed"] + offset - day) <= .0001,
+        require(abs(scene["daysPassed"] + offset - day) <= .0001,
                 "Independent calendar observation differs from the reconciled LP day")
-        pos = scene.get("position")
-        require(isinstance(pos, list) and len(pos) == 3 and all(type(x) in (float, int) and math.isfinite(x) for x in pos),
-                "Independent player position is unavailable")
-    cell = before.get("cell", {}).get("formId")
-    require(isinstance(cell, str) and re.fullmatch(r"0x[0-9A-F]{8}", cell) and cell != "0x00000000" and
-            cell == after.get("cell", {}).get("formId") and math.dist(before["position"], after["position"]) <= 1,
-            "Player moved or changed cell during the passive nutrition interval")
 
 
 def compare(before, after, saved_before, saved_after, scene_before, scene_after, native, config, profile):

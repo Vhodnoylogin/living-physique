@@ -61,10 +61,10 @@ Json survivalSample(const std::optional<lp::SurvivalSample>& sample) {
         {"hunger", sample->hunger}, {"wellFedThreshold", sample->wellFedThreshold}};
 }
 
-Json replayPassivePrefix(const lp::ActorCheckpoint& actor) {
+Json replayPassivePrefix(const lp::ActorCheckpoint& actor, lp::NutritionMode mode) {
     if (!actor.active || !actor.admissionActive || actor.pendingPause || actor.pending.empty() ||
-        !std::ranges::all_of(actor.pending, [](const lp::DeferredCommand& command) {
-            return command.kind == lp::CommandKind::advance && command.nutrition.mode == lp::NutritionMode::survival;
+        !std::ranges::all_of(actor.pending, [mode](const lp::DeferredCommand& command) {
+            return command.kind == lp::CommandKind::advance && command.nutrition.mode == mode;
         })) return nullptr;
 
     // Use the same worker, rules and recorded queue as the DLL. Nothing is
@@ -148,7 +148,8 @@ Json inspect(Bytes data, bool playerReplay) {
             {"pendingCommands", actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value())}};
         if (playerReplay && actor.id == 0x14) {
             row["playerReplay"] = {{"state", lp::encode(actor.state)}, {"heldSurvival", survivalSample(actor.observation)},
-                {"pendingAdvances", replayPassivePrefix(actor)}};
+                {"pendingAdvances", replayPassivePrefix(actor, lp::NutritionMode::survival)},
+                {"pendingStandaloneAdvances", replayPassivePrefix(actor, lp::NutritionMode::standalone)}};
         }
         rows.push_back(std::move(row));
     }

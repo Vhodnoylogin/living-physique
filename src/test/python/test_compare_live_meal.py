@@ -62,6 +62,22 @@ class ReadbackTests(unittest.TestCase):
             validate_pair(before, after, potion, False)
         self.assertIsNone(validate_pair(before, before, potion, False))
 
+    def test_observed_clock_accounts_for_lag_only_on_the_standalone_food_path(self):
+        before, after = observations()
+        for payload in (before, after):
+            payload["nutritionMode"] = 1
+        after["cached"].update(day=10.001, nutritionDay=10.001)
+        after["lastAdmittedMeal"]["day"] = 10.001
+        self.assertEqual(validate_pair(before, after, APPLE, True, observed_clock=True),
+                         after["lastAdmittedMeal"]["survival"])
+        with self.assertRaisesRegex(ValueError, "calendar"):
+            validate_pair(before, after, APPLE, True)
+        after["lastAdmittedMeal"]["day"] = 10.
+        with self.assertRaisesRegex(ValueError, "committed day"):
+            validate_pair(before, after, APPLE, True, observed_clock=True)
+        with self.assertRaisesRegex(ValueError, "requires standalone food"):
+            validate_pair(before, before, APPLE, False, observed_clock=True)
+
 
 if __name__ == "__main__":
     unittest.main()
