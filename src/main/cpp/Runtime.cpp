@@ -393,7 +393,7 @@ struct Runtime::Impl {
         const MovementFrame frame{{position.x, position.y, position.z}, cellId, motionEpoch,
             actor->IsOnMount(), actorState->IsSwimming(), actorState->IsSprinting(),
             actor->IsSneaking(), actor->IsRunning(),
-            actor->IsMoving() && !actor->IsInMidair() && !actor->IsInKillMove()};
+            actor->IsMoving(), actor->IsInMidair() || actor->IsInKillMove()};
         // Commit the capture baseline alongside its wall-clock sample only after
         // numerical admission returns; an allocation exception retains both.
         auto movement = view->movement;

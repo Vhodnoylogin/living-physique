@@ -98,6 +98,27 @@ void movementCaptureTransitions() {
         check(lp::movementActivity(capture.observe(frame, interval * 2), interval).empty(),
             "Reload inside stall limit does not credit the offscreen interval");
         check(next(100) == "walk", "Exercise resumes on the next complete loaded interval");
+
+        capture.reset(); frame.position = {}; frame.running = true; frame.locomoting = true;
+        check(next(0).empty(), "Safe frame establishes grounded movement baseline");
+        frame.excludedMotion = true;
+        check(next(100).empty(), "Entering airborne or kill-move motion grants no exercise");
+        check(next(100).empty(), "Successive excluded motion frames grant no exercise");
+        frame.excludedMotion = false;
+        check(next(100).empty(), "Leaving airborne or kill-move motion does not credit its displacement as running");
+        check(next(100) == "run", "Running resumes on the next complete safe interval");
+
+        capture.reset(); frame.position = {}; frame.running = false; frame.swimming = true;
+        frame.excludedMotion = true;
+        check(next(0).empty(), "Excluded water-entry frame establishes movement baseline");
+        frame.excludedMotion = false;
+        check(next(100).empty(), "First swimming frame does not credit preceding excluded motion");
+        check(next(100) == "swim", "Swimming resumes on the next complete safe interval");
+
+        frame.swimming = false; frame.locomoting = false;
+        check(next(0).empty(), "Safe stationary frame grants no exercise after swimming");
+        frame.locomoting = true;
+        check(next(100) == "walk", "Safe stationary-to-walking start remains admitted after excluded motion");
     }
 }
 }

@@ -29,12 +29,13 @@ struct MovementFrame {
     std::uint32_t cell{};
     std::uint64_t epoch{};
     bool mounted{}, swimming{}, sprinting{}, sneaking{}, running{}, locomoting{};
+    bool excludedMotion{}; // Airborne or kill-move frame; distinct from standing still.
 };
 class MovementCapture final {
 public:
     MovementSample observe(const MovementFrame& frame, double seconds) noexcept {
         MovementSample sample{seconds, 0, false, false, frame.mounted, frame.swimming,
-            frame.sprinting, frame.sneaking, frame.running, frame.locomoting};
+            frame.sprinting, frame.sneaking, frame.running, frame.locomoting && !frame.excludedMotion};
         if (previous_) {
             const auto dx = frame.position.x - previous_->position.x;
             const auto dy = frame.position.y - previous_->position.y;
@@ -44,6 +45,9 @@ public:
             // A dismount does not turn the preceding mounted interval into
             // exercise. The first on-foot frame establishes the new baseline.
             sample.mounted = frame.mounted || previous_->mounted;
+            // Neither endpoint may attribute airborne/kill-move displacement
+            // to exercise. A stationary safe frame can still start walking.
+            sample.locomoting = sample.locomoting && !previous_->excludedMotion;
         }
         previous_ = frame;
         return sample;

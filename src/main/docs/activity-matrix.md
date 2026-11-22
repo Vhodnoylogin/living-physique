@@ -49,7 +49,10 @@ be added to JSON; doing so does not create an engine detector for them.
   flags apply, the classifier selects swimming, sprinting, sneaking, running,
   then walking in that order. Standing still in sneak mode grants no load.
 - Movement rejects paused/menu observations, mounts, falling/kill-move motion,
-  different cells, loading stalls and excessive displacement. The sampler is a
+  different cells, loading stalls and excessive displacement. Either endpoint
+  being mounted, airborne or in a kill move rejects the interval; movement
+  resumes after a complete safe interval. Standing still does not invalidate
+  the next walking interval. The sampler is a
   heuristic: small scripted movement in the same cell during genuine locomotion
   cannot always be distinguished from travel. VR room-scale motion without the
   engine locomotion state is not automatically credited as running.

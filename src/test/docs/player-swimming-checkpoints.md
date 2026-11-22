@@ -57,7 +57,8 @@ At the shipped one-second player tick, each LP sample can credit up to
 three real seconds, must have moved at least five game units, and rejects
 movement faster than 1,200 units per second. Admission also requires the
 same cell and epoch, valid locomotion and an unpaused, unmounted actor.
-The game adapter excludes airborne and kill-move movement. Water entry,
+The game adapter excludes intervals with either endpoint airborne or in a kill
+move; the next complete safe interval can train swimming. Water entry,
 turns, menu transitions and capture lag can change credited seconds.
 An observation at the beginning or end of a possible sample spans an
 interval, so account for uncertainty in the bracket. Use zero as the lower
