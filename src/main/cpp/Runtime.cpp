@@ -97,8 +97,7 @@ struct Runtime::Impl {
     struct View {
         std::uint32_t handle{}, baseId{};
         bool companion{}, desired{}, force{true};
-        std::optional<RE::NiPoint3> position;
-        RE::FormID cell{};
+        MovementCapture movement;
         const RE::NiAVObject* root{}; // comparison token only, game thread
         const RE::NiAVObject* clearedRoot{};
         std::string profile;
@@ -107,7 +106,6 @@ struct Runtime::Impl {
         std::uint64_t resultToken{};
         bool projectedNutrition{};
         ObservationOrigin receiptOrigin{}; // Safe game-task witness; callback threads only copy/invalidate it.
-        std::uint64_t motionEpoch{};
         Clock::time_point observed{}, applied{};
     };
     struct OpaqueRecord { std::uint32_t type{}, version{}; std::vector<std::uint8_t> bytes; };
@@ -249,7 +247,7 @@ struct Runtime::Impl {
             return; // a refused resume has not changed eligibility or its clock
         }
         view.desired = active;
-        view.position.reset();
+        view.movement.reset();
         view.force = true;
         if (policy == ActorEligibility::excluded) applications.put({id, std::nullopt});
     }
@@ -354,23 +352,20 @@ struct Runtime::Impl {
         const auto position = actor->GetPosition();
         const auto* cell = actor->GetParentCell();
         const auto cellId = cell ? cell->GetFormID() : 0;
-        if (view->position && view->motionEpoch == motionEpoch) {
-            const auto delta = position - *view->position;
-            const MovementSample sample{seconds, std::sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z),
-                cellId && cellId == view->cell, false, actor->IsOnMount(), actor->IsSwimming(),
-                actor->IsSprinting(), actor->IsSneaking(), actor->IsRunning(),
-                actor->IsMoving() && !actor->IsInMidair() && !actor->IsInKillMove()};
-            const auto name = movementActivity(sample, interval);
-            if (const auto it = config->settings.activities.find(name); !name.empty() && it != config->settings.activities.end()) {
-                command.kind = CommandKind::activity;
-                command.units = seconds;
-                command.activity = it->second;
-            }
+        const MovementFrame frame{{position.x, position.y, position.z}, cellId, motionEpoch,
+            actor->IsOnMount(), actor->IsSwimming(), actor->IsSprinting(), actor->IsSneaking(), actor->IsRunning(),
+            actor->IsMoving() && !actor->IsInMidair() && !actor->IsInKillMove()};
+        // Commit the capture baseline alongside its wall-clock sample only after
+        // numerical admission returns; an allocation exception retains both.
+        auto movement = view->movement;
+        const auto name = movementActivity(movement.observe(frame, seconds), interval);
+        if (const auto it = config->settings.activities.find(name); !name.empty() && it != config->settings.activities.end()) {
+            command.kind = CommandKind::activity;
+            command.units = seconds;
+            command.activity = it->second;
         }
         if (!calculation.enqueue(id, command, delay())) warnBackpressure();
-        view->position = position;
-        view->motionEpoch = motionEpoch;
-        view->cell = cellId;
+        view->movement = movement;
         view->observed = now;
         project(id, *view, actor, command.sample);
     }
@@ -553,7 +548,7 @@ struct Runtime::Impl {
         ++configToken;
         for (auto& [id, view] : views) {
             view.receiptOrigin = {}; // New configuration needs a safe collection witness.
-            view.force = true; view.position.reset(); view.resultToken = 0;
+            view.force = true; view.movement.reset(); view.resultToken = 0;
             if (const auto state = calculation.state(id)) view.desired = state->active;
             if (!view.desired) applications.put({id, std::nullopt});
         }

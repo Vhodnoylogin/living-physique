@@ -52,6 +52,42 @@ void rejected(const auto& change) {
     try { (void)lp::loadConfiguration(f.path); } catch (const std::exception&) { failed = true; }
     check(failed, "Invalid config must be rejected");
 }
+void movementCaptureTransitions() {
+    // The runtime shares this stateful capture path across the player,
+    // companions and incidental NPCs; only their observation interval differs.
+    for (const auto interval : {1.0, 15.0}) {
+        lp::MovementCapture capture;
+        lp::MovementFrame frame{{0, 0, 0}, 1, 0, true, false, false, false, true, true};
+        const auto next = [&](float distance) {
+            frame.position.x += distance;
+            return lp::movementActivity(capture.observe(frame, interval), interval);
+        };
+        check(next(0).empty(), "First mounted frame establishes capture baseline");
+        frame.mounted = false;
+        check(next(300).empty(), "Mounted-to-foot interval is not running exercise");
+        check(next(100) == "run", "Later on-foot running resumes after dismount baseline");
+
+        capture.reset(); frame.position = {}; frame.running = false; frame.locomoting = false;
+        check(next(0).empty(), "First stationary on-foot frame establishes baseline");
+        frame.locomoting = true;
+        check(next(100) == "walk", "Ordinary stationary-to-walking start remains admitted");
+        frame.mounted = true;
+        check(next(300).empty(), "Foot-to-mounted interval is not walking exercise");
+        frame.mounted = false;
+        check(next(300).empty(), "Foot-mounted-foot sequence does not credit mounted displacement");
+        check(next(100) == "walk", "Walking resumes on next complete on-foot interval");
+
+        frame.cell = 2;
+        check(next(100).empty(), "Cell transition invalidates captured movement interval");
+        check(next(100) == "walk", "Movement resumes after cell baseline");
+        ++frame.epoch;
+        check(next(100).empty(), "Pause or clock epoch invalidates captured movement interval");
+        check(next(100) == "walk", "Movement resumes after epoch baseline");
+        capture.reset();
+        check(next(100).empty(), "Selection or configuration reset invalidates movement history");
+        check(next(100) == "walk", "Movement resumes after explicit reset baseline");
+    }
+}
 }
 int main() {
     try {
@@ -169,6 +205,7 @@ int main() {
         check(lp::combatActivity(false, true, false, true, false) == "powerAttack", "Power melee hit");
         check(lp::combatActivity(false, false, true, false, false) == "melee", "Unarmed hit");
         check(lp::combatActivity(false, false, false, false, false).empty(), "Spell hits excluded");
+        movementCaptureTransitions();
         std::cout << "Configuration, distributed profiles and movement-admission checks passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
