@@ -20,13 +20,14 @@ def number(value, minimum, maximum):
     return type(value) in (float, int) and minimum <= value <= maximum
 
 
-def validate_checkpoint(value, label, paused):
+def validate_checkpoint(value, label, paused, *, inventory_open=None, pending_commands=0):
     require(isinstance(value, dict) and value.get("contract") == "living_physique.actor_readback" and
             type(value.get("schemaVersion")) is int and value["schemaVersion"] == 1 and
             value.get("actorFormId") == "0x00000014", f"{label}: unavailable exact player readback")
     require(all(value.get(flag) is True for flag in ("available", "ready", "hasState", "admissionActive")),
             f"{label}: committed LP player state unavailable")
-    require(value.get("inventoryOpen") is paused and value.get("worldPaused") is paused,
+    expected_inventory = paused if inventory_open is None else inventory_open
+    require(value.get("inventoryOpen") is expected_inventory and value.get("worldPaused") is paused,
             f"{label}: expected consistent Inventory and world pause state")
     cached = value.get("cached", {})
     require(isinstance(cached, dict), f"{label}: missing cached physiology")
@@ -38,8 +39,8 @@ def validate_checkpoint(value, label, paused):
             re.fullmatch(r"0x[0-9A-F]{8}", cached["baseFormId"]) and cached["baseFormId"] != "0x00000000",
             f"{label}: invalid actor base")
     require(type(value.get("pendingReceipts")) is int and value["pendingReceipts"] == 0 and
-            type(cached.get("pendingCommands")) is int and cached["pendingCommands"] == 0,
-            f"{label}: pending work remains")
+            type(cached.get("pendingCommands")) is int and cached["pendingCommands"] == pending_commands,
+            f"{label}: unexpected pending work")
     require(type(value.get("nutritionMode")) is int and value["nutritionMode"] in {1, 2},
             f"{label}: scenario requires standalone or Survival mode")
     conditions = cached.get("conditions")

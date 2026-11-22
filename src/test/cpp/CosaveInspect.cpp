@@ -2,13 +2,16 @@
 #include "living_physique/Observation.hpp"
 #include "living_physique/SessionClock.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <bit>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 using Json = nlohmann::json;
@@ -52,7 +55,37 @@ std::map<std::uint32_t, Record> lpRecords(Bytes data, std::uint32_t count) {
     return records;
 }
 
-Json inspect(Bytes data) {
+Json survivalSample(const std::optional<lp::SurvivalSample>& sample) {
+    if (!sample) return nullptr;
+    return {{"available", sample->available}, {"enabled", sample->enabled}, {"modeKnown", sample->modeKnown},
+        {"hunger", sample->hunger}, {"wellFedThreshold", sample->wellFedThreshold}};
+}
+
+Json replayPassivePrefix(const lp::ActorCheckpoint& actor) {
+    if (!actor.active || !actor.admissionActive || actor.pendingPause || actor.pending.empty() ||
+        !std::ranges::all_of(actor.pending, [](const lp::DeferredCommand& command) {
+            return command.kind == lp::CommandKind::advance && command.nutrition.mode == lp::NutritionMode::survival;
+        })) return nullptr;
+
+    // Use the same worker, rules and recorded queue as the DLL. Nothing is
+    // submitted to Skyrim, and this replay uses a copy of just the player row.
+    lp::Deferred replay;
+    lp::DeferredCheckpoint input;
+    input.actors.push_back(actor);
+    require(replay.restore(input) && replay.waitIdle(std::chrono::seconds(5)), "Could not replay saved player advances");
+    const auto result = replay.snapshot();
+    const auto& last = result.actors.at(0);
+    require(last.active && last.admissionActive && last.pending.empty() && !last.pendingPause &&
+        last.committedSequence - actor.committedSequence == actor.pending.size(), "Passive replay left unresolved commands");
+
+    auto commands = Json::array();
+    for (const auto& command : actor.pending)
+        commands.push_back({{"day", command.day}, {"survival", survivalSample(command.sample)}});
+    return {{"commands", std::move(commands)}, {"state", lp::encode(last.state)},
+        {"heldSurvival", survivalSample(last.observation)}};
+}
+
+Json inspect(Bytes data, bool playerReplay) {
     require(u32(data) == fourcc('S', 'K', 'S', 'E') && u32(data) == 1, "Expected SKSE co-save format 1");
     const auto skse = u32(data), runtime = u32(data), plugins = u32(data);
     std::optional<std::map<std::uint32_t, Record>> records;
@@ -109,10 +142,15 @@ Json inspect(Bytes data) {
         auto regions = Json::array();
         for (const auto& region : actor.state.regions)
             regions.push_back({{"condition", region.condition}, {"lastActiveDay", region.lastActiveDay}, {"dailyLoad", region.dailyLoad}});
-        rows.push_back({{"id", actor.id}, {"baseId", actor.baseId}, {"day", actor.state.day}, {"regions", std::move(regions)},
+        Json row{{"id", actor.id}, {"baseId", actor.baseId}, {"day", actor.state.day}, {"regions", std::move(regions)},
             {"reserve", actor.state.nutrition.reserve}, {"nutritionDay", actor.state.nutrition.day},
             {"active", actor.active}, {"admissionActive", actor.admissionActive}, {"committedSequence", actor.committedSequence},
-            {"pendingCommands", actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value())}});
+            {"pendingCommands", actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value())}};
+        if (playerReplay && actor.id == 0x14) {
+            row["playerReplay"] = {{"state", lp::encode(actor.state)}, {"heldSurvival", survivalSample(actor.observation)},
+                {"pendingAdvances", replayPassivePrefix(actor)}};
+        }
+        rows.push_back(std::move(row));
     }
     return {{"contract", "living_physique.cosave_inspection"}, {"schemaVersion", 1},
         {"skseVersion", skse}, {"runtimeVersion", runtime}, {"actorFormat", deferred ? "LPDF" : "LPST"},
@@ -123,7 +161,8 @@ Json inspect(Bytes data) {
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "Usage: living-physique-cosave-inspect <co-save.skse>");
+        const bool playerReplay = argc == 3 && std::string_view(argv[2]) == "--player-replay";
+        require(argc == 2 || playerReplay, "Usage: living-physique-cosave-inspect <co-save.skse> [--player-replay]");
         const auto path = std::filesystem::path(argv[1]);
         require(std::filesystem::is_regular_file(path), "Expected a regular SKSE co-save file");
         std::ifstream stream(path, std::ios::binary | std::ios::ate);
@@ -133,7 +172,7 @@ int main(int argc, char** argv) {
         stream.seekg(0);
         require(bool(stream.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) &&
             stream.peek() == std::ifstream::traits_type::eof(), "Could not read the complete co-save");
-        std::cout << inspect(data).dump(2) << '\n';
+        std::cout << inspect(data, playerReplay).dump(2) << '\n';
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

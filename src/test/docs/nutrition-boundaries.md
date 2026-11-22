@@ -170,6 +170,52 @@ reserve depletion with the held observed hunger sample through the actual native
 calculation. A sleep/travel gap does not prove reconstructed hunger history.
 Exercise expenditure and muscle conditions remain independently checked.
 
+### Passive advance with paired co-saves
+
+For this phase, let the calendar advance normally. Capture two owned save pairs
+in the same game session, without loading between them. At each endpoint retain
+the `readSurvivalGlobals` player payload and an independent scene observation with
+`daysPassed`, `position`, `cell.formId` and `playerLoaded`. Keep Inventory closed
+and record the actual pause status. Record the ordinary elapsed-time action and
+continuous stationary behavior independently. Endpoint position alone cannot
+rule out intervening movement. Keep the actor above the reserve floor so the
+case can discriminate different hunger samples.
+Keep the runner's attempt, process, world-generation and installed-loadout
+evidence with the capture. LP's session and incarnation counters are local to
+the running game process. A matching pair of counters and owned save hashes
+does not establish common process identity or the installed configuration.
+
+Pass these captures to `src/test/python/compare_passive_survival.py` with
+`--captures`, `--inspector`, `--native`, `--resources`, `--profile` and `--output`.
+The capture file has `before` and `after` entries, each with `ess`, `skse`,
+`saveReceipt`, `player` and `scene`. Receipt hashes must match both files. Relative
+save paths are resolved from the capture file. Pin the Workbench and resources
+to the installed candidate. The co-save inspector's `--player-replay` option
+returns the full encoded player state and the stored hunger sample.
+
+- For `exact-saved-advance-prefix`, save A must contain pending Survival advance
+  commands only. Compare its independent calendar to the last recorded command
+  day, since the saved numerical state still lags that day. Save B must contain
+  exactly that many additional committed commands and no pending player work.
+  The inspector uses the native deferred worker to replay the saved commands
+  and the comparator checks every byte of the resulting state. Replay duration
+  measures the time covered by the commands. Retain a pre-queue observation or
+  ordinary elapsed-time action receipt to witness the full interval in game.
+- For `consistent-with-one-passive-advance`, both saves must be settled and
+  exactly one command must have committed between them. Its kind is absent from
+  the co-save, so the result shows numerical consistency with a passive advance.
+  Compare against the earlier stored sample and retain the counterfactual using
+  the outgoing sample. If both predictions give the same reserve within `1e-6`,
+  this interval does not distinguish which sample was used. A larger unknown
+  sequence needs stronger evidence.
+
+Normal polling can enqueue multiple advances and may commit work while menus
+are paused. Keep only captures whose queue and independent observations agree.
+The report gives projection values computed from the outgoing sample. Actual
+SKEE application and visual changes require separate game observations. Synthetic
+co-saves exercise these tools and historical disabled Survival co-saves exercise
+format compatibility.
+
 ## C. Admission pressure and form provenance
 
 Offline production inbox/core tests cover first hungry/fed/unavailable/disabled/
