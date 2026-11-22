@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from compare_live_meal import number, require
+from swim_fenced_hold import FENCED_REVISION, collect_hold
 
 
 PROVIDER = "autotest_se_locomotion"
@@ -74,6 +75,14 @@ def collect(manifest_path):
             re.fullmatch(r"[0-9a-f]{40}", producer["revision"]), "An exact producer revision is required")
     # The archive is a declared source/package pin, not proof of deployment.
     archive_pin = spec["producerArchive"]
+    workout_mode = spec.get("workoutMode", "independent-series")
+    require(workout_mode in ("independent-series", "fenced-hold"), "Unsupported movement workout mode")
+    fenced = workout_mode == "fenced-hold"
+    if fenced:
+        require(producer["revision"] == FENCED_REVISION, "Fenced hold requires the reviewed producer contract")
+        devbench = pinned("devbenchDll", structured=False)
+        require(same(state["configuration"]["se_motion"], {"devbenchSha256": sha256(devbench).hexdigest(),
+                    "locomotionSha256": sha256(dll).hexdigest()}), "Fenced hold module pins differ from the original configuration")
     pinned("producerArchive", structured=False)
     require(type(state.get("id")) is str and state["id"] and state.get("gameEdition") == "se" and
             same(state.get("scenario"), scenario) and state.get("scenarioHash") == spec["scenario"]["sha256"],
@@ -102,14 +111,14 @@ def collect(manifest_path):
     journal = [(index+1, decode(line.encode("utf-8"))) for index, line in enumerate(lines)]
     retained = {}
 
-    def original_row(matches, description):
-        candidates = [(index, row) for index, row in journal if matches(row)]
+    def original_row(matches, description, *, start=0, stop=len(journal)+1):
+        candidates = [(index, row) for index, row in journal if start < index < stop and matches(row)]
         require(len(candidates) == 1, "Expected one original " + description)
         index, row = candidates[0]
         retained[index] = {"line": index, "originalLine": lines[index-1], "row": row}
         return index, row
 
-    chronology, artifacts = [], {}
+    chronology, artifacts, positions = [], {}, {}
     series_rows = []
     common_identity = None
     common_provider = None
@@ -118,9 +127,86 @@ def collect(manifest_path):
     previous_returned = -1
     previous_sample_row = -1
 
+    def validate_sample(raw, cursor, wire, raw_at, world_generation, intent_at, returned_at):
+        nonlocal common_identity, previous_cursor, previous_sample_row
+        native = raw["sample"]
+        player, cell = raw["player"], raw["cell"]
+        require(raw.get("schemaVersion") == 2 and type(raw.get("schemaVersion")) is int and
+                raw.get("contract") == "owned-snapshot-v2" and raw.get("provider") == PROVIDER and
+                raw.get("providerVersion") == VERSION and raw.get("protocol") == "player-locomotion/1" and
+                raw.get("edition") == "se" and raw.get("runtimeVersion") == "1.7.104.0" and
+                raw.get("units") == "skyrim_engine_units" and
+                all(raw.get(key) is True for key in ("ok", "available", "readOnly")) and
+                raw["process"].get("identityAvailable") is True and
+                type(raw["process"].get("pid")) is int and raw["process"]["pid"] == game["pid"] and
+                type(raw["process"].get("createdFileTime100ns")) is int and raw["process"]["createdFileTime100ns"] == game["birth"],
+                "Native locomotion reply has the wrong protocol, availability or process")
+        require(player.get("formId") == "0x00000014" and player.get("baseFormId") == "0x00000007" and
+                player.get("loaded3D") is True and integer(player.get("runtimeHandle")) and
+                type(player.get("position")) is list and len(player["position"]) == 3 and
+                all(number(value, -1e8, 1e8) for value in player["position"]) and
+                type(cell.get("formId")) is str and re.fullmatch(r"0x[0-9A-F]{8}", cell["formId"]) and
+                cell["formId"] != "0x00000000" and type(cell.get("worldspaceFormId")) is str and
+                re.fullmatch(r"0x[0-9A-F]{8}", cell["worldspaceFormId"]) and
+                all(raw["ui"].get(key) is False for key in ("paused", "blockingMenu", "freezeTime")) and
+                all(type(raw["locomotion"].get(key)) is bool for key in ("swimming", "moving")),
+                "Unavailable player, changed scene, nonfinite position or blocked/frozen sample")
+        current_identity = (world_generation, player["runtimeHandle"], cell["formId"], cell["worldspaceFormId"])
+        if common_identity is None: common_identity = current_identity
+        require(current_identity == common_identity, "Movement actor handle, owned world, cell or worldspace changed")
+        require(integer(native.get("sequence")) and integer(native.get("lifecycleEpoch"), 0) and
+                type(raw.get("lifecycleEpoch")) is int and raw["lifecycleEpoch"] == native["lifecycleEpoch"] and
+                integer(native.get("producerMonotonicNs")) and native.get("clock") == "steady_clock" and
+                native.get("phase") == "skse_main_thread_task" and
+                type(native.get("requestNonce")) is str and re.fullmatch(r"[0-9a-f]{32}", native["requestNonce"]),
+                "Missing native sample phase, epoch, clock or nonce")
+        expected_cursor = {"game": game, "session": f'{game["pid"]}:{game["birth"]}',
+                           "worldGeneration": world_generation, "sequence": native["sequence"],
+                           "epoch": native["lifecycleEpoch"], "clock": native["producerMonotonicNs"], "clockId": native["clock"]}
+        require(same(cursor, expected_cursor) and native["requestNonce"] not in nonces, "Replayed or mismatched sample cursor/nonce")
+        if previous_cursor is not None:
+            require(cursor["epoch"] == previous_cursor["epoch"] and cursor["sequence"] > previous_cursor["sequence"] and
+                    cursor["clock"] > previous_cursor["clock"], "Reordered sample or changed lifecycle epoch")
+        previous_cursor = cursor
+        nonces.add(native["requestNonce"])
+        require(set(wire) == {"kind", "action", "timeoutMs", "requestNonce"} and wire["kind"] == PROVIDER and
+                wire["action"] == "snapshot" and type(wire["timeoutMs"]) is int and 100 <= wire["timeoutMs"] <= 3000 and
+                wire["requestNonce"] == native["requestNonce"] and max(intent_at, previous_sample_row) < raw_at < returned_at,
+                "Raw inspect request/result is outside its owned invocation")
+        previous_sample_row = raw_at
+
     for label in ("outerBefore", "workout", "outerAfter"):
         wrapper = pinned(label, 4*1024*1024)
         artifacts[label] = wrapper
+        if label == "workout" and fenced:
+            index = spec[label].get("stepIndex")
+            require(integer(index, 0) and index < len(scenario["steps"]), "Fenced workout must name its original main step")
+            step = scenario["steps"][index]
+            checks = [check for check in state["checks"] if check.get("name") == step["name"]]
+            require(step.get("assert") and len(checks) == 1 and checks[0].get("result") == "passed" and
+                    same(checks[0].get("observation"), wrapper), "Fenced workout was not an asserted completed original step")
+            phase_rows = [(line, row) for line, row in journal if row.get("kind") == "phase"]
+            starts = [line for line, row in phase_rows if row.get("name") == "scenario: " + step["name"]]
+            require(len(starts) == 1 and previous_returned < starts[0], "Fenced workout must follow the outer-before phase")
+            begin = starts[0]
+            end = next((line for line, _ in phase_rows if line > begin), len(journal)+1)
+            admission = state["seMotionCapability"]["observer"]
+            require(same(admission["module"], common_provider["module"]) and
+                    admission["inputSchemaSha256"] == common_provider["inputSchemaSha256"] and
+                    same(admission["epoch"], previous_cursor["epoch"]) and admission["session"] == previous_cursor["session"] and
+                    same(state["ownedWorldGeneration"], previous_cursor["worldGeneration"]),
+                    "Fenced samples use a different original native observer")
+
+            def workout_row(matches, description, *, start=begin, stop=end):
+                return original_row(matches, description, start=max(start, begin), stop=min(stop, end))
+
+            def workout_sample(raw, cursor, wire, raw_at):
+                validate_sample(raw, cursor, wire, raw_at, state["ownedWorldGeneration"], begin, end)
+
+            series_rows, previous_returned = collect_hold(state, step, wrapper, workout_sample, workout_row, same=same, integer=integer)
+            chronology.append(index)
+            positions[label] = {"stepIndex": index, "resultLine": previous_returned}
+            continue
         evidence = wrapper["evidence"]
         step_id = evidence["step"]
         require(step_id.get("section") == "steps" and integer(step_id.get("index"), 0), "Expected an original main-scenario step")
@@ -173,6 +259,7 @@ def collect(manifest_path):
         require(previous_returned < intent_at < returned_at, "Locomotion windows overlap or are reordered")
         previous_returned = returned_at
         chronology.append(index)
+        positions[label] = {"stepIndex": index, "resultLine": returned_at}
         if label == "workout":
             sampling, series = args["sampling"], wrapper["result"]
             require(type(sampling.get("samples")) is int and 2 <= sampling["samples"] <= 64 and
@@ -187,54 +274,11 @@ def collect(manifest_path):
         accepted_positions = []
         for ordinal, sample_row in enumerate(rows, 1):
             raw, cursor = sample_row["result"], sample_row["sample"]
-            native = raw["sample"]
-            player, cell = raw["player"], raw["cell"]
-            require(raw.get("schemaVersion") == 2 and type(raw.get("schemaVersion")) is int and
-                    raw.get("contract") == "owned-snapshot-v2" and raw.get("provider") == PROVIDER and
-                    raw.get("providerVersion") == VERSION and raw.get("protocol") == "player-locomotion/1" and
-                    raw.get("edition") == "se" and raw.get("runtimeVersion") == "1.7.104.0" and
-                    raw.get("units") == "skyrim_engine_units" and
-                    all(raw.get(key) is True for key in ("ok", "available", "readOnly")) and
-                    raw["process"].get("identityAvailable") is True and
-                    type(raw["process"].get("pid")) is int and raw["process"]["pid"] == game["pid"] and
-                    type(raw["process"].get("createdFileTime100ns")) is int and raw["process"]["createdFileTime100ns"] == game["birth"],
-                    "Native locomotion reply has the wrong protocol, availability or process")
-            require(player.get("formId") == "0x00000014" and player.get("baseFormId") == "0x00000007" and
-                    player.get("loaded3D") is True and integer(player.get("runtimeHandle")) and
-                    type(player.get("position")) is list and len(player["position"]) == 3 and
-                    all(number(value, -1e8, 1e8) for value in player["position"]) and
-                    type(cell.get("formId")) is str and re.fullmatch(r"0x[0-9A-F]{8}", cell["formId"]) and
-                    cell["formId"] != "0x00000000" and type(cell.get("worldspaceFormId")) is str and
-                    re.fullmatch(r"0x[0-9A-F]{8}", cell["worldspaceFormId"]) and
-                    all(raw["ui"].get(key) is False for key in ("paused", "blockingMenu", "freezeTime")) and
-                    all(type(raw["locomotion"].get(key)) is bool for key in ("swimming", "moving")),
-                    "Unavailable player, changed scene, nonfinite position or blocked/frozen sample")
-            current_identity = (evidence["worldGeneration"], player["runtimeHandle"], cell["formId"], cell["worldspaceFormId"])
-            if common_identity is None: common_identity = current_identity
-            require(current_identity == common_identity, "Movement actor handle, owned world, cell or worldspace changed")
-            require(integer(native.get("sequence")) and integer(native.get("lifecycleEpoch"), 0) and
-                    type(raw.get("lifecycleEpoch")) is int and raw["lifecycleEpoch"] == native["lifecycleEpoch"] and
-                    integer(native.get("producerMonotonicNs")) and native.get("clock") == "steady_clock" and
-                    native.get("phase") == "skse_main_thread_task" and
-                    type(native.get("requestNonce")) is str and re.fullmatch(r"[0-9a-f]{32}", native["requestNonce"]),
-                    "Missing native sample phase, epoch, clock or nonce")
-            expected_cursor = {"game": game, "session": f'{game["pid"]}:{game["birth"]}',
-                               "worldGeneration": evidence["worldGeneration"], "sequence": native["sequence"],
-                               "epoch": native["lifecycleEpoch"], "clock": native["producerMonotonicNs"], "clockId": native["clock"]}
-            require(same(cursor, expected_cursor) and native["requestNonce"] not in nonces, "Replayed or mismatched sample cursor/nonce")
-            if previous_cursor is not None:
-                require(cursor["epoch"] == previous_cursor["epoch"] and cursor["sequence"] > previous_cursor["sequence"] and
-                        cursor["clock"] > previous_cursor["clock"], "Reordered sample or changed lifecycle epoch")
-            previous_cursor = cursor
-            nonces.add(native["requestNonce"])
             raw_at, tool = original_row(lambda row: row.get("kind") == "tool" and row.get("tool") == "inspect" and
-                                       row.get("args", {}).get("requestNonce") == native["requestNonce"], "nonce-bound raw inspect reply")
-            wire = tool["args"]
-            require(set(wire) == {"kind", "action", "timeoutMs", "requestNonce"} and wire["kind"] == PROVIDER and
-                    wire["action"] == "snapshot" and type(wire["timeoutMs"]) is int and 100 <= wire["timeoutMs"] <= 3000 and
-                    same(tool.get("result"), raw) and max(intent_at, previous_sample_row) < raw_at < returned_at,
-                    "Raw inspect request/result is outside its owned invocation")
-            previous_sample_row = raw_at
+                                       row.get("args", {}).get("requestNonce") == raw["sample"]["requestNonce"], "nonce-bound raw inspect reply")
+            require(same(tool.get("result"), raw), "Raw inspect reply differs from the original")
+            validate_sample(raw, cursor, tool["args"], raw_at, evidence["worldGeneration"], intent_at, returned_at)
+            native = raw["sample"]
             if label == "workout":
                 require(integer(sample_row.get("requestedAtMonotonicNs")) and integer(sample_row.get("receivedAtMonotonicNs")) and
                         sample_row["receivedAtMonotonicNs"] >= sample_row["requestedAtMonotonicNs"], "Invalid host sample bracket")
@@ -254,10 +298,11 @@ def collect(manifest_path):
     require(chronology == sorted(set(chronology)), "Outer snapshots do not enclose the workout step")
     clocks = [row["sample"]["clock"] for row in series_rows]
     gaps = [end-start for start, end in zip(clocks, clocks[1:])]
-    series = artifacts["workout"]["result"]
-    require(type(series.get("producerSpanNs")) is int and series["producerSpanNs"] == clocks[-1]-clocks[0] and
-            type(series.get("maximumProducerGapNs")) is int and series["maximumProducerGapNs"] == max(gaps) and max(gaps)/1e9 <= gap_limit,
-            "Reported series cadence differs or exceeds the declared nearby-sample gap")
+    if not fenced:
+        series = artifacts["workout"]["result"]
+        require(same(series.get("producerSpanNs"), clocks[-1]-clocks[0]) and same(series.get("maximumProducerGapNs"), max(gaps)),
+                "Reported series cadence differs from the native samples")
+    require(max(gaps)/1e9 <= gap_limit, "Native series exceeds the declared nearby-sample gap")
     positives = []
     for index, (left, right) in enumerate(zip(series_rows, series_rows[1:])):
         require(left["receivedAtMonotonicNs"] <= right["requestedAtMonotonicNs"], "Overlapping/reordered host requests")
@@ -277,7 +322,8 @@ def collect(manifest_path):
     require(number(maximum, math.nextafter(0., math.inf), 86400), "Outer observation opportunity exceeds the supported bound")
     require(all(sha256(Path(path).read_bytes()).hexdigest() == value for path, value in inputs.items()),
             "A pinned original changed during movement collection")
-    return {"schemaVersion": 1, "pass": True, "metadataContractBasis": METADATA_BASIS,
+    return {"schemaVersion": 1, "pass": True, "metadataContractBasis": FENCED_REVISION if fenced else METADATA_BASIS,
+            "workoutMode": workout_mode, "checkpointPositions": positions,
             "producerRevision": producer["revision"], "producerArchive": archive_pin,
             "runId": state["id"], "game": game, "worldGeneration": common_identity[0],
             "actor": {"reference": "0x00000014", "base": "0x00000007", "runtimeHandle": common_identity[1]},
@@ -289,7 +335,7 @@ def collect(manifest_path):
             "uninterruptedSwimmingProven": False, "activityDeliveryProven": False, "gameQualified": False,
             "limits": ["Positive samples establish observations, not a positive minimum admitted duration",
                        "Outer snapshots must enclose the complete LP before/after cache and save interval; retain that run evidence",
-                       "No mount/airborne/kill-move, ordinary input, calendar, save-state or fixture qualification",
+                       "No mount/airborne/kill-move, uninterrupted input, calendar, save-state or fixture qualification",
                        "Producer times and host times are separate clock domains; no offset is assumed",
                        "Declared package/module pins and unsigned recorded custody do not prove deployment or authentic execution"]}
 

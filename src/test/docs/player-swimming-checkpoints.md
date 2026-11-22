@@ -169,6 +169,22 @@ linking check to the movement collector. It accepts one pinned run's original
 artifacts and produces a capture for the unchanged native swimming comparator.
 It performs no input, fixture creation, deployment or game launch.
 
+For the SE fenced executor at `17a30fbb8eec605722aefeb9c12588fc66ff89e7`,
+set `workoutMode` to `fenced-hold` in the movement manifest. Add a `devbenchDll`
+file pin and the `stepIndex` of the original platform `move-hold` to the
+`workout` pin. Retain the direct step JSON and the two unchanged outer snapshots.
+The workout must ask for `locomotion: "swimming"` in a fixture where the player
+can first remain stationary and afloat, move during the hold and settle after
+release. The dry QASmoke qualification route has a different locomotion mode.
+
+The collector checks the original completed attempt, matching input edges for
+one key and generation, the raw lease status before and after each native
+swimming sample, the reported horizontal streak and the verified neutral
+keyboard before the stationary samples. The earlier standalone sample-series
+manifest remains supported. Both routes use the observed outer snapshots to
+bound the opportunity. The requested hold duration gives no minimum admitted
+LP time, and observed samples alone cannot establish uninterrupted swimming.
+
 Its manifest has `schemaVersion:1` and a `movementManifest` file pin pointing
 to the collection manifest above. The following eight fields each contain
 `{path:"...",sha256:"...",stepIndex:<original main-scenario index>}`:

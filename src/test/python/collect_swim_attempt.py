@@ -76,17 +76,12 @@ def collect(manifest_path):
         return start, end
 
     for label in ("outerBefore", "workout", "outerAfter"):
-        wrapper = movement["artifacts"][label]
-        step_id = wrapper["evidence"]["step"]
-        index = step_id["index"]
+        checkpoint_position = movement["checkpointPositions"][label]
+        index = checkpoint_position["stepIndex"]
+        result_line = checkpoint_position["resultLine"]
         start, end = phase(scenario["steps"][index])
-        # The movement collector already checked the original intent, every raw
-        # reply, acceptance markers and return. Require their phase membership too.
-        relevant = [entry for entry in movement["originalJournalRows"] if
-                    entry["row"].get("kind") == "test-extension-returned" and
-                    same(entry["row"].get("evidence"), wrapper["evidence"])]
-        require(len(relevant) == 1 and start < relevant[0]["line"] < end, "Movement result escaped its original phase")
-        positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": relevant[0]["line"], "phaseEnd": end}
+        require(start < result_line < end, "Movement result escaped its original phase")
+        positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": result_line, "phaseEnd": end}
 
     for label in ("sceneBefore", "beforePlayer", "beforeSave", "sceneSwimStart",
                   "sceneSwimEnd", "afterSave", "afterPlayer", "sceneAfter"):
