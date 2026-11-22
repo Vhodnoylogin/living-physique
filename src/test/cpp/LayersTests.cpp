@@ -126,6 +126,27 @@ void defaultsAndFrozenEndpoints() {
             butt->nutritionAbove = -.30;
             butt->nutritionBelow = .15;
             lp::compileProfile(expected);
+        } else if (expected.id == "cbbe") {
+            // Preserve the older reference and apply only the NeverNude calibration.
+            const auto rule = [&expected](std::string_view name) -> lp::MorphRule& {
+                const auto found = std::ranges::find(expected.morphs, name, &lp::MorphRule::name);
+                check(found != expected.morphs.end(), "Frozen CBBE calibration output");
+                return *found;
+            };
+            rule("Thighs").maximum = .28;
+            auto& butt = rule("Butt");
+            butt.maximum = .94;
+            butt.nutritionAbove = .64;
+            auto& legsThin = rule("LegsThin");
+            legsThin.minimum = -.20;
+            legsThin.nutritionAbove = -.20;
+            for (auto name : {"ChubbyLegs", "ChubbyButt"}) {
+                rule(name).maximum = 0;
+                rule(name).nutritionAbove = 0;
+            }
+            expected.morphs.push_back(lp::MorphRule{
+                .name = "SlimThighs", .minimum = -.18, .maximum = 0, .nutritionAbove = -.18});
+            lp::compileProfile(expected);
         }
         check(p.schemaVersion == 2 && p.projection && p.athleticResponse == lp::Response::signedSmoothstep &&
               p.nutritionResponse == lp::Response::signedSmoothstep, "Every shipped layer explicitly chooses S");

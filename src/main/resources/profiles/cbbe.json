@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "id": "cbbe",
-  "description": "CBBE 2.0.3 whole-body regional mass, torso/back thickness and glute tone with independent fat/lean reserve morphs. Arms has inverse polarity; Thighs is capped at 0.60 for combined fat/muscle safety. Back provides shape thickness, not a dedicated muscle-detail target. Static high-weight Morphbench calibration; game and outfits remain unqualified. Two overlaid signedSmoothstep matrices; endpoint coefficients remain provisional.",
+  "description": "CBBE 2.0.3 whole-body regional mass, torso and back thickness, and glute tone. Arms has inverse polarity. Thighs growth is capped at 0.28. Positive reserve adds leg and glute volume through inverse LegsThin, inverse SlimThighs and Butt. Checked on standard and NeverNude meshes in static Morphbench geometry.",
   "supported": true,
   "outputs": [
     {"name": "Arms", "minimum": -1.3, "maximum": 0.75},
@@ -9,20 +9,21 @@
     {"name": "MuscleArms", "minimum": -0.18, "maximum": 1.0},
     {"name": "MusclePecs", "minimum": -0.12, "maximum": 0.45},
     {"name": "MuscleAbs", "minimum": -0.035, "maximum": 0.45},
-    {"name": "Thighs", "minimum": -0.6, "maximum": 0.6},
+    {"name": "Thighs", "minimum": -0.6, "maximum": 0.28},
     {"name": "CalfSize", "minimum": -0.75, "maximum": 0.95},
     {"name": "MuscleLegs", "minimum": -0.16, "maximum": 0.85},
     {"name": "BigTorso", "minimum": -0.52, "maximum": 0.61},
     {"name": "MuscleButt", "minimum": -0.25, "maximum": 1.0},
-    {"name": "Butt", "minimum": -0.2, "maximum": 0.3},
+    {"name": "Butt", "minimum": -0.2, "maximum": 0.94},
     {"name": "Back", "minimum": -0.2, "maximum": 0.35},
     {"name": "ChubbyArms", "minimum": -0.45, "maximum": 0.55},
-    {"name": "ChubbyLegs", "minimum": -0.2, "maximum": 0.15},
+    {"name": "ChubbyLegs", "minimum": -0.2, "maximum": 0},
     {"name": "ChubbyWaist", "minimum": -0.45, "maximum": 0.8},
-    {"name": "ChubbyButt", "minimum": -0.35, "maximum": 0.5},
+    {"name": "ChubbyButt", "minimum": -0.35, "maximum": 0},
     {"name": "Belly", "minimum": -0.35, "maximum": 0.75},
-    {"name": "LegsThin", "minimum": 0, "maximum": 0.45},
-    {"name": "RibsProminance", "minimum": 0, "maximum": 0.4}
+    {"name": "LegsThin", "minimum": -0.2, "maximum": 0.45},
+    {"name": "RibsProminance", "minimum": 0, "maximum": 0.4},
+    {"name": "SlimThighs", "minimum": -0.18, "maximum": 0}
   ],
   "matrices": {
     "athletic": {
@@ -48,12 +49,14 @@
         {"output": "CalfSize", "below": {"reserve": -0.2}},
         {"output": "BigTorso", "above": {"reserve": 0.1}, "below": {"reserve": -0.22}},
         {"output": "ChubbyArms", "above": {"reserve": 0.55}, "below": {"reserve": -0.45}},
-        {"output": "ChubbyLegs", "above": {"reserve": 0.15}, "below": {"reserve": -0.2}},
+        {"output": "ChubbyLegs", "below": {"reserve": -0.2}},
         {"output": "ChubbyWaist", "above": {"reserve": 0.8}, "below": {"reserve": -0.45}},
-        {"output": "ChubbyButt", "above": {"reserve": 0.5}, "below": {"reserve": -0.35}},
+        {"output": "ChubbyButt", "below": {"reserve": -0.35}},
         {"output": "Belly", "above": {"reserve": 0.75}, "below": {"reserve": -0.35}},
-        {"output": "LegsThin", "below": {"reserve": 0.45}},
-        {"output": "RibsProminance", "below": {"reserve": 0.4}}
+        {"output": "LegsThin", "above": {"reserve": -0.2}, "below": {"reserve": 0.45}},
+        {"output": "RibsProminance", "below": {"reserve": 0.4}},
+        {"output": "Butt", "above": {"reserve": 0.64}},
+        {"output": "SlimThighs", "above": {"reserve": -0.18}}
       ]
     }
   }

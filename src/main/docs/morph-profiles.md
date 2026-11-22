@@ -78,10 +78,12 @@ range isolation showed reversals starting around 0.65. HIMBO uses larger
 `ArmsBicepsBack`, forearm and deltoid contributions to retain visible arm growth.
 The combined torso/fat revision reduces this single biceps target further to
 0.20 because its overlap with torso volume and fat could reverse armpit triangles.
-CBBE `Thighs` was capped at 0.75 after a 1.00 trial folded local triangles; its
-combined fat/muscle limit is now 0.60. 3BA
-uses 0.50 because its internal shape showed reversals in the 0.80 trial. These
-are family-specific geometry constraints, not a universal safe slider range.
+CBBE `Thighs` growth is limited to 0.28. The NeverNude `Panty` centre strip
+crossed its centreline at larger combined training and reserve inputs. The
+revised limit preserves the measured day-21 athletic morph values. CBBE still
+uses `MuscleLegs`, `CalfSize`, `MuscleButt` and `Butt` for leg and glute growth.
+3BA uses a `Thighs` limit of 0.50 after its internal geometry showed reversals
+at 0.80.
 
 BHUNP deliberately excludes the broad `Arms`, `Thighs`, `Legs` and `CalfSize`
 targets. In the inspected NeverNude output they move a wrist or ankle cut ring,
@@ -94,7 +96,8 @@ profile correction; the third-party mesh/TRI assets are not modified.
 | Family | Surplus reserve | Negative reserve |
 | --- | --- | --- |
 | HIMBO | Restrained `Chubby`, regional `TorsoBellyChub`, `TorsoWaistSize`, `LegsChubby`, `TorsoMassSmooth`, `BellySmooth` | `Lean` |
-| CBBE / 3BA | `ChubbyArms`, bounded `ChubbyLegs`, `ChubbyWaist`, `ChubbyButt`, `Belly`, restrained `BigTorso` | Reverse regional fat, `LegsThin`, restrained `RibsProminance`, calf and torso reduction |
+| CBBE | `ChubbyArms`, inverse `LegsThin` and `SlimThighs`, `ChubbyWaist`, `Butt`, `Belly`, restrained `BigTorso` | Reverse regional fat, `LegsThin`, restrained `RibsProminance`, calf and torso reduction |
+| 3BA | `ChubbyArms`, bounded `ChubbyLegs`, `ChubbyWaist`, `ChubbyButt`, `Belly`, restrained `BigTorso` | Reverse regional fat, `LegsThin`, restrained `RibsProminance`, calf and torso reduction |
 | BHUNP | `ChubbyArms`, `ChubbyWaist`, `Belly`, restrained `BigTorso`, `ThighThicker`, `Butt` | Reverse regional fat/volume, `LegsThin`, restrained `RibsProminance`, soleus and torso reduction |
 
 Nutritional coefficients are body-shape tuning rather than a calorie or medical
@@ -109,8 +112,11 @@ Positive waist coefficients are family-specific: CBBE 0.80, 3BA 0.55 and BHUNP
 accessory triangles and were rejected. HIMBO's global `Chubby` is limited to
 0.10, with most extra reserve assigned to belly/waist softness and thigh fat;
 larger global fat overlapped the upper arm. `LegsChubby` is capped at 0.30 after
-an isolated 0.60 trial reversed triangles. CBBE/3BA reserve leg-fat limits are
-0.15/0.10 to retain room for trained thighs.
+an isolated 0.60 trial reversed triangles. CBBE uses `LegsThin` down to -0.20,
+`SlimThighs` down to -0.18 and adds up to 0.64 of `Butt` from positive reserve.
+These targets reproduce the earlier distribution across calves, thighs and
+glutes while avoiding the folds seen with positive `ChubbyLegs` and `ChubbyButt`
+on NeverNude. The 3BA reserve leg-fat limit is 0.10.
 
 BHUNP additionally excludes `ChubbyLegs`: at +0.50 it separates 52 exactly
 coincident internal pelvic groups by up to 0.02210 game units. `ChubbyButt` also
