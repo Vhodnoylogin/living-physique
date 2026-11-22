@@ -88,6 +88,15 @@ menu/fixture startup remains preparation. Required subject checks are food credi
 potion/equipment rejection, no muscle/movement credit, single consumption and
 state persistence. Menu state/item identity are separately declared fixture checks.
 
+The [paused apple step fragment](../fixtures/live-acceptance/paused-standalone-apple.steps.json)
+begins with a prepared, paused, stationary player who has one selected apple
+and zero admitted meals in this session. The four checkpoints cover the active
+menu phase. Use the first LP read as its factual subject checkpoint and pass the
+two LP payloads to `compare_live_meal.py`. Attach verified preparation, applied
+morph, delayed control and save/load phases before claiming the full scenario.
+This fragment has no fixture pin, install identity, provider mapping or launch
+authority and should never be submitted as a standalone order.
+
 ## B. Bethesda Survival read-only sampling
 
 Use two naturally prepared player fixtures with Survival enabled through its

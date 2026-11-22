@@ -1,0 +1,72 @@
+[
+  {
+    "name": "lp-before-paused-apple",
+    "operation": "world.read",
+    "parameters": {"request": {"actorFormId": "0x00000014"}},
+    "timeout": 15,
+    "poll": true,
+    "assert": [
+      {"field": "lp.available", "equals": true},
+      {"field": "lp.ready", "equals": true},
+      {"field": "lp.hasState", "equals": true},
+      {"field": "lp.admissionActive", "equals": true},
+      {"field": "lp.inventoryOpen", "equals": true},
+      {"field": "lp.worldPaused", "equals": true},
+      {"field": "lp.nutritionMode", "equals": 1},
+      {"field": "lp.pendingReceipts", "equals": 0},
+      {"field": "lp.cached.pendingCommands", "equals": 0},
+      {"field": "lp.admittedMeals", "equals": 0}
+    ]
+  },
+  {
+    "name": "apple-selected-while-paused",
+    "operation": "menu.read",
+    "parameters": {"request": {"menu": "InventoryMenu", "inventorySelection": true, "itemFormId": "0x00064B2E"}},
+    "timeout": 5,
+    "assert": [
+      {"field": "menu.open", "equals": true},
+      {"field": "menu.worldPaused", "equals": true},
+      {"field": "menu.selection.formId", "equals": "0x00064B2E"},
+      {"field": "menu.item.formId", "equals": "0x00064B2E"},
+      {"field": "menu.item.ownerFormId", "equals": "0x00000014"},
+      {"field": "menu.item.food", "equals": true},
+      {"field": "menu.item.count", "equals": 1}
+    ]
+  },
+  {
+    "name": "consume-exact-selected-apple",
+    "operation": "input.perform",
+    "parameters": {"request": {"domain": "se-gameplay", "action": "inventory-consume-selected",
+      "actionId": "standalone-apple", "itemFormId": "0x00064B2E"}},
+    "timeout": 12,
+    "assert": [
+      {"field": "gameplay.completed", "equals": true},
+      {"field": "inventory.consumed", "equals": true},
+      {"field": "inventory.itemFormId", "equals": "0x00064B2E"},
+      {"field": "inventory.beforeCount", "equals": 1},
+      {"field": "inventory.afterCount", "equals": 0},
+      {"field": "inventory.open", "equals": true},
+      {"field": "inventory.paused", "equals": true}
+    ]
+  },
+  {
+    "name": "lp-committed-paused-apple",
+    "operation": "world.read",
+    "parameters": {"request": {"actorFormId": "0x00000014"}},
+    "timeout": 15,
+    "poll": true,
+    "assert": [
+      {"field": "lp.available", "equals": true},
+      {"field": "lp.ready", "equals": true},
+      {"field": "lp.hasState", "equals": true},
+      {"field": "lp.admissionActive", "equals": true},
+      {"field": "lp.inventoryOpen", "equals": true},
+      {"field": "lp.worldPaused", "equals": true},
+      {"field": "lp.nutritionMode", "equals": 1},
+      {"field": "lp.pendingReceipts", "equals": 0},
+      {"field": "lp.cached.pendingCommands", "equals": 0},
+      {"field": "lp.admittedMeals", "equals": 1},
+      {"field": "lp.lastAdmittedMeal.foodFormId", "equals": "0x00064B2E"}
+    ]
+  }
+]
