@@ -93,6 +93,75 @@ identity, lifecycle and independent action witnesses. This signature
 supports attribution to swimming when the fixture excludes other activity
 and the action itself is independently witnessed.
 
+### Collecting the independent SE locomotion series
+
+`../python/collect_swim_movement.py` checks the recorded
+`player-locomotion/1` artifacts from Autotest's `autotest.se-locomotion`
+1.0.0 export. Its metadata basis is executor commit
+`9e15b60e01e909488eff1122867eb7a7ca4910df`. Pin the exact producer archive,
+observer DLL and manifest used by the attempt. The standalone observer's
+read-only registration and dry walking, stationary floating and moving afloat
+still require qualification. It does not install providers or issue input.
+
+Place one standalone locomotion snapshot before the complete LP starting
+cache/save sequence, the bounded workout series inside the action window,
+and another standalone snapshot after the settled final cache/save sequence.
+Use three separately named main-scenario steps; their literal names are free.
+The series may contain stationary endpoints, but at least one adjacent pair
+must independently report both swimming and moving, with at least five game
+units of horizontal displacement and a spatial speed no greater than 1,200 units
+per producer second. Every selected sample must show a loaded player, unpaused/nonblocking
+UI and no freeze-time flag, with one process, owned world, native lifecycle
+epoch, player handle, cell and worldspace throughout. Keep other actions and
+configuration changes out of the comparison interval.
+
+The collection manifest uses `schemaVersion:1`,
+`producer:{revision:"<exact 40-character commit>"}`, and an explicit
+`maximumProducerGapSeconds`. Each of these remaining fields is an original
+file pin, `{path:"...",sha256:"<exact lowercase SHA-256>"}`:
+
+- `runState`: the retained `state.json`, including the executed scenario,
+  completed checks, extension plan and attempt records.
+- `scenario` and `journal`: the original scenario file and `steps.jsonl`.
+- `observerManifest`, `observerDll` and `producerArchive`: the exact selected
+  locomotion manifest, DLL and executor archive.
+- `settings`: the LP `settings.json` active throughout this interval.
+- `outerBefore`, `workout` and `outerAfter`: the original successful
+  `step-NNN.json` artifacts for the three observation steps.
+
+Paths resolve from that manifest. The collector matches each step's original
+arguments, completed check, intent and return; each native result must match
+one original raw inspect request/reply with its unique request nonce. Workout
+samples also need their original series acceptance markers. It retains the
+selected original journal lines and step artifacts in the checked evidence,
+and rechecks all file hashes before publication. Missing, partial, duplicated,
+replayed, reordered or changed observations cannot produce a movement envelope.
+The gap policy applies to actual producer times between workout samples and
+must be 0.2–5 seconds, no greater than three configured LP ticks. Nominal
+sampling cadence is not a duration measurement.
+
+```text
+python src/test/python/collect_swim_movement.py --manifest <collection.json> --evidence-output <checked-movement.json> --movement-output <movement.json>
+```
+
+Both output paths must be new. Assign the resulting four-field `movement.json`
+object to the swimming capture's `movement` field. It pins the checked evidence
+using an absolute path, so the existing `compare_swimming_capture.py` interface
+is unchanged. Its lower bound is always zero. Its conservative upper bound is
+the elapsed producer time between the two outer snapshots plus
+`3 * settings.tickSeconds`, allowing for a first admitted sampler segment that
+crossed the left edge. Host request clocks and producer clocks are kept
+separate. No scheduled duration or continuous-swimming estimate is substituted.
+
+The original run must independently establish that the chosen LP cache and
+owned save endpoints lie inside those outer observations. This collector does
+not select or validate the LP endpoint rows, saves, calendar or action delivery;
+retain that linking evidence with the later swimming comparison. The provider
+also has no mount, airborne or kill-move fields. Sparse positive observations
+therefore establish no positive minimum eligible duration, uninterrupted swim,
+visible result or game qualification. The actual admitted seconds still come
+from the six uncapped saved LP loads and the native replay.
+
 ### Optional positive-reserve expenditure evidence
 
 Add `--positive-reserve` to require positive reserve strictly below 1 in the
