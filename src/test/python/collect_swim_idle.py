@@ -43,7 +43,7 @@ def verify_bootstrap(state, rows, ess, skse):
             "Original fixture load does not identify the pinned pair or owned process")
     for path, extension, magic in ((ess, "ess", b"TESV_SAVEGAME"), (skse, "skse", b"SKSE")):
         require(path.name == f"{fixture['saveStem']}.{extension}" and digest(path) == fixture[extension + "Sha256"],
-                "Dry fixture bytes do not match the original loaded pair")
+                "Fixture bytes do not match the original loaded pair")
         with path.open("rb") as stream:
             require(stream.read(len(magic)) == magic, "Invalid pinned " + extension + " header")
     require(transition.get("mode") == "fixture" and transition.get("completed") is True and
@@ -65,8 +65,20 @@ def verify_bootstrap(state, rows, ess, skse):
     require(load < skipped < ready and transition["scene"]["cell"]["editorId"] == cell and
             readiness["scene"]["cell"] == transition["scene"]["cell"] and
             not any(row.get("tool") == "console" for line, row in rows if load < line <= ready),
-            "Pinned dry fixture was replaced by a cell transfer")
+            "Pinned fixture was replaced by a cell transfer")
     return transition["scene"]["cell"]["formId"]
+
+
+def verify_executor(run, state, archive, original):
+    require(sha256(original(archive, 16 * 1024 * 1024)).hexdigest() == EXECUTOR_ARCHIVE_SHA256,
+            "Expected the reviewed 4b29 executor archive")
+    with ZipFile(archive) as package:
+        require(package.comment.decode() == RECEIPT_REVISION, "Executor archive has the wrong source revision")
+        source = {Path(name).name: sha256(package.read(name)).hexdigest() for name in package.namelist()
+                  if name.startswith("skyrim_autotest/") and name.count("/") == 1 and Path(name).suffix in {".py", ".h", ".json"}}
+    require(same(state.get("executorHashes"), source) and
+            all(sha256(original(run / "executor-source" / name)).hexdigest() == value for name, value in source.items()),
+            "Original attempt differs from the exact reviewed executor source")
 
 
 def collect(run, ess, skse, modules, observer, executor_archive):
@@ -80,14 +92,7 @@ def collect(run, ess, skse, modules, observer, executor_archive):
         return data
 
     state = decode(original(run / "state.json", 32 * 1024 * 1024))
-    require(inputs[str(executor_archive)] == EXECUTOR_ARCHIVE_SHA256, "Expected the reviewed 4b29 executor archive")
-    with ZipFile(executor_archive) as package:
-        require(package.comment.decode() == RECEIPT_REVISION, "Executor archive has the wrong source revision")
-        source = {Path(name).name: sha256(package.read(name)).hexdigest() for name in package.namelist()
-                  if name.startswith("skyrim_autotest/") and name.count("/") == 1 and Path(name).suffix in {".py", ".h", ".json"}}
-    require(same(state.get("executorHashes"), source) and
-            all(sha256(original(run / "executor-source" / name)).hexdigest() == value for name, value in source.items()),
-            "Original attempt differs from the exact reviewed executor source")
+    verify_executor(run, state, executor_archive, original)
     scenario = state["scenario"]
     require(state.get("gameEdition") == "se" and same(scenario, build(scenario["cell"], scenario["fixture"], scenario["fixtureDay"])),
             "Original attempt does not match the exact stock dry-idle scenario")

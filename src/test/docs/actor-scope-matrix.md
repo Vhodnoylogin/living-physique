@@ -86,3 +86,33 @@ responses. A detached SKEE number carries no ownership information. Verify the
 case receipt, installation and lifecycle separately. A zero readback confirms
 the numeric value for the requested key. Strict absence of the key requires a
 separate qualified key-enumeration check.
+
+## Verify original Autotest SE attempts
+
+Add `cellEditorId` and `fixture` with `saveStem`, `essSha256` and
+`skseSha256` to the workload descriptor. Generate the eight runnable
+declarations with `--receipt-scenarios`. Each case gets
+`workload.scenario.json` using the standalone `living_physique_actor_v1`
+reader. Stage that case's settings alongside the packaged profiles. Use the
+same neutral saved fixture for every case. Keep this quiet cell within the
+first game-day grace interval and use the qualified route through Polygon.
+
+After an owned run, collect against the original source save pair and the
+archive and module files corresponding to the executed toolchain.
+
+```powershell
+python src/test/python/collect_actor_scope_attempt.py --run <own-run-dir> `
+  --scenario <workload.scenario.json> --fixture <descriptor.json> `
+  --ess <fixture.ess> --skse <fixture.skse> `
+  --resources <stock-packaged-resources> --settings <case-settings.json> `
+  --case scope-010 --native <workbench.exe> --devbench <devbench.dll> `
+  --lp-dll <LivingPhysique.dll> --lp-reader <LivingPhysiqueReadbackSE.dll> `
+  --executor-archive <checked-source.zip> --output <new-report.json>
+```
+
+The collector checks the fixture-load records, executor source pins, exact LP
+reader admission, staged resource hashes, fresh startup log, and final accepted
+step receipts. For each morph read it checks the owned key against the
+original Papyrus return value and native observer anchors. Preserve the
+original attempt directory, including `evidence`, alongside the report.
+Capture visible body changes separately to verify mesh deformation.

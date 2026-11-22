@@ -49,19 +49,19 @@ def validate_attack(fixture, target, attack):
     return observed
 
 
-def observed_keyed_value(raw, name):
+def observed_keyed_value(raw, name, identity=PLAYER):
     require(isinstance(raw, dict) and raw.get("kind") == "tool" and raw.get("tool") == "platform",
             "Owned morph evidence needs the complete platform tool row, including its original request")
     args = raw.get("args", {})
     require(isinstance(args, dict) and args.get("operation") == "world.read" and
-            args.get("request") == {"quantity": "body-morph-storage", "actor": PLAYER,
+            args.get("request") == {"quantity": "body-morph-storage", "actor": identity,
                                     "morph": name, "key": "LivingPhysique.Morphs"},
             "Owned morph evidence requested a different quantity, actor, morph or ownership key")
     result = raw.get("result", {})
     require(isinstance(result, dict) and isinstance(result.get("actor"), dict) and
             isinstance(result.get("morph"), dict), "Owned morph provider result is unavailable")
     actor, morph = result["actor"], result["morph"]
-    require(actor.get("reference") == PLAYER["reference"] and actor.get("base") == PLAYER["base"] and
+    require(actor.get("reference") == identity["reference"] and actor.get("base") == identity["base"] and
             actor.get("loaded3D") is True and number(morph.get("value"), -1, 1), "Owned keyed morph is unavailable")
     return morph["value"]
 
