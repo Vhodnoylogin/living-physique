@@ -140,6 +140,34 @@ and fresh cache after load must agree. A/B should retain distinct reserves and
 apple counts. This case has no outstanding work at the checkpoint. Do not claim
 pending-receipt replay from it.
 
+### Collect original Inventory and A/B evidence
+
+For the 32-step standalone subject on the receipt-aware executor (`453bdaf`),
+retain the original submitted scenario JSON, the completed attempt directory and
+both original ESS/SKSE pairs. Run the LP collector offline:
+
+```text
+python src/test/python/collect_inventory_attempt.py --run <attempt-directory>
+  --scenario <submitted-scenario.json> --baseline-ess <baseline.ess>
+  --baseline-skse <baseline.skse> --fed-ess <fed.ess> --fed-skse <fed.skse>
+  --output <new-report.json>
+```
+
+Each collected observation includes its original response path, receipt path
+and one-based `steps.jsonl` line. The collector checks that the response is the
+accepted reply for that request attempt, that the paused apple count changes
+from one to zero after one acknowledged native UI tap, and that LP commits the
+meal while Inventory is still paused. Both save pairs must match the original
+owned receipts and their ordered same-process reloads. A failed, interrupted
+or repeated step remains an incomplete attempt. Preserve its files for
+diagnosis. For executors without scenario receipts, use the manual comparison
+inputs above.
+
+Use the recorded response files with the numerical comparisons below. The
+collection report covers the sampled pause and the source of the observations.
+Continuous pause, provenance of the installed profile, decoded co-save state,
+the applied SKEE values and visible geometry each need their own evidence.
+
 ### Standalone A/B with the observed calendar
 
 Use `build_checkpoint_steps.py --observed-clock --prepare-apple` with the
