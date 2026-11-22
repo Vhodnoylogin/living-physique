@@ -47,6 +47,10 @@ This case does not distinguish normal from power attacks or qualify archery,
 bashes, incoming blocks or spell exclusions. Those require controlled event
 sources and independent hit provenance.
 
+For a separate stock player case with one ordinary weapon attack, actual
+health loss, standalone reserve expenditure, reload and elapsed idle, use
+[player activity and idle checkpoints](../../docs/player-activity-checkpoints.md).
+
 ## Eligibility and scripted displacement
 
 The plan checks rejection of a missing actor and the disabled player scope. A
