@@ -35,11 +35,19 @@ def projection_fixture(root: Path, conditions, reserve, day, config):
     if not math.isfinite(day) or day < 0 or day != f32(day):
         raise ValueError('Actual finite float32 calendar getter required')
     initial = native_requests(root, [{'schema':1, 'op':'initial', 'profile':'himbo', 'day':day, 'config':config}])[0]
-    data = bytearray(initial['state'])
+    return projection_state(initial['state'], conditions, reserve)
+
+
+def projection_state(initial, conditions, reserve):
+    """Insert recorded conditions/reserve into the native initial-state bytes."""
+    if len(conditions) != len(REGIONS) or any(type(value) not in (int, float) or not -1 <= value <= 1
+                                              for value in (*conditions, reserve)):
+        raise ValueError('Projection conditions and reserve must be finite and bounded')
+    data = bytearray(initial)
     if len(data) != 192 or data[:4] != b'LPST' or struct.unpack_from('<II', data, 4) != (2,176):
         raise ValueError('Native portable codec contract differs')
     # Actual Core.cpp: conditions at28+24*i, reserve172; retain valid initial
-    # clocks/quota fields. These are projection inputs, not recovered hidden fields.
+    # clocks/quota fields. These inputs do not recover hidden elapsed time.
     for index, condition in enumerate(conditions):
         struct.pack_into('<d', data, 28+24*index, condition)
     struct.pack_into('<d', data, 172, reserve)

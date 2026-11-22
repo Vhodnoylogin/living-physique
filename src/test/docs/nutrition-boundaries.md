@@ -16,7 +16,7 @@ value. The fixture controls this for measurement; LP never writes Survival globa
 Keep all six muscle conditions and reserve away from saturation; record them,
 the absolute day, configured nutrition source/mode and all relevant item counts.
 
-Read conditions and reserve through the public cached `LivingPhysique` functions,
+Read conditions and reserve through the LP cached actor readback described below,
 and read applied morph values through the owned `LivingPhysique.Morphs` SKEE key.
 These are distinct numerical/application checkpoints. A menu may prevent morph
 application while its actual food receipt still reaches the worker. Wait at most
@@ -29,6 +29,37 @@ calendar day, actual open/paused menu, and the four read-only official Survival
 globals listed in `src/main/docs/nutrition.md`. It also needs actual Inventory
 navigation/consumption and normal close/save/load. A missing or unqualified
 quantity is unavailable, never a fabricated pass or an API/menu substitution.
+
+### Candidate readback and replay
+
+The LP test provider in `src/test/devbench` calls the versioned
+`LP_CopyActorReadbackV1` symbol from the already-loaded subject DLL. It copies
+one actor's committed scalar condition and reserve values in one read. The copy
+does not query the engine or execute Papyrus. It is available to a DevBench UI
+task even if Papyrus/game tasks stall during Inventory. The UI task independently
+records actual world pause and whether Inventory is open. An unavailable/busy
+copy must be polled within the case deadline and never interpreted as zeros.
+
+For the player, `lastAdmittedMeal` contains the most recent successfully
+enqueued food's base FormID, effective command day and frozen sample. The
+`admittedMeals` counter is session-local. It resets on load and counts numerical
+admission, including a hungry Survival meal that adds no reserve. Require the
+same session/incarnation, an increment of one for food and zero for the nonfood
+control, and zero raw receipts and pending numerical commands before comparing
+state. Do not attribute reserve changes from the latest nutritional source,
+current Bethesda globals, or a changed worker revision alone. Raw official
+globals are sampled by the provider in the UI task for context, independently of
+the sample frozen by the earlier food preparation.
+
+`src/test/python/compare_live_meal.py` reproduces the effect with the verified
+native Workbench CLI from exact before/after readbacks at the same frozen day.
+Invoke it with the pinned `--native` and `--resources` directory, `--before`,
+`--after`, `--profile`, `--item`, `--kind food|nonfood`, and `--output`. In the
+Survival food case explicitly select `--survival-band hungry|well-fed`.
+The comparator records the actual native request and expected outputs. It does
+not assert the input action, exact inventory count or final SKEE readback. Those
+have separate mechanical checks. Compilation and offline replay do not qualify
+these operations in Polygon. See [DevBench reader](../devbench/README.md).
 
 ## A. Actual player Inventory food, standalone
 
