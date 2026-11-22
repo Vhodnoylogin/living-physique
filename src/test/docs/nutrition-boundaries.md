@@ -253,6 +253,36 @@ commit leaves exact replay unverified. A bounded comparison can still be run
 without the optional save inputs. Neither calculation establishes applied SKEE
 morphs or substitutes for a separate reload check.
 
+### Reload the after-meal Survival save
+
+Add `--verify-reload` to the generator with `--observed-clock --exact-saves`.
+The continuation loads `survival-after` once in the same owned process and
+observes the loaded world, the committed player and the exact apple count.
+Keep LP in Survival mode from the start. A configuration change invalidates
+input origins until the next unpaused collection.
+
+In addition to the earlier inputs, pass `--reload-capture` to
+`compare_survival_capture.py`. The JSON contains:
+
+- `transition` from the executor's `ownedLoadTransition` or the complete
+  transition in its `owned-load-completed` log event. Keep the actual hashes
+  under `loadIntent.files` and the original native lifecycle events.
+- `lifecycle` with the full result of `survival-after-loaded-lifecycle`,
+  including its `lifecycle` member.
+- `scenes` with `preLoad`, `restoredBefore` and `restoredAfter` from the three
+  independent `state.read` scene payloads around the reload.
+- `player` and `inventory` from `survival-after-lp-restored` and
+  `survival-after-apple-count-restored`, including the original `menu` member.
+
+The comparison binds the reload to both hashes of the verified after-meal
+save, checks the new player session and zero admitted meals, and replays any
+saved passive prefix. The native kernel predicts the six muscle conditions
+and bounds reserve loss over the ordinary post-load calendar. When both the
+saved and fresh reserve ranges explain the observed reserve,
+`reserveDiscriminatesFreshState` is false. Use a measurable well-fed fixture
+to verify restoration of a nonzero surplus. Keep the independent run and
+stationary-action evidence. SKEE and appearance are verified separately.
+
 After closing menus, advance a bounded ordinary game-time interval and compare
 reserve depletion with the held observed hunger sample through the actual native
 calculation. A sleep/travel gap does not prove reconstructed hunger history.

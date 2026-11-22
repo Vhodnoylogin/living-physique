@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import subprocess
 
-from compare_live_meal import number, require, validate_checkpoint
+from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
 from compare_save_checkpoint import digest, verify_pair
 from live_modes.projection_oracle import REGIONS
 from stock_pacing import exchange
@@ -154,7 +154,87 @@ def compare_exact(before, after, admitted, saved_before, saved_after, native, co
                      "menu and input evidence with this result."}
 
 
-def compare_owned(before, after, admitted, captures, inspector, native, config, profile, *, capture_root=None):
+def owned_reload(capture, save):
+    """Bind the executor's actual same-process transition to the verified file pair."""
+    tag = "survival-after"
+    transition = capture["transition"]
+    lifecycle = capture["lifecycle"]["lifecycle"]
+    intent = transition["loadIntent"]
+    game = transition["beforeGame"]
+    events = transition["events"]
+    phases = [row["data"].get("event", row["data"].get("type")) for row in events if row.get("topic") == "lifecycle"]
+    require(transition.get("completed") is True and transition.get("saveTag") == intent.get("saveTag") == tag and
+            type(game.get("pid")) is int and game["pid"] > 0 and game == transition["afterGame"] == intent["game"] and
+            len(events) == 2 and phases == ["preLoadGame", "postLoadGame"] and
+            intent.get("requestAttempted") is True and intent.get("acknowledged") is True and
+            intent["receipt"].get("queued") is True and intent["receipt"].get("name") == intent.get("stem") == save["stem"] and
+            all(intent["files"][ext].get("sha256") == save[f"{ext}Sha256"] for ext in ("ess", "skse")),
+            "Owned load transition did not identify the exact after-meal save pair and process")
+    generation = lifecycle.get("worldGeneration")
+    require(lifecycle.get("worldReady") is True and lifecycle.get("pidChanged") is False and
+            lifecycle.get("generationChanged") is True and lifecycle.get("oldReferenceTagsInvalidated") is True and
+            type(generation) is int and generation > 0 and generation == transition["worldGeneration"],
+            "Missing ready-world after-meal load lifecycle receipt")
+    return generation
+
+
+def compare_reload(closed, capture, saved_after, save, native, config, profile, item):
+    """Compare the first settled post-load player to the already verified after-meal save."""
+    from compare_survival_capture import official
+
+    generation = owned_reload(capture, save)
+    restored = capture["player"]
+    pending = closed.get("cached", {}).get("pendingCommands")
+    require(type(pending) is int and pending >= 0, "Invalid prior committed cache")
+    previous = validate_checkpoint(closed, "before reload", paused=False, pending_commands=pending)
+    current = validate_checkpoint(restored, "after reload", paused=False)
+    require(closed["nutritionMode"] == restored["nutritionMode"] == 2 and config["settings"]["nutrition"]["mode"] == "survival" and
+            previous.get("nutritionSource") == current.get("nutritionSource") == 2 and previous["baseFormId"] == current["baseFormId"] and
+            closed["session"] < restored["session"] and previous["incarnation"] < current["incarnation"] and
+            closed["admittedMeals"] == 1 and restored["admittedMeals"] == 0 and "lastAdmittedMeal" not in restored,
+            "Reload must replace the player session without admitting the meal again")
+    menu = capture["inventory"]["menu"]
+    food = menu["item"]
+    require(menu.get("open") is False and menu.get("worldPaused") is False and
+            food.get("formId") == item and food.get("ownerFormId") == "0x00000014" and
+            type(food.get("count")) is int and food["count"] == 0,
+            "The exact consumed item was not observed absent after load")
+    old_globals, new_globals = official(closed, "before reload"), official(restored, "after reload")
+    require(all(old_globals["raw"][field] == new_globals["raw"][field] for field in ("maximum", "stage1")),
+            "Official Survival calibration changed after reload")
+    player, origin, held, commands = saved_player(saved_after, new_globals["wellFedThreshold"], "loaded after-meal save")
+    require(player["baseId"] == int(current["baseFormId"], 16), "Reloaded player differs from the selected co-save")
+    origin_day = commands[-1]["day"] if commands else player["day"]
+    scenes = capture["scenes"]
+    pre_load, first, last = (scenes[key] for key in ("preLoad", "restoredBefore", "restoredAfter"))
+    stationary_scenes(first, last)
+    require(pre_load.get("playerLoaded") is True and pre_load["cell"]["formId"] == first["cell"]["formId"] and
+            number(pre_load.get("daysPassed"), max(origin_day, previous["day"]), MAX_DAY) and
+            origin_day <= first["daysPassed"] <= last["daysPassed"] and origin_day <= current["day"] <= last["daysPassed"],
+            "Saved passive prefix or restored cache lies outside the independent game calendar")
+
+    base = {"schema": 1, "config": config, "profile": profile}
+    fresh, = exchange(native, [{**base, "op": "initial", "day": player["day"]}])
+    low, high, using_held, fresh_low, fresh_high = exchange(native, [
+        {**base, "op": "advance", "state": state, "day": current["day"], "survival": {**held, "hunger": hunger}}
+        for state, hunger in ((origin, 1.), (origin, 0.), (origin, held["hunger"]), (fresh["state"], 1.), (fresh["state"], 0.))])
+    require(all(abs(current["conditions"][index] - using_held["regions"][region]["condition"]) <= TOLERANCE
+                for index, region in enumerate(REGIONS)), "Restored muscle conditions differ from native passive replay")
+    minimum, maximum, reset_minimum, reset_maximum = (row["nutrition"]["reserve"] for row in (low, high, fresh_low, fresh_high))
+    reserve = current["reserve"]
+    require(minimum - TOLERANCE <= reserve <= maximum + TOLERANCE, "Restored reserve lies outside the native saved-state bounds")
+    return {"pass": True, "sessionBefore": closed["session"], "sessionAfter": restored["session"],
+            "worldGenerationAfter": generation, "savedDay": player["day"], "savedPassiveCommands": len(commands),
+            "replayedOriginDay": origin_day, "restoredDay": current["day"], "reserve": reserve,
+            "savedStateReserveBounds": [minimum, maximum], "freshStateReserveBounds": [reset_minimum, reset_maximum],
+            "reserveDiscriminatesFreshState": not reset_minimum - TOLERANCE <= reserve <= reset_maximum + TOLERANCE,
+            "reserveIfSavedHungerHeld": using_held["nutrition"]["reserve"], "restoredOfficial": new_globals,
+            "scope": "Same-process owned reload with passive reserve bounds. Independently retain the ordered run, "
+                     "stationary behavior and exact provider. Intermediate hunger and visible morphs require separate evidence."}
+
+
+def compare_owned(before, after, admitted, captures, inspector, native, config, profile, *, capture_root=None,
+                  after_close=None, reload_capture=None):
     """Verify paired file receipts and compare the resulting player checkpoints."""
     root = Path(capture_root) if capture_root is not None else Path.cwd()
     inspector = Path(inspector).resolve()
@@ -171,6 +251,10 @@ def compare_owned(before, after, admitted, captures, inspector, native, config, 
                                  capture_output=True, check=True, timeout=15)
         decoded[key] = json.loads(process.stdout)
     result = compare_exact(before, after, admitted, decoded["before"], decoded["after"], native, config, profile)
+    if reload_capture is not None:
+        require(after_close is not None, "Reload needs the original settled after-close LP readback")
+        result["reload"] = compare_reload(after_close, reload_capture, decoded["after"], captures["after"]["saveReceipt"]["save"],
+                                          native, config, profile, after["lastAdmittedMeal"]["foodFormId"])
     require(all(digest(Path(path)) == expected for path, expected in inputs.items()),
             "A pinned co-save replay input changed during the comparison")
     return {**result, "inputs": inputs}

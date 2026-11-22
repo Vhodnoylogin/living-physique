@@ -130,6 +130,7 @@ def main():
     parser.add_argument("--scene-after", type=Path, help="Independent unpaused scene after closing Inventory")
     parser.add_argument("--save-captures", type=Path, help="Optional pair of owned co-saves for exact observed-clock replay")
     parser.add_argument("--inspector", type=Path, help="Matching native co-save inspector for exact replay")
+    parser.add_argument("--reload-capture", type=Path, help="Optional owned after-meal reload evidence for exact replay")
     parser.add_argument("--item", required=True)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--role", choices=("hungry", "well-fed"), required=True)
@@ -140,16 +141,19 @@ def main():
         parser.error("Scene and owned save comparisons require --observed-clock")
     if bool(args.save_captures) != bool(args.inspector):
         parser.error("Exact replay requires both --save-captures and --inspector")
+    if args.reload_capture and not args.save_captures:
+        parser.error("Reload evidence requires --save-captures and --inspector in observed-clock mode")
     read = lambda path: json.loads(path.read_bytes())
     settings = args.resources / "settings.json"
     profiles = sorted((args.resources / "profiles").glob("*.json"))
     paths = (args.before, args.after, args.consume, args.native, settings, *profiles,
-             args.after_close, args.scene_before, args.scene_after, args.save_captures, args.inspector)
+             args.after_close, args.scene_before, args.scene_after, args.save_captures, args.inspector, args.reload_capture)
     pins = {str(path.resolve()): digest(path) for path in paths if path}
     before, after, consume = read(args.before), read(args.after), read(args.consume)
     evidence = classify_capture(before, after, consume, args.item, args.role)
-    if args.after_close:
-        evidence["afterCloseOfficial"] = verify_after_close(after, read(args.after_close), observed_clock=args.observed_clock)
+    closed = read(args.after_close) if args.after_close else None
+    if closed is not None:
+        evidence["afterCloseOfficial"] = verify_after_close(after, closed, observed_clock=args.observed_clock)
     config = {"settings": read(settings), "profiles": [read(path) for path in profiles]}
     native = [str(args.native.resolve())]
     if args.observed_clock:
@@ -165,7 +169,8 @@ def main():
 
         exact = compare_owned(before, after, evidence["admittedSample"], read(args.save_captures),
                               args.inspector.resolve(), native, config, args.profile,
-                              capture_root=args.save_captures.resolve().parent)
+                              capture_root=args.save_captures.resolve().parent, after_close=closed,
+                              reload_capture=read(args.reload_capture) if args.reload_capture else None)
         report["exactSavedReplay"] = exact
         report["coversDeclaredBand"] = evidence["coversDeclaredBand"] and (result["gateDistinguished"] or exact["gateDistinguished"])
         for path, expected in exact["inputs"].items():

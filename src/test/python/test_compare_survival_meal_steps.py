@@ -44,6 +44,48 @@ class SurvivalMealStepTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Exact saves require observed-clock"):
             build(self.paused, None, exact_saves=True)
 
+    def test_reload_requires_the_exact_observed_clock_fixture(self):
+        for exact_saves, observed_clock in ((False, False), (False, True), (True, False)):
+            with self.subTest(exact_saves=exact_saves, observed_clock=observed_clock):
+                with self.assertRaisesRegex(ValueError, "Reload verification requires exact saves and observed-clock"):
+                    build(self.paused, None, exact_saves=exact_saves, observed_clock=observed_clock,
+                          verify_reload=True)
+
+    def test_reload_appends_one_owned_load_and_brackets_the_restored_player_and_item(self):
+        options = {"prepare": True, "observed_clock": True, "exact_saves": True}
+        exact = build(self.paused, 32, **options)
+        with_reload = build(self.paused, 32, **options, verify_reload=True)
+        self.assertEqual(with_reload[:len(exact)], exact)
+        self.assertEqual(sum(step["name"] == "consume-exact-selected-apple" for step in with_reload), 1)
+        before_load, load, lifecycle, before, restored, inventory, after = with_reload[len(exact):]
+        for scene in (before_load, before, after):
+            self.assertEqual(scene["operation"], "state.read")
+            self.assertIn({"field": "world.ready", "equals": True}, scene["assert"])
+        self.assertEqual(load["operation"], "input.perform")
+        self.assertEqual(load["parameters"]["request"], {
+            "action": "load_game", "saveTag": "survival-after", "scope": "owned-disposable-profile",
+        })
+        self.assertEqual(lifecycle["parameters"]["request"],
+                         {"observation": "lifecycle.state", "afterSaveTag": "survival-after"})
+        self.assertIn({"field": "lifecycle.pidChanged", "equals": False}, lifecycle["assert"])
+        self.assertIn({"field": "lifecycle.generationChanged", "equals": True}, lifecycle["assert"])
+        self.assertIn({"field": "lifecycle.oldReferenceTagsInvalidated", "equals": True}, lifecycle["assert"])
+        self.assertEqual(restored["operation"], "player.read")
+        self.assertIs(restored["poll"], True)
+        self.assertIn({"field": "lp.ready", "equals": True}, restored["assert"])
+        self.assertIn({"field": "lp.worldPaused", "equals": False}, restored["assert"])
+        self.assertIn({"field": "lp.admittedMeals", "equals": 0}, restored["assert"])
+        self.assertIn({"field": "lp.pendingReceipts", "equals": 0}, restored["assert"])
+        self.assertIn({"field": "lp.cached.pendingCommands", "equals": 0}, restored["assert"])
+        self.assertIn({"field": "lp.nutritionMode", "equals": 2}, restored["assert"])
+        self.assertIn({"field": "lp.cached.nutritionSource", "equals": 2}, restored["assert"])
+        self.assertIn({"field": "lp.officialSurvivalGlobals.enabled", "equals": 1}, restored["assert"])
+        self.assertIn({"field": "lp.officialSurvivalGlobals.hunger", "exists": True}, restored["assert"])
+        self.assertEqual(inventory["operation"], "menu.read")
+        self.assertEqual(inventory["parameters"]["request"],
+                         {"menu": "InventoryMenu", "inventorySelection": True, "itemFormId": "0x00064B2E"})
+        self.assertIn({"field": "menu.item.count", "equals": 0}, inventory["assert"])
+
 
 if __name__ == "__main__":
     unittest.main()
