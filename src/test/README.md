@@ -73,6 +73,19 @@ matches partitioned idle advancement within tolerance. The explicit probe
 activity and standalone nutrition override belong only to these examples.
 No Python simulation formulas, NPC runtime, worker or performance claim is added.
 
+## Stock pacing and nutrition reference
+
+`python src/test/python/stock_pacing.py --native <workbench-CLI.exe> --wasm-plugin <plugin-directory> --output <report.json>`
+checks the shipped rules and profiles with explicit workouts over 21 game days,
+idle decline and a separate long break after training. It uses the same
+`src/test/resources/stock-pacing.json` operation lists as the Morphbench
+calibration capture, so actual geometry can be compared to identical numerical
+conditions. The receipt records source/configuration and transport hashes,
+all four profiles' morphs, and the native/WASM numerical comparison. The
+nutrition cases change only the configured mode. They model meals, exercise,
+deprivation and unavailable Survival using supplied samples. Real game event
+delivery, timing, outfit fit and rendering still need independent evidence.
+
 ## What the actor integration fixture measures
 
 In QASmoke, `LPActorIntegrationQuest` freezes two independent humanoid NPCs,
