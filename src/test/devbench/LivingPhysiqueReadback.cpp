@@ -1,7 +1,7 @@
 #include "LivingPhysiqueReadback.h"
 #include "MainThread.h"
 #include "Readback.hpp"  // The LP subject ABI header, copied by the staging recipe.
-#include "ToolRegistry.h"
+#include "ToolExtensions.h"
 
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESFile.h>
@@ -40,9 +40,10 @@ json officialSurvival() {
 }
 
 json ReadActor(const json& args, const ToolContext&) {
-    if (!args.is_object() || !args.contains("actorFormId") || !args.at("actorFormId").is_string() ||
+    if (!args.is_object() || !args.contains("kind") || args.at("kind") != "living_physique_actor" ||
+        !args.contains("actorFormId") || !args.at("actorFormId").is_string() ||
         (args.contains("readSurvivalGlobals") && !args.at("readSurvivalGlobals").is_boolean()) ||
-        args.size() > (args.contains("readSurvivalGlobals") ? 2 : 1))
+        args.size() > (args.contains("readSurvivalGlobals") ? 3 : 2))
         throw ToolError(400, "Expected exact actorFormId and optional readSurvivalGlobals");
     const auto text = args.at("actorFormId").get<std::string>();
     std::uint32_t id{};
@@ -93,14 +94,12 @@ json ReadActor(const json& args, const ToolContext&) {
 }
 }
 
-void Register(ToolRegistry& registry) {
-    ToolDescriptor descriptor;
-    descriptor.name = "living_physique_readback";
-    descriptor.readOnly = true;
-    descriptor.description = "Read the LP cached actor state and most recent admitted player meal in an SKSE UI task.";
-    descriptor.inputSchema = {{"type", "object"}, {"required", {"actorFormId"}},
+void Register() {
+    json descriptor{{"description", "Read cached LP actor state and the last admitted player meal in an SKSE UI task."}};
+    descriptor["inputSchema"] = {{"type", "object"}, {"required", {"kind", "actorFormId"}},
         {"additionalProperties", false}, {"properties", {{"actorFormId", {{"type", "string"}}},
+            {"kind", {{"const", "living_physique_actor"}}},
             {"readSurvivalGlobals", {{"type", "boolean"}}}}}};
-    registry.Register(std::move(descriptor), &ReadActor);
+    ToolExtensions::Register("inspect", "living_physique_actor", std::move(descriptor), &ReadActor);
 }
 }

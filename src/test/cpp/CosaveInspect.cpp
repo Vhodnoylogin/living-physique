@@ -1,0 +1,142 @@
+#include "living_physique/Deferred.hpp"
+#include "living_physique/Observation.hpp"
+#include "living_physique/SessionClock.hpp"
+#include <nlohmann/json.hpp>
+#include <bit>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <span>
+#include <stdexcept>
+
+namespace {
+using Json = nlohmann::json;
+using Bytes = std::span<const std::uint8_t>;
+
+constexpr auto fourcc(char a, char b, char c, char d) {
+    return std::uint32_t(a) | (std::uint32_t(b) << 8) | (std::uint32_t(c) << 16) | (std::uint32_t(d) << 24);
+}
+constexpr auto pluginId = fourcc('L', 'P', 'Y', 'H');
+constexpr auto actorsId = fourcc('L', 'P', 'A', 'S');
+constexpr auto inboxId = fourcc('L', 'P', 'I', 'N');
+constexpr auto clockId = fourcc('L', 'P', 'C', 'K');
+constexpr auto invalidId = fourcc('L', 'P', 'R', 'R');
+constexpr auto legacyId = fourcc('L', 'P', 'S', 'T');
+
+void require(bool value, const char* description) {
+    if (!value) throw std::runtime_error(description);
+}
+Bytes take(Bytes& stream, std::size_t length) {
+    require(length <= stream.size(), "Truncated SKSE envelope or chunk");
+    const auto section = stream.first(length);
+    stream = stream.subspan(length);
+    return section;
+}
+std::uint32_t u32(Bytes& stream) {
+    const auto data = take(stream, 4);
+    return std::uint32_t(data[0]) | (std::uint32_t(data[1]) << 8) | (std::uint32_t(data[2]) << 16) |
+        (std::uint32_t(data[3]) << 24);
+}
+struct Record { std::uint32_t version; Bytes bytes; };
+
+std::map<std::uint32_t, Record> lpRecords(Bytes data, std::uint32_t count) {
+    std::map<std::uint32_t, Record> records;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto id = u32(data), version = u32(data), size = u32(data);
+        require(id != invalidId, "Living Physique marked the saved state invalid");
+        require(id == actorsId || id == inboxId || id == clockId || id == legacyId, "Unsupported LP co-save record");
+        require(records.emplace(id, Record{version, take(data, size)}).second, "Duplicate LP co-save record");
+    }
+    require(data.empty(), "Unexpected trailing bytes in LP plugin block");
+    return records;
+}
+
+Json inspect(Bytes data) {
+    require(u32(data) == fourcc('S', 'K', 'S', 'E') && u32(data) == 1, "Expected SKSE co-save format 1");
+    const auto skse = u32(data), runtime = u32(data), plugins = u32(data);
+    std::optional<std::map<std::uint32_t, Record>> records;
+    for (std::uint32_t i = 0; i < plugins; ++i) {
+        const auto id = u32(data), count = u32(data), size = u32(data);
+        const auto body = take(data, size);
+        if (id != pluginId) continue;
+        require(!records, "Duplicate Living Physique plugin block");
+        records = lpRecords(body, count);
+    }
+    require(data.empty(), "Trailing bytes after declared SKSE plugin blocks");
+    require(records.has_value(), "No Living Physique plugin block");
+
+    const bool deferred = records->contains(actorsId);
+    require(deferred != records->contains(legacyId), "Expected exactly one LP actor state record");
+    const auto& saved = records->at(deferred ? actorsId : legacyId);
+    lp::DeferredCheckpoint checkpoint;
+    std::uint32_t codec{};
+    if (deferred) {
+        require(saved.version == 1 && lp::decodeDeferred(saved.bytes, checkpoint), "Invalid LPAS deferred checkpoint");
+        auto header = saved.bytes.subspan(4);
+        codec = u32(header);
+        require(codec != 2 || records->contains(inboxId), "LPDF v2 requires the paired inbox record");
+    } else {
+        require((saved.version == 1 && saved.bytes.size() == 176) || (saved.version == 2 && saved.bytes.size() == 192),
+            "Invalid legacy LPST version or size");
+        lp::ActorCheckpoint player;
+        player.id = 0x14;
+        require(lp::decode(saved.bytes, player.state), "Invalid legacy LPST player state");
+        checkpoint.actors.push_back(player);
+        codec = saved.version;
+    }
+
+    std::vector<lp::Observation> receipts;
+    unsigned inboxVersion{};
+    if (records->contains(inboxId)) {
+        const auto& inbox = records->at(inboxId);
+        inboxVersion = inbox.version;
+        require(inboxVersion >= 1 && inboxVersion <= 3 && lp::decodeObservations(inbox.bytes, receipts), "Invalid LPIN inbox");
+        auto header = inbox.bytes.subspan(4);
+        require(u32(header) == inboxVersion, "LPIN co-save and payload versions disagree");
+    }
+    lp::SessionClock clock;
+    if (records->contains(clockId)) {
+        const auto& record = records->at(clockId);
+        require(record.version == 1 && record.bytes.size() == 8, "Invalid LPCK clock record");
+        auto bytes = record.bytes;
+        const std::uint64_t low = u32(bytes), high = u32(bytes);
+        require(clock.restoreOffset(std::bit_cast<double>(low | (high << 32))), "Invalid LPCK clock offset");
+    }
+
+    auto rows = Json::array();
+    for (const auto& actor : checkpoint.actors) {
+        auto regions = Json::array();
+        for (const auto& region : actor.state.regions)
+            regions.push_back({{"condition", region.condition}, {"lastActiveDay", region.lastActiveDay}, {"dailyLoad", region.dailyLoad}});
+        rows.push_back({{"id", actor.id}, {"baseId", actor.baseId}, {"day", actor.state.day}, {"regions", std::move(regions)},
+            {"reserve", actor.state.nutrition.reserve}, {"nutritionDay", actor.state.nutrition.day},
+            {"active", actor.active}, {"admissionActive", actor.admissionActive}, {"committedSequence", actor.committedSequence},
+            {"pendingCommands", actor.pending.size() + static_cast<std::size_t>(actor.pendingPause.has_value())}});
+    }
+    return {{"contract", "living_physique.cosave_inspection"}, {"schemaVersion", 1},
+        {"skseVersion", skse}, {"runtimeVersion", runtime}, {"actorFormat", deferred ? "LPDF" : "LPST"},
+        {"actorCodecVersion", codec}, {"inboxVersion", inboxVersion}, {"pendingReceipts", receipts.size()},
+        {"clockOffset", clock.offset()}, {"actors", std::move(rows)}};
+}
+}
+
+int main(int argc, char** argv) {
+    try {
+        require(argc == 2, "Usage: living-physique-cosave-inspect <co-save.skse>");
+        const auto path = std::filesystem::path(argv[1]);
+        require(std::filesystem::is_regular_file(path), "Expected a regular SKSE co-save file");
+        std::ifstream stream(path, std::ios::binary | std::ios::ate);
+        const auto size = stream.tellg();
+        require(stream && size >= 20 && size <= 256 * 1024 * 1024, "Unsupported co-save size");
+        std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+        stream.seekg(0);
+        require(bool(stream.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) &&
+            stream.peek() == std::ifstream::traits_type::eof(), "Could not read the complete co-save");
+        std::cout << inspect(data).dump(2) << '\n';
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

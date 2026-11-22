@@ -86,6 +86,20 @@ nutrition cases change only the configured mode. They model meals, exercise,
 deprivation and unavailable Survival using supplied samples. Real game event
 delivery, timing, outfit fit and rendering still need independent evidence.
 
+## Inspect owned SKSE co-saves
+
+`living-physique-cosave-inspect <co-save.skse>` reads the SKSE format-1 envelope
+and isolates the Living Physique block by serialization UID. The same production
+C++ decoders validate LPDF, LPST and LPIN. The tool reports each actor's saved
+conditions, reserve, clock and queue counts. Read-only input is bounded at
+256 MiB. It refuses malformed, incomplete or invalid-marked LP data and omits
+other plugins' payloads. It does not resolve saved FormIDs into a running game.
+
+The [A/B persistence case](docs/nutrition-boundaries.md) uses this inspection
+to compare owned save bytes with committed player state before saving and after
+loading. CTest covers envelope boundaries, exact plugin ownership, paired record
+requirements, checksum errors and rejection of invalid-marked state.
+
 ## What the actor integration fixture measures
 
 In QASmoke, `LPActorIntegrationQuest` freezes two independent humanoid NPCs,

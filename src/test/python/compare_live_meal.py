@@ -20,39 +20,44 @@ def number(value, minimum, maximum):
     return type(value) in (float, int) and minimum <= value <= maximum
 
 
+def validate_checkpoint(value, label, paused):
+    require(isinstance(value, dict) and value.get("contract") == "living_physique.actor_readback" and
+            type(value.get("schemaVersion")) is int and value["schemaVersion"] == 1 and
+            value.get("actorFormId") == "0x00000014", f"{label}: unavailable exact player readback")
+    require(all(value.get(flag) is True for flag in ("available", "ready", "hasState", "admissionActive")),
+            f"{label}: committed LP player state unavailable")
+    require(value.get("inventoryOpen") is paused and value.get("worldPaused") is paused,
+            f"{label}: expected consistent Inventory and world pause state")
+    cached = value.get("cached", {})
+    require(isinstance(cached, dict), f"{label}: missing cached physiology")
+    for field in ("session", "admittedMeals"):
+        require(type(value.get(field)) is int and value[field] >= 0, f"{label}: invalid {field}")
+    require(type(cached.get("incarnation")) is int and cached["incarnation"] > 0,
+            f"{label}: missing actor incarnation")
+    require(isinstance(cached.get("baseFormId"), str) and
+            re.fullmatch(r"0x[0-9A-F]{8}", cached["baseFormId"]) and cached["baseFormId"] != "0x00000000",
+            f"{label}: invalid actor base")
+    require(type(value.get("pendingReceipts")) is int and value["pendingReceipts"] == 0 and
+            type(cached.get("pendingCommands")) is int and cached["pendingCommands"] == 0,
+            f"{label}: pending work remains")
+    require(type(value.get("nutritionMode")) is int and value["nutritionMode"] in {1, 2},
+            f"{label}: scenario requires standalone or Survival mode")
+    conditions = cached.get("conditions")
+    require(isinstance(conditions, list) and len(conditions) == len(REGIONS) and
+            all(number(n, -1, 1) for n in conditions) and number(cached.get("reserve"), -1, 1),
+            f"{label}: invalid committed physiology")
+    require(number(cached.get("day"), 0, math.nextafter(float(2**63), 0.0)) and
+            cached.get("nutritionDay") == cached["day"] and
+            type(cached.get("nutritionDay")) in (int, float), f"{label}: nutrition and regional clock disagree")
+    return cached
+
+
 def validate_pair(before, after, item, food, band=None):
     """Validate the actor/witness before comparing numerical outcomes."""
     require(isinstance(item, str) and re.fullmatch(r"0x[0-9A-F]{8}", item) and item != "0x00000000",
             "Expected a canonical nonzero item FormID")
-    for label, value in (("before", before), ("after", after)):
-        require(isinstance(value, dict) and value.get("contract") == "living_physique.actor_readback" and
-                type(value.get("schemaVersion")) is int and value["schemaVersion"] == 1 and
-                value.get("actorFormId") == "0x00000014", f"{label}: unavailable exact player readback")
-        require(all(value.get(flag) is True for flag in
-                    ("available", "ready", "hasState", "admissionActive", "inventoryOpen", "worldPaused")),
-                f"{label}: exact LP player state is not available in paused Inventory")
-        cached = value.get("cached", {})
-        require(isinstance(cached, dict), f"{label}: missing cached physiology")
-        for field in ("session", "admittedMeals"):
-            require(type(value.get(field)) is int and value[field] >= 0, f"{label}: invalid {field}")
-        require(type(cached.get("incarnation")) is int and cached["incarnation"] > 0,
-                f"{label}: missing actor incarnation")
-        require(isinstance(cached.get("baseFormId"), str) and
-                re.fullmatch(r"0x[0-9A-F]{8}", cached["baseFormId"]) and cached["baseFormId"] != "0x00000000",
-                f"{label}: invalid actor base")
-        require(type(value.get("pendingReceipts")) is int and value["pendingReceipts"] == 0 and
-                type(cached.get("pendingCommands")) is int and cached["pendingCommands"] == 0,
-                f"{label}: pending work remains")
-        require(type(value.get("nutritionMode")) is int and value["nutritionMode"] in {1, 2},
-                f"{label}: scenario requires standalone or Survival mode")
-        conditions = cached.get("conditions")
-        require(isinstance(conditions, list) and len(conditions) == len(REGIONS) and
-                all(number(n, -1, 1) for n in conditions) and number(cached.get("reserve"), -1, 1),
-                f"{label}: invalid committed physiology")
-        require(number(cached.get("day"), 0, math.nextafter(math.inf, 0.0)) and
-                cached.get("nutritionDay") == cached["day"] and
-                type(cached.get("nutritionDay")) in (int, float), f"{label}: nutrition and regional clock disagree")
-    start, end = before["cached"], after["cached"]
+    start = validate_checkpoint(before, "before", paused=True)
+    end = validate_checkpoint(after, "after", paused=True)
     require(before["session"] == after["session"] and before["nutritionMode"] == after["nutritionMode"] and
             all(start[key] == end[key] for key in ("incarnation", "baseFormId", "day", "conditions")),
             "Actor identity, mode, calendar or muscle condition changed during the meal test")

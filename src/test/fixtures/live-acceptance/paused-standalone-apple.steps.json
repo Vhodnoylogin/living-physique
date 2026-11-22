@@ -1,8 +1,7 @@
 [
   {
     "name": "lp-before-paused-apple",
-    "operation": "world.read",
-    "parameters": {"request": {"actorFormId": "0x00000014"}},
+    "operation": "player.read",
     "timeout": 15,
     "poll": true,
     "assert": [
@@ -51,8 +50,7 @@
   },
   {
     "name": "lp-committed-paused-apple",
-    "operation": "world.read",
-    "parameters": {"request": {"actorFormId": "0x00000014"}},
+    "operation": "player.read",
     "timeout": 15,
     "poll": true,
     "assert": [

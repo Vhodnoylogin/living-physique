@@ -16,10 +16,14 @@ records for the player. An absent or invalid global remains unavailable.
 The V1 structure contains scalars, uses a fixed byte length and carries no owned
 memory or engine pointers. Mode and source values are pinned by the LP runtime.
 
-For qualification, the `living_physique_readback` tool takes `actorFormId` as an
-exact runtime `0xXXXXXXXX`; only the player permits `readSurvivalGlobals:true`.
-Map it to the `world.read` subject domain with stable named fields under
-`lp`. Do not put the tool selector in the mod order. Verify actual plugin and
-tool pins, sample live paused Inventory, and check that missing state never
+For qualification, use the DevBench `inspect` extension `living_physique_actor`.
+It takes `actorFormId` as an exact runtime `0xXXXXXXXX`; only the player permits
+`readSurvivalGlobals:true`. In the player meal scenario, bind the `player.read`
+operation to this fixed player identity and expose named `lp` fields. Keep
+`world.read` on the generic Autotest adapter so saved-pair, lifecycle and SKEE
+observations can be read in the same attempt. Synchronous polling uses
+Autotest's existing read-only `inspect` route. Do not put provider selectors
+in the mod order. Verify actual plugin and tool pins, sample live paused
+Inventory, and check that missing state never
 appears as an observed zero. An observed sample cannot by itself establish
 continuous pause, selection, consumption, survival gate timing or SKEE output.

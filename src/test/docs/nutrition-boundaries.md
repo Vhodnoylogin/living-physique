@@ -73,9 +73,11 @@ these operations in Polygon. See [DevBench reader](../devbench/README.md).
 3. While still in the menu, require count minus one and reserve increase
    `foodPortion / basalPerDay / reserveDays` (defaults `1/42`, tolerance `1e-6`).
    All six conditions, simulation day and the control actor stay unchanged.
-4. Close the menu normally. Require eventual applied morphs to match the actual
-   native CLI with the pinned configuration and observed state (`1e-6` tolerance).
-   No extra reserve credit may appear over another 15-second idle observation.
+4. Close the menu normally and read the owned key independently. The normal
+   apply threshold can retain a previous small contribution while the numerical
+   state is current. Only require an exact match to the native prediction after
+   a forced model refresh such as the owned reload below. No extra reserve credit
+   may appear over another 15-second idle observation.
 5. Repeat with one independently verified nonfood healing potion
    (`Skyrim.esm:0x03EADD` in earlier retained evidence); count decreases but reserve
    and conditions do not change. Verify its current classification in this run.
@@ -96,6 +98,37 @@ two LP payloads to `compare_live_meal.py`. Attach verified preparation, applied
 morph, delayed control and save/load phases before claiming the full scenario.
 This fragment has no fixture pin, install identity, provider mapping or launch
 authority and should never be submitted as a standalone order.
+
+### Standalone A/B persistence case
+
+`src/test/python/build_checkpoint_steps.py` joins the paused apple fragment to
+the bounded normal Inventory open/close steps and two owned save/load branches.
+Pass `--native`, `--resources` containing the pinned HIMBO standalone settings
+and profiles, `--day` from the frozen fixture, and `--output` for the step list.
+The test precondition is the neutral player (base `0x00000007`) with one apple
+and an actual Inventory selection of that apple when the menu opens. Verify
+the effective UI file and ordinary activation key in Polygon. The stock input
+evidence does not qualify SkyUI 6.11 SE. If a navigation phase is needed, pin
+and add qualified steps that observe the exact selected item before activation.
+
+Save A with one apple and zero reserve. Consume the apple through Inventory
+and save B with no apple and exactly the native standalone reserve increase.
+Load A, then B in the same process. Independently verify the ESS/SKSE pair
+receipts, the two ordered load events, the new LP actor cache and exact apple
+counts. Read `TorsoBellyChub` under `LivingPhysique.Morphs` after each reload.
+The forced reapply makes this observable even when one apple was below the
+ordinary epsilon. Neutral A should have zero stored contribution while fed B
+matches the nonzero native value. This is keyed storage, separate from rendered
+geometry and the visual acceptance scenarios.
+
+For each restore, pass the `--before` and `--after` LP payloads, actual `--ess`
+and `--skse` files, `--save-receipt`, `--load-observation`, built `--inspector`
+and `--output` to `src/test/python/compare_save_checkpoint.py`. The tool verifies
+both file hashes and checks the saved LP data through the same C++ codecs used
+by the DLL. The cached state before save, actor state decoded from the co-save
+and fresh cache after load must agree. A/B should retain distinct reserves and
+apple counts. This case has no outstanding work at the checkpoint. Do not claim
+pending-receipt replay from it.
 
 ## B. Bethesda Survival read-only sampling
 

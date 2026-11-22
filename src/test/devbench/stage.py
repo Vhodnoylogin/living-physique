@@ -31,7 +31,7 @@ def stage(source, tools_pin, apply):
     lines = original.replace(b"\r\n", b"\n")
     for anchor, extra in ((b'#include "Tools.h"\n', b'#include "LivingPhysiqueReadback.h"\n'),
                           (b"\t\tRegisterInputTool(a_registry, a_events);\n",
-                           b"\t\tLivingPhysiqueReadback::Register(a_registry);\n")):
+                           b"\t\tLivingPhysiqueReadback::Register();\n")):
         if lines.count(anchor) != 1:
             raise ValueError("Expected a unique DevBench registration anchor")
         lines = lines.replace(anchor, anchor + extra, 1)

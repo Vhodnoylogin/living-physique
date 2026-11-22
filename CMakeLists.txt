@@ -102,6 +102,12 @@ if(LP_BUILD_TESTS)
     add_executable(living-physique-deferred-tests src/test/cpp/DeferredTests.cpp)
     target_link_libraries(living-physique-deferred-tests PRIVATE living-physique-deferred)
     add_test(NAME living-physique-deferred COMMAND living-physique-deferred-tests)
+    add_executable(living-physique-cosave-inspect src/test/cpp/CosaveInspect.cpp)
+    target_link_libraries(living-physique-cosave-inspect PRIVATE living-physique-deferred)
+    add_test(NAME living-physique-cosave-envelope COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python/check_cosave_inspect.py" "$<TARGET_FILE:living-physique-cosave-inspect>")
+    add_test(NAME living-physique-live-evidence COMMAND "${Python3_EXECUTABLE}" -I
+        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python" -p "test_compare_*.py" -v)
     foreach(test IN ITEMS Observation Scheduling)
         string(TOLOWER "${test}" name)
         add_executable(living-physique-${name}-tests src/test/cpp/${test}Tests.cpp)
