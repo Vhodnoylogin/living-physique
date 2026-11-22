@@ -198,4 +198,9 @@ if(LP_BUILD_PLUGIN)
         target_compile_options(LivingPhysique PRIVATE /W4 /permissive- /utf-8 /bigobj)
     endif()
     set_target_properties(LivingPhysique PROPERTIES PREFIX "" OUTPUT_NAME LivingPhysique)
+    if(LP_BUILD_TESTS)
+        add_test(NAME living-physique-readback-export
+            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python/check_readback_export.py"
+                "$<TARGET_FILE:LivingPhysique>")
+    endif()
 endif()

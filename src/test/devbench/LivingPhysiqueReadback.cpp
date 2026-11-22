@@ -53,7 +53,7 @@ json ReadActor(const json& args, const ToolContext&) {
     const bool globals = args.value("readSurvivalGlobals", false);
     if (globals && id != 0x14) throw ToolError(400, "Survival globals apply to the player readback only");
     return MainThread::RunAndWait([id, globals]() -> json {
-        const auto* ui = RE::UI::GetSingleton();
+        auto* ui = RE::UI::GetSingleton();
         if (!ui) throw ToolError(503, "Native UI state is unavailable");
         json out{{"contract", "living_physique.actor_readback"}, {"schemaVersion", 1},
             {"actorFormId", formatForm(id)}, {"inventoryOpen", ui->IsMenuOpen("InventoryMenu")},
