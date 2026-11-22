@@ -34,9 +34,14 @@ def capture(outcomes, source):
                     "day": day, "nutritionDay": day, "pendingCommands": 0, "reserve": result["nutrition"]["reserve"],
                     "conditions": [result["regions"][name]["condition"] for name in REGIONS]}}
 
-    def morph(value):
-        return {"actor": {"reference": "0x00000014", "base": "0x00000007", "loaded3D": True},
-                "morph": {"value": value}}
+    def morph(name, value):
+        return {"at": 1795330000.0, "kind": "tool", "tool": "platform",
+                "args": {"operation": "world.read", "request": {
+                    "quantity": "body-morph-storage",
+                    "actor": {"reference": "0x00000014", "base": "0x00000007"},
+                    "morph": name, "key": "LivingPhysique.Morphs"}},
+                "result": {"actor": {"reference": "0x00000014", "base": "0x00000007", "loaded3D": True},
+                           "morph": {"value": value}}}
 
     target = "0xFF000800"
     return {"target": {"gameplay": {"completed": True},
@@ -47,8 +52,9 @@ def capture(outcomes, source):
                            "stableHealthBeforeInputSeconds": .2, "matchedPlayerHitObserved": False}},
             "before": readback(outcomes["initial"], 3, 9), "hit": readback(outcomes["hit"], 3, 10),
             "restored": readback(outcomes["hit"], 4, 0), "grace": readback(outcomes["grace"], 4, 2),
-            "idle": readback(outcomes["idle"], 4, 3), "restoredMorph": morph(outcomes["hit"]["morphs"]["ArmsFore"]),
-            "idleMorph": morph(outcomes["idle"]["morphs"]["LegsThigh"]),
+            "idle": readback(outcomes["idle"], 4, 3),
+            "restoredMorph": morph("ArmsFore", outcomes["hit"]["morphs"]["ArmsFore"]),
+            "idleMorph": morph("LegsThigh", outcomes["idle"]["morphs"]["LegsThigh"]),
             "idleClock": {"beforeDaysPassed": outcomes["hit"]["day"], "afterFirstDaysPassed": outcomes["grace"]["day"],
                           "afterDaysPassed": outcomes["idle"]["day"],
                           "waits": [{"completed": True, "hours": 24}, {"completed": True, "hours": 24}]}}
@@ -86,7 +92,7 @@ class PlayerActivityTests(unittest.TestCase):
         for fields, value in ((("hit", "cached", "pendingCommands"), 1),
                               (("hit", "cached", "revision"), 9), (("restored", "session"), 3),
                               (("restored", "cached", "incarnation"), 9),
-                              (("restoredMorph", "morph", "value"), 0.0),
+                              (("restoredMorph", "result", "morph", "value"), 0.0),
                               (("idle", "cached", "conditions"), [0] * 6),
                               (("idleClock", "afterDaysPassed"), 102.5),
                               (("idleClock", "waits"), [{"completed": True, "hours": 48}])):
@@ -96,6 +102,35 @@ class PlayerActivityTests(unittest.TestCase):
                 destination = destination[key]
             destination[fields[-1]] = value
             with self.subTest(fields=fields), self.assertRaises(ValueError):
+                compare(source, outcomes, actual)
+
+    def test_equal_value_from_wrong_morph_key_actor_or_quantity_is_rejected(self):
+        outcomes, source = cases(), fixture()
+        for stage in ("restoredMorph", "idleMorph"):
+            for field, value in (("morph", "TorsoBellyChub"), ("key", "Foreign.Contribution"),
+                                 ("actor", {"reference": "0x00000015", "base": "0x00000007"}),
+                                 ("quantity", "actor-base-weight")):
+                actual = capture(outcomes, source)
+                actual[stage]["args"]["request"][field] = value
+                with self.subTest(stage=stage, field=field), self.assertRaisesRegex(ValueError, "different quantity"):
+                    compare(source, outcomes, actual)
+
+    def test_unbound_provider_response_and_wrong_tool_or_operation_are_rejected(self):
+        outcomes, source = cases(), fixture()
+        for stage in ("restoredMorph", "idleMorph"):
+            for field, value in (("kind", "tool-error"), ("tool", "inspect"), ("args", {}),
+                                 ("result", {"morph": {"value": 0}})):
+                actual = capture(outcomes, source)
+                actual[stage][field] = value
+                with self.subTest(stage=stage, field=field), self.assertRaises(ValueError):
+                    compare(source, outcomes, actual)
+            actual = capture(outcomes, source)
+            actual[stage]["args"]["operation"] = "object.perform"
+            with self.subTest(stage=stage, field="operation"), self.assertRaises(ValueError):
+                compare(source, outcomes, actual)
+            actual = capture(outcomes, source)
+            actual[stage] = actual[stage]["result"]
+            with self.subTest(stage=stage, field="unbound result"), self.assertRaisesRegex(ValueError, "complete platform"):
                 compare(source, outcomes, actual)
 
     def test_missing_idle_report_can_only_cover_the_melee_slice(self):

@@ -1,4 +1,9 @@
-"""Compare raw ordinary-attack, save/restore and idle evidence with native LP."""
+"""Compare raw ordinary-attack, save/restore and idle evidence with native LP.
+
+restoredMorph/idleMorph retain the complete platform tool row from steps.jsonl.
+The provider returns only morph.value, so its original request identifies the
+quantity, actor, morph name and ownership key being compared.
+"""
 
 import argparse
 import json
@@ -44,8 +49,18 @@ def validate_attack(fixture, target, attack):
     return observed
 
 
-def keyed_value(raw, expected):
-    actor, morph = raw["actor"], raw["morph"]
+def keyed_value(raw, expected, name):
+    require(isinstance(raw, dict) and raw.get("kind") == "tool" and raw.get("tool") == "platform",
+            "Owned morph evidence needs the complete platform tool row, including its original request")
+    args = raw.get("args", {})
+    require(isinstance(args, dict) and args.get("operation") == "world.read" and
+            args.get("request") == {"quantity": "body-morph-storage", "actor": PLAYER,
+                                    "morph": name, "key": "LivingPhysique.Morphs"},
+            "Owned morph evidence requested a different quantity, actor, morph or ownership key")
+    result = raw.get("result", {})
+    require(isinstance(result, dict) and isinstance(result.get("actor"), dict) and
+            isinstance(result.get("morph"), dict), "Owned morph provider result is unavailable")
+    actor, morph = result["actor"], result["morph"]
     require(actor.get("reference") == PLAYER["reference"] and actor.get("base") == PLAYER["base"] and
             actor.get("loaded3D") is True and number(morph.get("value"), -1, 1) and
             abs(morph["value"] - expected) <= 2e-8, "Owned keyed morph differs from native replay")
@@ -61,7 +76,7 @@ def compare(fixture, outcomes, captures):
             before["incarnation"] == hit["incarnation"] < restored["incarnation"] and
             before["revision"] < hit["revision"],
             "Expected a newer committed state in the same world followed by a new LP load session")
-    arm = keyed_value(captures["restoredMorph"], outcomes["hit"]["morphs"][HIT_MORPH])
+    arm = keyed_value(captures["restoredMorph"], outcomes["hit"]["morphs"][HIT_MORPH], HIT_MORPH)
     report = {"attack": attack, "before": before, "hit": hit, "restored": restored,
               "restoredArmsFore": arm, "idle": None,
               "scope": "Correlation of exact target health, one native input and native LP replay. "
@@ -85,7 +100,7 @@ def compare(fixture, outcomes, captures):
                 elapsed["incarnation"] == grace["incarnation"] == restored["incarnation"] and
                 elapsed["revision"] > grace["revision"] > restored["revision"],
                 "Idle checkpoint must follow the restored actor in the same session")
-        thigh = keyed_value(captures["idleMorph"], outcomes["idle"]["morphs"][IDLE_MORPH])
+        thigh = keyed_value(captures["idleMorph"], outcomes["idle"]["morphs"][IDLE_MORPH], IDLE_MORPH)
         report["idle"] = {"clock": clock, "gracePhysiology": grace, "physiology": elapsed, "ownedLegsThigh": thigh}
     return report
 
