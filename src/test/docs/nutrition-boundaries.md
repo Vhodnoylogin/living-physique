@@ -177,6 +177,12 @@ Use two naturally prepared player fixtures with Survival enabled through its
 actual game interface: one clearly above stage 1 and one below it. Pin each save
 pair. Never manufacture positive timing evidence by setting the hunger globals.
 Read and retain their raw finite values, normalized values and source availability.
+The official activation condition is completed `MQ101`, or enabled combat
+controls while the player is outdoors. A fresh indoor QASmoke start with the
+quest incomplete cannot establish this fixture. Use a qualified disposable
+post-`MQ101` save, or first activate Survival outdoors through its own UI and
+return through an independently qualified route. Verify current values in game.
+The `hungry` role below denotes LP's surplus gate at the first threshold.
 
 For each fixture, capture mode/source/conditions/reserve/day and all four globals,
 consume one verified food through Inventory, and retain a bounded timeline of
@@ -207,6 +213,45 @@ reports `coversDeclaredBand: false` even when the native reserve replay matches.
 The independently obtained gameplay receipt and save pair are required for
 live acceptance. Synthetic observations exercise the comparator and the native
 replay only.
+
+### Inventory with the ordinary calendar
+
+Generate the fragment with `--observed-clock`. Keep the unpaused `state.read`
+results before opening and after closing Inventory. Extract each result's
+`scene` for `--scene-before` and `--scene-after`. Pass `--observed-clock`
+and the unpaused `--after-close` LP payload to the comparator. This route
+assumes an unre-based LP calendar and the same actor, process, world and loaded
+settings throughout. Use the ordinary input and count receipts and witness
+continuous stationary behavior with Inventory open and paused across the meal.
+Position at two endpoints alone cannot establish the intervening actions.
+
+The bounded comparison uses native calculations for the largest and smallest
+passive reserve loss possible up to the recorded meal day. It checks the ranges
+with and without surplus credit. `gateDistinguished` requires that only one band
+can explain the actual reserve within tolerance. At saturation or with enough
+unobserved time, both can fit. `frozenVsLatestDistinguishable` requires the raw
+post-meal globals to fall on the other side of the threshold and the reserve to
+exclude that band's range. Ordinary passive work after closing Inventory does
+not enter the meal comparison.
+
+For byte-for-byte replay, generate the same fragment with `--exact-saves`.
+Keep `survival-before` and `survival-after` from the same owned attempt. Supply
+`--save-captures` and `--inspector`. The capture file has `before` and `after`
+entries, each with `ess`, `skse` and the original `saveReceipt` object. Relative
+paths start at the capture file. Use the exact installed package's native
+Workbench and co-save inspector, settings and profiles.
+
+The exact comparison replays any saved passive Survival prefix in the first
+co-save to establish the paused starting state. It advances to the recorded meal
+day using that state's held hunger, then applies `feed` on the same day using
+the actual admitted sample. The second co-save must isolate the meal by its
+committed sequence and match the full portable state. A single additional commit
+strictly after the meal day is accepted only if the full state also matches the
+quiet passive advance. Later commands still pending in the second co-save must
+be an inspectable passive Survival prefix. An intervening or unidentified
+commit leaves exact replay unverified. A bounded comparison can still be run
+without the optional save inputs. Neither calculation establishes applied SKEE
+morphs or substitutes for a separate reload check.
 
 After closing menus, advance a bounded ordinary game-time interval and compare
 reserve depletion with the held observed hunger sample through the actual native

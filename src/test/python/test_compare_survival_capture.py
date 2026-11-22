@@ -2,11 +2,12 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from build_checkpoint_steps import build as build_save
 from build_survival_meal_steps import build
-from compare_survival_capture import classify_capture, verify_after_close
-from live_modes.projection_oracle import f32
+from compare_survival_capture import classify_capture, compare_observed, verify_after_close
+from live_modes.projection_oracle import REGIONS, f32
 from test_compare_live_meal import APPLE, observations
 
 
@@ -19,6 +20,17 @@ def case(prepared=145, admitted=100, later=70):
     consume = {"gameplay": {"completed": True}, "inventory": {"consumed": True, "itemFormId": APPLE,
               "open": True, "paused": True, "beforeCount": 1, "afterCount": 0}}
     return before, after, consume
+
+
+def observed_case(reserve):
+    before, after, consume = case()
+    before["cached"]["nutritionSource"] = 2
+    after["cached"].update(day=10.02, nutritionDay=10.02, nutritionSource=2, reserve=reserve)
+    after["cached"]["conditions"][0] -= .001
+    after["lastAdmittedMeal"]["day"] = 10.02
+    scene = {"playerLoaded": True, "cell": {"formId": "0x00032AE7"}, "position": [1, 2, 3]}
+    scenes = ({**scene, "daysPassed": 10.01}, {**scene, "daysPassed": 10.03})
+    return before, after, classify_capture(before, after, consume, APPLE, "hungry"), scenes
 
 
 class SurvivalCaptureTests(unittest.TestCase):
@@ -108,6 +120,48 @@ class SurvivalCaptureTests(unittest.TestCase):
         closed["admittedMeals"] += 1
         with self.assertRaisesRegex(ValueError, "additional meal"):
             verify_after_close(after, closed)
+
+    def test_observed_clock_allows_later_passive_loss_and_pending_advance(self):
+        _, after, _, _ = observed_case(-.001)
+        closed = deepcopy(after)
+        closed.update(worldPaused=False, inventoryOpen=False)
+        closed["cached"].update(day=10.03, nutritionDay=10.03, reserve=-.002, pendingCommands=1)
+        self.assertEqual(verify_after_close(after, closed, observed_clock=True)["band"], "well-fed")
+        closed["cached"]["reserve"] = 0
+        with self.assertRaisesRegex(ValueError, "clock/body"):
+            verify_after_close(after, closed, observed_clock=True)
+
+    def test_observed_clock_gate_distinguishes_credit_when_the_native_bounds_allow_it(self):
+        def state(reserve):
+            return {"state": [0], "nutrition": {"reserve": reserve}}
+
+        for observed, fed_minimum, distinguished in ((-.001, .022, True), (0, -.001, False), (.01, .022, None)):
+            before, after, evidence, scenes = observed_case(observed)
+            calls = [[{"nutrition": {"mode": "survival", "foodPortion": 1}}, {"state": [0]}],
+                     [state(-.002), state(0)], [state(fed_minimum), state(.024)]]
+            with self.subTest(observed=observed), patch("compare_survival_capture.exchange", side_effect=calls) as exchange, \
+                    patch("compare_survival_capture.projection_state", return_value=[0]):
+                if distinguished is None:
+                    with self.assertRaisesRegex(ValueError, "outside the native bounds"):
+                        compare_observed(before, after, evidence, APPLE, scenes, ["native"], {}, "himbo")
+                    continue
+                result = compare_observed(before, after, evidence, APPLE, scenes, ["native"], {}, "himbo")
+                self.assertIs(result["gateDistinguished"], distinguished)
+                self.assertIs(result["frozenVsLatestDistinguishable"], distinguished)
+                self.assertEqual([request["survival"]["hunger"] for request in exchange.call_args_list[1].args[1]], [1., 0.])
+                self.assertTrue(all(request["day"] == after["cached"]["day"] for request in exchange.call_args.args[1]))
+
+    def test_observed_clock_refuses_wrong_source_clock_and_training(self):
+        for error in ("nutrition source", "clock bracket", "calendar or muscle"):
+            before, after, evidence, scenes = observed_case(0)
+            if error == "nutrition source":
+                after["cached"]["nutritionSource"] = 3
+            elif error == "clock bracket":
+                scenes[0]["daysPassed"] = 10.025
+            else:
+                after["cached"]["conditions"] = [.3] * len(REGIONS)
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                compare_observed(before, after, evidence, APPLE, scenes, ["native"], {}, "himbo")
 
 
 if __name__ == "__main__":

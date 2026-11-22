@@ -75,7 +75,7 @@ class ReadbackTests(unittest.TestCase):
         after["lastAdmittedMeal"]["day"] = 10.
         with self.assertRaisesRegex(ValueError, "committed day"):
             validate_pair(before, after, APPLE, True, observed_clock=True)
-        with self.assertRaisesRegex(ValueError, "requires standalone food"):
+        with self.assertRaisesRegex(ValueError, "requires food"):
             validate_pair(before, before, APPLE, False, observed_clock=True)
 
 

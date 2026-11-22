@@ -60,10 +60,17 @@ def validate_pair(before, after, item, food, band=None, *, observed_clock=False)
     start = validate_checkpoint(before, "before", paused=True)
     end = validate_checkpoint(after, "after", paused=True)
     if observed_clock:
-        require(before["nutritionMode"] == 1 and food, "Observed-clock meal replay requires standalone food")
+        require(food, "Observed-clock meal comparison requires food")
     clock_matches = start["day"] <= end["day"] if observed_clock else start["day"] == end["day"]
+    if observed_clock and before["nutritionMode"] == 2 and start["day"] < end["day"]:
+        # The calendar can advance before the Inventory pauses. Only muscle
+        # decay is consistent with a stationary, food-only scenario.
+        conditions_match = all(current <= previous + 1e-12
+                               for previous, current in zip(start["conditions"], end["conditions"]))
+    else:
+        conditions_match = start["conditions"] == end["conditions"]
     require(before["session"] == after["session"] and before["nutritionMode"] == after["nutritionMode"] and
-            clock_matches and all(start[key] == end[key] for key in ("incarnation", "baseFormId", "conditions")),
+            clock_matches and conditions_match and all(start[key] == end[key] for key in ("incarnation", "baseFormId")),
             "Actor identity, mode, calendar or muscle condition changed during the meal test")
     require(after["admittedMeals"] - before["admittedMeals"] == int(food),
             "Expected exactly one admitted food receipt, or zero for the nonfood control")
@@ -114,6 +121,7 @@ def stationary_scenes(before, after):
 def compare(before, after, item, food, band, native, config, profile, *, observed_clock=False, consume=None, scenes=None):
     sample = validate_pair(before, after, item, food, band, observed_clock=observed_clock)
     if observed_clock:
+        require(before["nutritionMode"] == 1, "Observed-clock meal replay in this comparator requires standalone food")
         require(isinstance(consume, dict), "Observed-clock replay needs the ordinary Inventory input receipt")
         validate_consumption(consume, item)
         require(scenes is not None and all(isinstance(scene, dict) for scene in scenes),
