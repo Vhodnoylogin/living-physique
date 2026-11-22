@@ -116,6 +116,7 @@ struct Runtime::Impl {
         SurvivalSample sample;
     };
     mutable std::mutex mutex;
+    std::shared_ptr<const Configuration> fileConfig;
     std::shared_ptr<const Configuration> config;
     Deferred calculation;
     Skee skee;
@@ -684,7 +685,9 @@ bool Runtime::configure() {
     try {
         auto candidate = std::make_shared<const Configuration>(loadConfiguration(configPath));
         std::scoped_lock lock(impl_->mutex);
-        return impl_->replaceConfiguration(std::move(candidate));
+        if (!impl_->replaceConfiguration(candidate)) return false;
+        impl_->fileConfig = std::move(candidate);
+        return true;
     } catch (const std::exception& e) {
         SKSE::log::error("Configuration rejected; previous retained: {}", e.what()); return false;
     }
@@ -716,6 +719,9 @@ void Runtime::revert() { suspend(); }
 void Runtime::beginSession(bool fresh) {
     std::scoped_lock lock(impl_->mutex);
     impl_->invalidate(fresh);
+    // Start with the last accepted file settings. A saved MCM choice is
+    // restored by that save's quest after load.
+    impl_->config = impl_->fileConfig;
     impl_->starting = !impl_->corrupt;
 }
 void Runtime::save(SKSE::SerializationInterface* serial) {
