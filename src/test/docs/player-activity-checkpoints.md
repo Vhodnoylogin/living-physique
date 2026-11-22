@@ -55,9 +55,22 @@ independent offset-aware timeline before attempting this exact scenario.
 Use `compare_player_activity_capture.py` with the same `--native`,
 `--resources`, and `--fixture`, plus `--captures` and report file
 `--output`. The capture file contains the raw payloads under `target`,
-`attack`, `before`, `hit`, `restored` and `restoredMorph`. Include
-`grace`, `idle`, `idleMorph` and `idleClock` together for the idle stage.
+`attack`, `before`, `hit` and `restored`. For `restoredMorph`, retain the
+complete successful platform tool row from the attempt's `steps.jsonl`:
+`kind: "tool"`, `tool: "platform"`, its original `args` and its `result`.
+The `args` must specify `operation: "world.read"`; its request contains quantity
+`body-morph-storage`, the exact player actor reference/base, morph `ArmsFore`
+and key `LivingPhysique.Morphs`. The provider result contains only the morph
+value; its original request establishes which contribution was read. A
+result-only payload cannot satisfy this checkpoint, even if its number matches.
+Do not manufacture request metadata around a detached result.
+
+Include `grace`, `idle`, `idleMorph` and `idleClock` together for the idle stage.
+`idleMorph` retains the same complete tool-row format, with `LegsThigh` as
+the requested morph and the same player/key. Both tool rows keep the actual
+provider response unchanged; the comparator checks request identity before
+comparing the returned value to the native prediction.
 The clock object uses `beforeDaysPassed`, `afterFirstDaysPassed`,
 `afterDaysPassed` and two actual native `waits` receipts. Retain the
-operator's raw requests, attempt ID, game/provider pins and restoration
+remaining operator requests, attempt ID, game/provider pins and restoration
 records outside the comparator input.
