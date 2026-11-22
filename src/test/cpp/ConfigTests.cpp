@@ -86,6 +86,18 @@ void movementCaptureTransitions() {
         capture.reset();
         check(next(100).empty(), "Selection or configuration reset invalidates movement history");
         check(next(100) == "walk", "Movement resumes after explicit reset baseline");
+
+        // An observed missing/unloaded actor keeps physiology but loses its
+        // movement history. Even a gap inside the ordinary stall limit must
+        // not become exercise when that same actor becomes loaded again.
+        capture.reset();
+        frame.position = {};
+        check(next(0).empty(), "Loaded actor establishes availability baseline");
+        capture.reset(); // Runtime's observed unavailable boundary.
+        frame.position.x = 100;
+        check(lp::movementActivity(capture.observe(frame, interval * 2), interval).empty(),
+            "Reload inside stall limit does not credit the offscreen interval");
+        check(next(100) == "walk", "Exercise resumes on the next complete loaded interval");
     }
 }
 }

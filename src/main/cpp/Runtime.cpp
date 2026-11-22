@@ -364,7 +364,14 @@ struct Runtime::Impl {
             } else warnBackpressure();
         }
     }
+    void observeMovementAvailability(ActorId id, RE::Actor* actor) {
+        if (actor && actor->Is3DLoaded()) return;
+        // Keep selected actors' physiological clocks, but never bridge a known
+        // offscreen interval with their last loaded locomotion sample.
+        if (const auto view = views.find(id); view != views.end()) view->second.movement.reset();
+    }
     void capture(RE::Actor* actor, double day, Clock::time_point now, bool forced = false) {
+        if (actor) observeMovementAvailability(actor->GetFormID(), actor);
         clearExcluded(actor);
         (void)observeOrigin(actor); // Form invalidation must not wait behind this actor's inbox head.
         // Do not advance beyond receipts still waiting for this actor. They keep
@@ -607,7 +614,9 @@ struct Runtime::Impl {
         wasPaused = false;
         if (now - lastCapture >= std::chrono::duration<double>(config->settings.tickSeconds)) {
             lastCapture = now;
-            capture(RE::PlayerCharacter::GetSingleton(), day, now);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player) observeMovementAvailability(playerID, nullptr);
+            capture(player, day, now);
             double started = milliseconds();
             const auto passBudget = scheduling.captureBudgetMilliseconds / 3.0;
             const auto companionChecks = std::min(scheduling.captureActorsPerTick, companions.size());
@@ -616,6 +625,7 @@ struct Runtime::Impl {
                 if (next == companions.end()) next = companions.begin();
                 const auto id = *next; companionCursor = id;
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                observeMovementAvailability(id, actor);
                 if (actor) {
                     if (!actor->IsPlayerTeammate()) companions.erase(id);
                     if (actor->Is3DLoaded()) capture(actor, day, now);
@@ -630,9 +640,10 @@ struct Runtime::Impl {
                 const auto index = trackedCursor++ % tracked.size();
                 const auto id = tracked[index];
                 if (id == playerID) continue;
-                if (inbox.pendingFor(id)) continue;
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
                 auto& view = views.at(id);
+                observeMovementAvailability(id, actor);
+                if (inbox.pendingFor(id)) continue;
                 if (actor && actor->IsDeleted()) {
                     calculation.removeActor(id); applications.remove(id); views.erase(id); companions.erase(id);
                     tracked[index] = tracked.back(); tracked.pop_back(); continue;
