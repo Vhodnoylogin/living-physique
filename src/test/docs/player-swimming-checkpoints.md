@@ -1,0 +1,118 @@
+# Ordinary player swimming across all six regions
+
+This is a proposed Skyrim SE subject for an exact Living Physique package.
+Run it through Polygon after the fixture, independent readback and owned
+save route are qualified. An offline replay checks the captured state.
+Photos and the runtime qualification have separate evidence.
+
+## Fixture and measurements
+
+- Use a disposable save at a quiet swimming location with room to move and
+  stay in one engine cell. Fix the player identity, selected body family,
+  configuration, DLL, game/SKSE, RaceMenu and observing tools. Prepare the
+  position before the measured interval. Observe a new LP player state with
+  all six conditions and daily loads at zero. The complete co-save verifies
+  those loads and the start of the regional grace periods. Avoid midnight
+  during preparation, swimming, the settling period and both saves.
+- Keep the mode and game clock ordinary. Use one controlled pass with the
+  package's stock nutrition setting, `off`. Run a separate stationary-baseline
+  and swim pass with a pinned `standalone` overlay to measure activity energy.
+  Keep the reserve away from saturation. Equip no weapon during the swim
+  and keep other exercise, food, combat and mounts out of the measured interval.
+- Preserve before and after owned ESS/SKSE pairs. Retain the original save
+  receipts and independent scene reads around them. Capture settled LP player
+  readbacks with exact reference/base, same session/incarnation, raw clock,
+  cached conditions and reserve, mode/source and raw and numerical queue
+  counts. At each endpoint require a committed result with no pending actor
+  receipts or exercise commands. Record any unresolved queued work before
+  deciding whether the chosen pair establishes a pure interval.
+- Record a continuous ordinary swim interval with independent evidence
+  of both actual movement and the swimming state. Preserve the elapsed
+  real-time bracket, unpaused state, matched player/cell identity and scene
+  positions. Keep the full raw tool rows for any native samples. Preserve
+  original video and its synchronized time bounds if the qualified route
+  uses an operator-observed action. Document interruptions and how the
+  independent observations bound the candidate time available for admission.
+
+## What the existing tools can establish
+
+The stock `inspect scene` result supplies player readiness, position, cell and
+`daysPassed`. It needs an independent locomotion witness. A prospective typed
+read is SKSE's `Actor.IsSwimming()` on player reference `0x00000014`.
+`IsSprinting()`, `IsRunning()` and `IsOnMount()` are separate vanilla actor
+reads. Verify actual callable metadata and preserve the raw responses in
+the qualified route. Sparse `true` samples alone leave the intervening
+movement and time uncertain.
+
+The current composed executor has ordinary directional movement pulses
+bounded to 0.05–1 seconds and verifies horizontal displacement. It has no
+dedicated ordinary swim/sprint or in-game waiting operation. A pulse receipt
+establishes an input duration. LP units come from the runtime sampler.
+Combine an authorized operator swim with an independent readback route if
+the executor cannot maintain and observe the interval.
+
+At the shipped one-second player tick, each LP sample can credit up to
+three real seconds, must have moved at least five game units, and rejects
+movement faster than 1,200 units per second. Admission also requires the
+same cell and epoch, valid locomotion and an unpaused, unmounted actor.
+The game adapter excludes airborne and kill-move movement. Water entry,
+turns, menu transitions and capture lag can change credited seconds.
+An observation at the beginning or end of a possible sample spans an
+interval, so account for uncertainty in the bracket. Use zero as the lower
+bound when the independent witness establishes no positive minimum.
+
+## LP replay and next gates
+
+Use `../python/compare_swimming_capture.py` with the exact Workbench CLI and
+co-save inspector from the pinned candidate, the configured resources and
+the attempt's evidence. The current comparator takes the standalone pass.
+Run it with `--captures`, `--native`, `--inspector`, `--resources`, `--profile`
+and `--output`. Decode both saves with the production codec.
+
+- `before` and `after` contain `ess`, `skse`, the original `saveReceipt`, and
+  `player` with the raw LP inspect payload. The saved queue may contain a
+  passive standalone prefix. Preserve the attempt's recorded ordering.
+- `scenes` contains the raw `scene` payloads at `before`, `swimStart`,
+  `swimEnd` and `after`. Keep the first and last co-saves within the overall
+  comparison and the final simulated swim day within the swim bracket.
+- `movement` contains `evidencePath`, `evidenceSha256`,
+  `minimumEligibleSeconds` and `maximumEligibleSeconds`. The comparator pins
+  the original evidence file. The qualified operator or independent witness
+  establishes the actual interval. Paths are relative to the capture file.
+
+Compare the start and end LP cache to the owned save states and the actual
+scene clocks. Quantitative evidence starts with the unsaturated daily-load
+deltas of all six regions. Their stock swim coefficients must imply one
+consistent positive real duration within the independent upper and lower
+bounds. Check the observed changes in conditions against the native replay.
+In standalone mode, quantify the activity's energy separately from the
+passive reserve loss over the observed change in game day. Retain all mode,
+identity, lifecycle and independent action witnesses. This signature
+supports attribution to swimming when the fixture excludes other activity
+and the action itself is independently witnessed.
+
+On the exact native `37c1113` stock reference, 30 admitted seconds from
+neutral give about `[0.010029, 0.008603, 0.007174, 0.005743, 0.010029,
+0.008603]` in arms, shoulders, chest, core, back and legs. At that point the
+projection is below the normal 0.002 application threshold. A reference
+of 120 admitted seconds moves multiple morphs above the threshold in each
+profile. These are replay inputs and provide planning magnitudes only.
+
+The first useful live swim proves a small numerical increase across all six
+regions. A separate qualified checkpoint checks any projected morph that
+actually exceeds the apply threshold through the independent
+`LivingPhysique.Morphs` key. The ordinary melee comparison in
+[player-activity-checkpoints.md](player-activity-checkpoints.md) adds a
+matched hit and quiet idle control without claiming leg growth from a hit.
+For decline from a fresh baseline, compare recorded ordinary 24-hour waits
+across the grace period. Use the actual elapsed calendar and the saved
+`lastActiveDay` of each region to determine when each should fall below zero.
+The operator's wait route is a separate qualification.
+
+For a photo labelled as an ordinary gameplay outcome, retain the achieved
+LP state, same applied key readback, exact body/outfit and matched pose,
+camera and light. The 21-day Morphbench pacing reference uses eleven
+scheduled sessions of 300 swim seconds, 30 melee hits, 12 power hits and
+120 run seconds. Its already rendered comparison provides an offline
+reference for the shape, while a short live swim supplies different
+physiology and its own honest capture label.
