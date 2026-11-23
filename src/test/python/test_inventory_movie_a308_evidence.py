@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from collect_inventory_attempt import collect
-from inventory_movie_evidence import JOURNAL_EXECUTORS, ROUTE, WORLD_EVENTS
+from inventory_movie_evidence import JOURNAL_EXECUTORS, REGIONAL_PHOTO_ARCHIVE_SHA, ROUTE, WORLD_EVENTS
 from test_collect_inventory_attempt import InventoryFixture, SCENARIO_SHA, digest, read, write
 from test_inventory_movie_evidence import CELL, SWF, movie
 
@@ -172,6 +172,26 @@ def emit(archive, scenario, output, contradiction=None):
     fixture.scenario_path.write_bytes(scenario.read_bytes())
     fixture.state["scenarioHash"] = SCENARIO_SHA
     fixture.save()
+
+
+@unittest.skipUnless(os.environ.get("LP_INVENTORY_REGIONAL_ARCHIVE") and os.environ.get("LP_INVENTORY_MOVIE_SCENARIO"),
+                     "set the exact regional photo portable and frozen Inventory scenario")
+class InventoryModernArchiveTests(unittest.TestCase):
+    def test_current_ui_journal_requires_current_owned_load_evidence(self):
+        archive = Path(os.environ["LP_INVENTORY_REGIONAL_ARCHIVE"]).resolve()
+        scenario = Path(os.environ["LP_INVENTORY_MOVIE_SCENARIO"]).resolve()
+        self.assertEqual(digest(archive), REGIONAL_PHOTO_ARCHIVE_SHA)
+        root = Path(self.enterContext(TemporaryDirectory())) / "run"
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()),
+                                 "--emit", str(archive), str(scenario), str(root)],
+                                timeout=40, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        pairs = {tag: tuple(next(root.glob("*_" + tag + suffix)) for suffix in (".ess", ".skse"))
+                 for tag in ("baseline", "fed")}
+        # The live collector must accept the newly produced UI journal and then
+        # fail closed on the old fixture's incomplete load/process evidence.
+        with self.assertRaisesRegex(ValueError, "Original baseline load archive is unverified"):
+            collect(root, root / "scenario.json", pairs, executor_archive=archive)
 
 
 @unittest.skipUnless(os.environ.get("LP_INVENTORY_JOURNAL_ARCHIVE") and os.environ.get("LP_INVENTORY_MOVIE_SCENARIO"),

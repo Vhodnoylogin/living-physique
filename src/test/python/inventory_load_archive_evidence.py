@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from compare_live_meal import require
-from inventory_movie_evidence import LOAD_PROVENANCE_ARCHIVES, RESTART_ARCHIVE_SHA, reviewed_executor
+from inventory_movie_evidence import GUARDED_LOAD_ARCHIVES, LOAD_PROVENANCE_ARCHIVES, reviewed_executor
 from scenario_receipts import accepted_response, canonical
 
 
@@ -48,7 +48,7 @@ def verify_loads(run, state, executor, original, pairs, *, readback_steps=None):
     require(slots and set(slots) == set(pairs), "Owned load cases do not match the original requested save pairs")
     readbacks = {}
     if readback_steps is not None:
-        require(checksum == RESTART_ARCHIVE_SHA and set(readback_steps) == set(slots),
+        require(checksum in GUARDED_LOAD_ARCHIVES and set(readback_steps) == set(slots),
                 "Expected the reviewed guarded readback verifier and one step for each load")
         readbacks = {tag: next(index for index, step in enumerate(steps) if step["name"] == name)
                      for tag, name in readback_steps.items()}
@@ -80,7 +80,7 @@ def verify_loads(run, state, executor, original, pairs, *, readback_steps=None):
                 and load["receipt"]["receipt"] == {"file": receipt.name, "sha256": sha256(original(receipt)).hexdigest()}
                 and load["receipt"]["response"] == {"file": payload.name, "sha256": sha256(original(payload)).hexdigest()},
                 f"Original {tag} load proof does not bind the same LP receipt and world")
-        if checksum == RESTART_ARCHIVE_SHA:
+        if checksum in GUARDED_LOAD_ARCHIVES:
             observed = load["afterWorld"]
             require(load["worldGeneration"] == observed.get("worldGeneration") and observed.get("port") == state["port"]
                     and canonical(observed.get("game")) == canonical(state["game"]) and

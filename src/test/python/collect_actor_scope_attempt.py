@@ -5,14 +5,16 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+import actor_scope_guarded_evidence as guarded
 from actor_scope_matrix import STARTUP, configurations
 from actor_scope_workload import compare_observations, prepare_expectations, receipt_scenario
 from collect_swim_attempt import verify_inspect_admission
-from collect_swim_idle import unique, verify_bootstrap, verify_executor
+from collect_swim_idle import EXECUTOR_ARCHIVE_SHA256, unique, verify_bootstrap, verify_executor
 from collect_swim_movement import decode, integer, same
 from compare_live_meal import number, require
 from compare_save_checkpoint import digest
-from scenario_receipts import accepted_response
+from inventory_movie_evidence import REGIONAL_PHOTO_ARCHIVE_SHA, reviewed_executor
+from scenario_receipts import accepted_response, canonical
 from swim_morph_storage import STORAGE_READS, verify_storage
 
 
@@ -45,7 +47,7 @@ def startup_from_log(run, state, original):
     return line
 
 
-def checked_rows(run, state, journal, original, fixture, expected):
+def checked_rows(run, state, journal, original, fixture, expected, *, guarded_ids=None):
     steps = state["scenario"]["steps"]
     phases = [(line, row) for line, row in journal if row.get("kind") == "phase"]
     indices = [unique(phases, lambda row: row.get("name") == "scenario: " + step["name"], step["name"] + " phase")[0]
@@ -63,6 +65,9 @@ def checked_rows(run, state, journal, original, fixture, expected):
         accepted_line, accepted = unique(phase, lambda row: row.get("kind") == "tool" and row.get("tool") == tool and
             same(row.get("args"), args) and same(row.get("result"), result) and same(row.get("scenarioStep"), context),
             name + " accepted result")
+        if guarded_ids is not None and tool == "inspect" and args.get("kind") == guarded.PROVIDER:
+            admission_hash = sha256(canonical(state["inspectDependencyAdmission"])).hexdigest()
+            guarded.guarded_read(phase, state, args, context, accepted_line, admission_hash, guarded_ids)
         if tool == "platform":
             role = name.split("-", 1)[0]
             incarnation = result["incarnation"]
@@ -121,24 +126,41 @@ def collect(run, declaration, fixture_path, ess, skse, stock_resources, overlay_
     game, generation = state["game"], state["ownedWorldGeneration"]
     require(integer(game["pid"]) and integer(game["birth"]) and integer(generation) and integer(state["port"]) and
             game["path"].replace("\\", "/").casefold().endswith("/skyrimse.exe"), "Missing owned SE process")
-    verify_executor(run, state, archive, original)
+    archive_sha = sha256(original(archive, 16 * 1024 * 1024)).hexdigest()
+    require(archive_sha in (EXECUTOR_ARCHIVE_SHA256, REGIONAL_PHOTO_ARCHIVE_SHA),
+            "Expected an exact reviewed actor scope executor archive")
+    modern = archive_sha == REGIONAL_PHOTO_ARCHIVE_SHA
+    if modern:
+        reviewed_executor(archive, run, state, original)
+    else:
+        verify_executor(run, state, archive, original)
     admission = verify_inspect_admission(state, game, generation, modules)
     verify_staged_resources(state, {"settings.json": inputs[overlay_path], **{
         path.relative_to(stock_resources).as_posix().casefold(): inputs[path] for path in profiles}})
     journal = [(line, decode(row)) for line, row in enumerate(
         original(run / "steps.jsonl", 64 * 1024 * 1024).splitlines(), 1)]
-    rows, receipts, first = checked_rows(run, state, journal, original, fixture, expected)
-    bootstrap = journal[:first - 1]
-    require(verify_bootstrap(state, bootstrap, ess, skse) == fixture["cell"],
-            "Loaded fixture did not reach the declared common cell")
-    unique(bootstrap, lambda row: row.get("kind") == "inspect-dependencies-admitted" and
-           all(same(row.get(key), value) for key, value in admission.items()), "LP reader admission before workload")
+    proof = {}
+    if modern:
+        first, _ = unique(journal, lambda row: row.get("kind") == "phase" and
+                          row.get("name") == "scenario: " + scenario["steps"][0]["name"], "first actor scope phase")
+        evidence, request_ids = guarded.bootstrap_admission(run, state, journal, first, fixture, (ess, skse),
+                                                            {name: inputs[path] for name, path in modules.items()}, original)
+        rows, receipts, _ = checked_rows(run, state, journal, original, fixture, expected, guarded_ids=request_ids)
+        guarded.verify_initial_world_progress(state, journal, max(item["journalLine"] for item in receipts.values()))
+        proof["guardedEvidence"] = evidence
+    else:
+        rows, receipts, first = checked_rows(run, state, journal, original, fixture, expected)
+        bootstrap = journal[:first - 1]
+        require(verify_bootstrap(state, bootstrap, ess, skse) == fixture["cell"],
+                "Loaded fixture did not reach the declared common cell")
+        unique(bootstrap, lambda row: row.get("kind") == "inspect-dependencies-admitted" and
+               all(same(row.get(key), value) for key, value in admission.items()), "LP reader admission before workload")
     capture = {"settingsSha256": inputs[overlay_path], "startupLine": startup_from_log(run, state, original), "rows": rows}
     comparison = compare_observations(capture, fixture, overlay, inputs[overlay_path], expected, selected, scenario["steps"])
     require(all(digest(path) == pin for path, pin in inputs.items()), "An original changed during verification")
     return {"schemaVersion": 1, "scopeCase": case, "runId": state["id"], "game": game, "worldGeneration": generation,
             "observed": comparison, "receipts": receipts, "capture": capture, "gameQualified": False,
-            "inputs": {str(path): checksum for path, checksum in inputs.items()},
+            "inputs": {str(path): checksum for path, checksum in inputs.items()}, **proof,
             "scope": "Actor scope, one explicit API workload per role and original RaceMenu keyed storage observations."}
 
 

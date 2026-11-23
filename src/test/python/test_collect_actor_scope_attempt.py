@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from actor_scope_guarded_evidence import BASIS, guarded_read, verify_initial_world_progress
 from actor_scope_matrix import ROLES, configurations
 from actor_scope_workload import receipt_scenario
 from collect_actor_scope_attempt import checked_rows, startup_from_log, verify_staged_resources
@@ -115,6 +116,70 @@ class ActorScopeAttemptTests(unittest.TestCase):
         state["launchIntents"]["game"]["at"] = 12
         with self.assertRaisesRegex(ValueError, "stale"):
             startup_from_log(self.root, state, original)
+
+
+class GuardedActorScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.game = {"pid": 42, "birth": 100, "path": "C:/Synthetic/SkyrimSE.exe"}
+        self.state = {"id": "synthetic-scope", "game": self.game, "port": 8732,
+                      "initialWorldTransition": {"cursor": 9}}
+        self.context = {"receiptId": "c" * 32, "section": "steps", "index": 3, "requestAttempt": 2}
+        self.args = {"kind": "living_physique_actor_v1", "actorFormId": "0x00000014", "readSurvivalGlobals": False}
+        self.admission = "a" * 64
+        self.guard = {"kind": "platform-current-world-validated", "game": self.game, "port": 8732,
+                      "generation": 1, "cursor": 9, "basis": BASIS}
+        checkpoint = {"transitionKey": "initialWorldTransition", "game": self.game, "port": 8732,
+                      "worldGeneration": 1, "cursor": 9}
+        self.phase = []
+        for attempt in (1, 2):
+            context = {**self.context, "requestAttempt": attempt}
+            reply = {"available": attempt == 2}
+            wire = {**tool("inspect", self.args, reply, context), "clientRequestId": str(attempt) * 32}
+            marker = {"kind": "inspect-dependency-observed", "kindName": self.args["kind"],
+                      "admissionSha256": self.admission, "requestSha256": sha256(canonical(self.args)).hexdigest(),
+                      "replySha256": sha256(canonical(reply)).hexdigest(), "before": checkpoint, "after": checkpoint}
+            self.phase.extend({**row, "scenarioStep": context} for row in (self.guard, wire, self.guard, marker))
+
+    def test_final_poll_uses_two_original_independent_guarded_replies(self):
+        ids = set()
+        guarded_read(list(enumerate(self.phase, 1)), self.state, self.args, self.context, 6, self.admission, ids)
+        self.assertEqual(ids, {"1" * 32, "2" * 32})
+        with self.assertRaisesRegex(ValueError, "final guarded poll"):
+            guarded_read(list(enumerate(self.phase, 1)), self.state, self.args, self.context, 2, self.admission, set())
+
+    def test_rejects_spliced_marker_and_reused_admission_request(self):
+        with self.assertRaisesRegex(ValueError, "original request"):
+            guarded_read(list(enumerate(self.phase, 1)), self.state, self.args, self.context, 6,
+                         self.admission, {"1" * 32})
+        self.phase[7]["replySha256"] = self.phase[3]["replySha256"]
+        with self.assertRaisesRegex(ValueError, "original request"):
+            guarded_read(list(enumerate(self.phase, 1)), self.state, self.args, self.context, 6, self.admission, set())
+
+    def test_world_guards_reconcile_original_cursor_progress_and_reject_load(self):
+        event = {"seq": 9, "topic": "menu", "data": {"name": "HUD Menu", "opening": True}}
+        rows = [(1, {"kind": "initial-world-completed", "transition": {"cursor": 8}}),
+                (2, {"kind": "owned-save-lifecycle-envelope", "transitionKey": "initialWorldTransition",
+                     "runId": "synthetic-scope", "game": self.game, "port": 8732, "loadOrdinal": None,
+                     "restartOrdinal": None, "cursorRequested": 8, "envelope": {"events": [event], "headSeq": 9}}),
+                (3, self.guard)]
+        verify_initial_world_progress(self.state, rows, 3)
+        event.update(topic="lifecycle", data={"event": "preLoadGame"})
+        with self.assertRaisesRegex(ValueError, "crossed a load"):
+            verify_initial_world_progress(self.state, rows, 3)
+
+    def test_world_guards_reject_regressing_producer_head_and_detached_state_cursor(self):
+        prefix = {"kind": "owned-save-lifecycle-envelope", "transitionKey": "initialWorldTransition",
+                  "runId": self.state["id"], "game": self.game, "port": self.state["port"],
+                  "loadOrdinal": None, "restartOrdinal": None, "cursorRequested": 9}
+        rows = [(1, {"kind": "initial-world-completed", "transition": {"cursor": 9}}),
+                (2, {**prefix, "envelope": {"events": [], "headSeq": 10}}),
+                (3, {**prefix, "envelope": {"events": [], "headSeq": 9}}),
+                (4, self.guard)]
+        with self.assertRaisesRegex(ValueError, "producer event head regressed"):
+            verify_initial_world_progress(self.state, rows, 4)
+        self.state["initialWorldTransition"]["cursor"] = 10
+        with self.assertRaisesRegex(ValueError, "Terminal actor scope cursor"):
+            verify_initial_world_progress(self.state, [rows[0], rows[2], rows[3]], 4)
 
 
 if __name__ == "__main__":
