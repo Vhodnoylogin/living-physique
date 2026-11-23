@@ -17,7 +17,13 @@ ARCHIVE_SHA = "8451fb8922e8ba2d9e48bd6bf59842428d6c7c83a22ea35f0b6ef9c52e52d063"
 EXECUTOR_REVISION = "b75234d840848d1b45586983ac8d4a667765ec1e"
 JOURNAL_ARCHIVE_SHA = "ca089d97bf36df1ae09e614f539452f3867390abb80ce4a647a2c3bfb684abf4"
 JOURNAL_EXECUTOR_REVISION = "a308da2dca8b8b100b2c34bb769bb3a0bf44d698"
-REVIEWED_EXECUTORS = {ARCHIVE_SHA: EXECUTOR_REVISION, JOURNAL_ARCHIVE_SHA: JOURNAL_EXECUTOR_REVISION}
+D17_ARCHIVE_SHA = "02c8ac0e767778eaa33e0af4316b83f06f55ed9d84dc9cc52e55f3202c915c5c"
+D17_EXECUTOR_REVISION = "d17c3f09f75b3d58bc98d4ad6c77afa167197ca1"
+EFFECT_ARCHIVE_SHA = "49c7383599ae37507c534f37fdc8653c1f33c4a830f55ca4f5c49fdc68b97ea5"
+EFFECT_EXECUTOR_REVISION = "08003ea49bc720e991244bd36b088a3f48669060"
+JOURNAL_EXECUTORS = {JOURNAL_ARCHIVE_SHA: JOURNAL_EXECUTOR_REVISION, D17_ARCHIVE_SHA: D17_EXECUTOR_REVISION,
+                     EFFECT_ARCHIVE_SHA: EFFECT_EXECUTOR_REVISION}
+REVIEWED_EXECUTORS = {ARCHIVE_SHA: EXECUTOR_REVISION, **JOURNAL_EXECUTORS}
 ROUTE = ("inventory-open", "inventory-navigate-skyui", "inventory-consume-selected", "inventory-close")
 NATIVE_TOOL = "inventory_menu"
 WORLD_EVENTS = ("owned-save-lifecycle-envelope", "platform-current-world-validated")
@@ -225,7 +231,7 @@ def route_pulses(rows, actions):
 
 def collect_movie(archive, run, state, steps, observations, rows, journals, contexts, original):
     archive_bytes, archive_sha = reviewed_executor(archive, run, state, original)
-    verify_journal = archive_sha == JOURNAL_ARCHIVE_SHA
+    verify_journal = archive_sha in JOURNAL_EXECUTORS
     run_id = state["id"]
     admission = state.get("inventoryEquipmentCapability")
     result = json.loads(original(run / "result.json"))

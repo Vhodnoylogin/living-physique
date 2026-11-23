@@ -174,8 +174,8 @@ fed checkpoint. Each restored cache and its keyed RaceMenu storage reading
 are then checked against their respective co-save. The report keeps the
 restored apple counts and the expected reserve without food at the same time.
 
-For `b75234d` and `a308da2` attempts with `inventory_movie` configured, also
-pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
+For `b75234d`, `a308da2`, `d17c3f0` and `08003ea` attempts with `inventory_movie`
+configured, also pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
 retained executor files against the exact archive that produced the run.
 It matches the initial closed Inventory admission across state, result and
 journal, then binds each open, select, consume and close observation to its
@@ -184,7 +184,7 @@ the engine-resolved SWF and observed logical Scaleform URL. A native read
 that shows a closed menu or unpaused game inside this interval invalidates
 the report.
 
-The `a308da2` path rechecks scenario assertions and all Inventory samples
+The `a308da2`, `d17c3f0` and `08003ea` paths recheck scenario assertions and all Inventory samples
 in each action. Its reviewed verifier also requires the exact keyboard
 request, the action checkpoint, and neutral input readbacks before and after
 the tap. The collector rejects a reused native input identity or an extra
@@ -194,10 +194,22 @@ cursor are available. An unavailable stream is recorded in the report with
 its reason. Input completion, item count, and LP meal commit are separate
 observations.
 
-The collector without the three replay arguments reports receipt custody and
-sampled pause. The native replay adds decoded state, cache comparison and
-keyed SKEE values. Continuous pause, physical-run and installed-profile
-provenance, and visible geometry each need their own evidence.
+For an archived `a308da2`, `d17c3f0` or `08003ea` run, add
+`--runtime-config <original-deployment.json>` and `--source-profile <MO2-profile>`
+to check recorded runtime evidence. Use the original approved configuration
+and the original profile name. Keep the raw `steps.jsonl`, final `state.json`
+and `result.json`, and the complete `evidence` directory in the archive.
+The collector checks the native New Game, MO2 profile and QASmoke arrival,
+the three LP readback admissions, both save and load contexts, and the final
+owned exit, evidence manifest and restoration. The final LP log supplies
+ordered readiness markers. The original registrations supply world IDs.
+
+The collector without the replay and runtime arguments reports receipt
+custody and sampled pause. The replay adds decoded state, cache comparison
+and keyed SKEE values. Runtime evidence binds the profile and known loaded
+DLL images in the archive. Effective asset and settings winners in the MO2
+virtual filesystem, continuous pause and visible geometry still require
+independent observations.
 
 The optional `--potion-category-flag` on `build_checkpoint_steps.py` extends
 the observed-clock SkyUI case after the fed reload. Use the flag verified for

@@ -11,19 +11,23 @@ from collect_actor_scope_attempt import verify_staged_resources
 from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from inventory_checkpoint_replay import verify_checkpoints
-from inventory_movie_evidence import collect_movie
+from inventory_movie_evidence import D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, collect_movie
 from scenario_receipts import accepted_response, canonical
 
 
-def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, native=None, resources=None):
+def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, native=None, resources=None,
+            runtime_config=None, source_profile=None):
     """Read originals only. Preserve every accepted checkpoint and its journal line."""
     replay_inputs = (inspector, native, resources)
     require(all(replay_inputs) or not any(replay_inputs), "Checkpoint replay requires the inspector, native Workbench and staged resources")
+    require(bool(runtime_config) == bool(source_profile) and (not runtime_config or executor_archive is not None),
+            "Runtime evidence requires the original configuration, source profile and reviewed executor archive")
     pins = {}
 
     def original(path):
         data = path.read_bytes()
-        pins[path] = sha256(data).hexdigest()
+        checksum = sha256(data).hexdigest()
+        require(pins.setdefault(path, checksum) == checksum, "An original evidence input changed while reading " + path.name)
         return data
 
     state = json.loads(original(run / "state.json"))
@@ -173,6 +177,34 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
                                         for file in (settings, *profiles)})
         pins[inspector], pins[native] = digest(inspector), digest(native)
         report["checkpointReplay"] = verify_checkpoints(accepted_rows, pairs, paired_hashes, inspector, native, config)
+    if runtime_config:
+        from inventory_readback_admissions import verify_admissions
+        from inventory_run_finish import verify_finish
+        from inventory_runtime_evidence import verify_runtime_saves, verify_runtime_startup
+
+        movie = report["inventoryMovieEvidence"]
+        archive_sha = movie["archiveSha256"]
+        require(archive_sha in JOURNAL_EXECUTORS, "Runtime evidence needs a reviewed journal-enabled executor")
+        archive_bytes = original(executor_archive)
+        deployment = {"configuration": json.loads(original(runtime_config)), "directory": runtime_config.parent}
+        result = json.loads(original(run / "result.json"))
+        first = observations[names[0]]["line"]
+        startup = verify_runtime_startup(state, declaration, journal_rows, first, deployment, source_profile, archive_bytes,
+                                         tagged=archive_sha in (D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA))
+        generation = startup["worldGeneration"]
+        require(type(state.get("ownedWorldGeneration")) is int and state["ownedWorldGeneration"] == generation + 2,
+                "Archived Inventory run must finish in the second original owned reload")
+        checkpoints = {generation: (startup["readyLine"], first, None)}
+        for offset, tag in enumerate(("baseline", "fed"), 1):
+            name = f"{tag}-loaded-lifecycle"
+            checkpoints[generation + offset] = (observations[f"{tag}-load"]["line"], observations[name]["line"], accepted_contexts[name])
+        readers = verify_admissions(state, result, journal_rows, checkpoints, startup["expectedModules"])
+        save_runtime = verify_runtime_saves(state, observations, pairs, paired_hashes, generation)
+        finish = verify_finish(run, state, result, journal_rows, original)
+        require(finish["launch"]["admittedLine"] < startup["nativeCalls"][0]["line"]
+                and previous_line < finish["terminationLine"],
+                "Original startup or subject observations are outside the owned game process lifetime")
+        report["runtimeEvidence"] = {"startup": startup, "readbackAdmissions": readers, "saves": save_runtime, "finish": finish}
     require(all(digest(path) == expected for path, expected in pins.items()), "An original evidence file changed during collection")
     report["inputs"] = {str(path): value for path, value in pins.items()}
     return report
@@ -183,6 +215,8 @@ def main():
     for field in ("run", "scenario", "baseline-ess", "baseline-skse", "fed-ess", "fed-skse", "output"):
         parser.add_argument(f"--{field}", type=Path, required=True)
     parser.add_argument("--executor-archive", type=Path, help="Reviewed portable for movie-enabled Inventory attempts")
+    parser.add_argument("--runtime-config", type=Path, help="Original deployment configuration for archived runtime evidence")
+    parser.add_argument("--source-profile", help="Original MO2 profile name for archived runtime evidence")
     for field in ("inspector", "native", "resources"):
         parser.add_argument(f"--{field}", type=Path, help="Required together for native A/B co-save replay")
     args = parser.parse_args()
@@ -192,7 +226,10 @@ def main():
     inputs = {field: getattr(args, field).resolve() for field in ("inspector", "native", "resources") if getattr(args, field)}
     if inputs and len(inputs) != 3:
         parser.error("Supply --inspector, --native and --resources together for A/B replay")
-    result = collect(args.run.resolve(), args.scenario.resolve(), pairs, executor_archive=archive, **inputs)
+    if bool(args.runtime_config) != bool(args.source_profile) or args.runtime_config and not archive:
+        parser.error("Supply --runtime-config, --source-profile and --executor-archive for archived runtime evidence")
+    result = collect(args.run.resolve(), args.scenario.resolve(), pairs, executor_archive=archive, **inputs,
+                     runtime_config=args.runtime_config.resolve() if args.runtime_config else None, source_profile=args.source_profile)
     with args.output.open("x", encoding="utf-8") as output:
         output.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
 

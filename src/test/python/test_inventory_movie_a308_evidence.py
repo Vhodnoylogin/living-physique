@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from collect_inventory_attempt import collect
-from inventory_movie_evidence import JOURNAL_ARCHIVE_SHA, JOURNAL_EXECUTOR_REVISION, ROUTE, WORLD_EVENTS
+from inventory_movie_evidence import JOURNAL_EXECUTORS, ROUTE, WORLD_EVENTS
 from test_collect_inventory_attempt import InventoryFixture, SCENARIO_SHA, digest, read, write
 from test_inventory_movie_evidence import CELL, SWF, movie
 
@@ -23,8 +23,8 @@ SELECTED = "apple-selected-while-paused"
 
 
 def emit(archive, scenario, output, contradiction=None):
-    if digest(archive) != JOURNAL_ARCHIVE_SHA or digest(scenario) != SCENARIO_SHA:
-        raise ValueError("Expected the exact a308 portable and 32-step LP Inventory scenario")
+    if digest(archive) not in JOURNAL_EXECUTORS or digest(scenario) != SCENARIO_SHA:
+        raise ValueError("Expected an exact journal-enabled portable and 32-step LP Inventory scenario")
     sys.path[0:0] = [str(archive), str(archive) + "/tests"]
     from skyrim_autotest import inventory_movie, runner, scenarios, se_gameplay, skyui_navigation
     from skyrim_autotest.restart_budget import step_identity
@@ -204,7 +204,7 @@ class InventoryMovieA308EvidenceTests(unittest.TestCase):
         self.journal.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
     def test_real_producer_binds_observed_ui_input_and_menu_events(self):
-        self.assertEqual(self.proof["executorRevision"], JOURNAL_EXECUTOR_REVISION)
+        self.assertEqual(self.proof["executorRevision"], JOURNAL_EXECUTORS[digest(self.archive)])
         actions = self.proof["actions"]
         self.assertEqual(tuple(action["action"] for action in actions), ROUTE)
         self.assertEqual([p["scancode"] for action in actions for p in action["pulses"]], [23, 208, 28, 15])
