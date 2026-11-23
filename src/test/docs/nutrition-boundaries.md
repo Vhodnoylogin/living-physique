@@ -284,6 +284,24 @@ starts with one apple and zero admitted meals in the current LP session.
 `--prepare-apple` can supply the one item in the owned fixture. The initial
 Survival band must still come from ordinary gameplay and be observed separately.
 
+For original Autotest receipts, generate the fixture-specific scenario using
+`build_survival_meal_steps.py --fixture <descriptor.json> --role <hungry|well-fed>`
+with `--skyui-category-flag <observed-flag> --output <scenario.json>`. The
+descriptor names the observed cell and exact `fixture` save stem and pair
+hashes. This 27-step scenario checks the active Bethesda globals before adding
+the apple, retains the original four Inventory actions and both save pairs,
+and reads the player and inventory after reloading the after-meal pair.
+
+Use `collect_survival_meal_attempt.py` with the six original save paths,
+the exact scenario and attempt directory, the original deployment
+configuration, the reviewed executor archive, and the staged LP resources
+and tools. The collector binds the provider and command journal to both
+worlds and rejects unlisted commands that could change hunger or physiology.
+The report distinguishes the observed starting and admitted bands, reserve
+credit from the apple, and whether the restored reserve excludes a fresh
+state. Extra committed work can leave exact save replay unverified while
+the bounded comparison remains available. Keep the original run for diagnosis.
+
 Use `src/test/python/compare_survival_capture.py` with `--before`, `--after`,
 `--consume`, `--after-close`, `--role` (`hungry` or `well-fed`), `--item`
 (`0x00064B2E` for this fragment), `--profile`, `--native`, `--resources`

@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from inventory_movie_evidence import EFFECT_ARCHIVE_SHA
-from inventory_readback_admissions import INPUT_SCHEMA_SHA256, MODULES, PHASES, PROBE_ARGS, PROBE_FIELDS, PROVIDER
+from inventory_readback_admissions import INPUT_SCHEMA_SHA256, MODULES, PROBE_ARGS, PROBE_FIELDS, PROVIDER
 from inventory_readback_admissions import verify_admissions
 from scenario_receipts import canonical
 
@@ -27,7 +27,7 @@ def read_journal(root):
     return list(enumerate(map(json.loads, (root / "steps.jsonl").read_bytes().splitlines()), start=1))
 
 
-def emit(archive, output):
+def emit(archive, output, *, survival=False):
     """Run original receipt, admission, journal and reporting code off-game."""
     if sha256(archive.read_bytes()).hexdigest() != EFFECT_ARCHIVE_SHA:
         raise ValueError("Expected the exact reviewed 080 portable")
@@ -88,11 +88,14 @@ def emit(archive, output):
 
     session = Session()
     checkpoints = {}
+    tags = ("survival-after",) if survival else ("baseline", "fed")
+    phases = ("qualify-inspect-dependencies", *(f"scenario: {tag}-loaded-lifecycle" for tag in tags))
+    step_indices = (0, 21) if survival else (0, 21, 27)
     with (patch.object(runner, "request", side_effect=native_read),
           patch.object(runner.native, "alive", return_value=True),
           patch.object(runner.native, "modules", return_value=[str(path) for path in files]),
           patch.object(platform, "execute", side_effect=lifecycle_read)):
-        for index, (phase, step_index) in enumerate(zip(PHASES, (0, 21, 27), strict=True)):
+        for index, (phase, step_index) in enumerate(zip(phases, step_indices, strict=True)):
             world = state["ownedWorldGeneration"] = 6 + index
             if index:
                 state["ownedLoadTransition"] = {"afterGame": game, "completed": True,
@@ -119,18 +122,24 @@ def emit(archive, output):
 class InventoryReadbackAdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        temp = cls.enterClassContext(TemporaryDirectory())
-        root = Path(temp) / "synthetic"
-        archive = Path(os.environ["LP_INVENTORY_CURRENT_ARCHIVE"]).resolve()
-        run = subprocess.run([sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--emit",
-                              str(archive), str(root)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
+        cls.archive = Path(os.environ["LP_INVENTORY_CURRENT_ARCHIVE"]).resolve()
+        cls.state, cls.result, cls.journal, cls.checkpoints, cls.pins = cls.generate_fixture()
+        cls.proof = verify_admissions(cls.state, cls.result, cls.journal, cls.checkpoints, cls.pins)
+
+    @classmethod
+    def generate_fixture(cls, *, survival=False):
+        root = cls.root / ("survival" if survival else "standalone")
+        command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--emit", str(cls.archive), str(root)]
+        if survival:
+            command.append("--survival")
+        run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=30)
         if run.returncode:
             raise AssertionError(run.stdout + run.stderr)
-        cls.state, cls.result = (read(root / file) for file in ("state.json", "result.json"))
+        state, result = (read(root / file) for file in ("state.json", "result.json"))
         fixture = read(root / "fixture.json")
-        cls.checkpoints = {int(world): bounds for world, bounds in fixture["checkpoints"].items()}
-        cls.journal, cls.pins = read_journal(root), fixture["modulePins"]
-        cls.proof = verify_admissions(cls.state, cls.result, cls.journal, cls.checkpoints, cls.pins)
+        checkpoints = {int(world): bounds for world, bounds in fixture["checkpoints"].items()}
+        return state, result, read_journal(root), checkpoints, fixture["modulePins"]
 
     def test_pinned_producer_binds_unscoped_bootstrap_and_two_attempt_zero_admissions(self):
         worlds = self.proof["worlds"]
@@ -144,6 +153,19 @@ class InventoryReadbackAdmissionTests(unittest.TestCase):
             self.assertLess(entry["registryLine"], entry["probeLine"])
             self.assertLess(entry["probeLine"], after)
             self.assertLess(after, entry["admissionLine"])
+
+    def test_pinned_producer_binds_only_the_declared_survival_reload(self):
+        fixture = self.generate_fixture(survival=True)
+        proof = verify_admissions(*fixture, load_tags=("survival-after",))
+        self.assertEqual([entry["worldGeneration"] for entry in proof["worlds"]], [6, 7])
+        reload = proof["worlds"][-1]
+        self.assertEqual(reload["scenarioStep"]["requestAttempt"], 0)
+        phase = fixture[2][reload["phaseLine"] - 1][1]
+        self.assertEqual(phase["name"], "scenario: survival-after-loaded-lifecycle")
+        with self.assertRaisesRegex(ValueError, "Expected 3 readback worlds"):
+            verify_admissions(*fixture)
+        with self.assertRaisesRegex(ValueError, "outside the original pre-request phase scope"):
+            verify_admissions(*fixture, load_tags=("baseline",))
 
     def test_refuses_readback_evidence_from_wrong_scope_module_registry_or_result(self):
         startup, baseline, fed = self.proof["worlds"]
@@ -173,7 +195,7 @@ class InventoryReadbackAdmissionTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--emit":
-        emit(*(Path(arg).resolve() for arg in sys.argv[2:]))
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "--emit":
+        emit(*(Path(arg).resolve() for arg in sys.argv[2:4]), survival=sys.argv[4:] == ["--survival"])
     else:
         unittest.main()

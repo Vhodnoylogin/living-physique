@@ -57,7 +57,7 @@ def one(rows, kind):
     return matching[0]
 
 
-def frozen_initial(state, rows):
+def frozen_initial(state, rows, *, mode="new-game"):
     line, logged = one(rows, "initial-world-completed")
     frozen, current = logged["transition"], state["initialWorldTransition"]
     game = state["game"]
@@ -65,16 +65,16 @@ def frozen_initial(state, rows):
             and type(game.get("pid")) is int and game["pid"] > 0 and type(game.get("birth")) is int and game["birth"] > 0
             and ntpath.basename(game["path"]).casefold() == "skyrimse.exe"
             and type(frozen.get("worldGeneration")) is int and frozen["worldGeneration"] == 1
-            and frozen.get("mode") == "new-game" and frozen.get("completed") is True,
-            "Original New Game completion does not identify the owned SE process and first world")
+            and frozen.get("mode") == mode and frozen.get("completed") is True,
+            "Original initial-world completion does not identify the owned SE process and first world")
     cursor, start, events = frozen["cursor"], frozen["cursorBefore"], frozen["events"]
     require(type(cursor) is int and type(start) is int and 0 <= start < cursor
             and len(events) == cursor - start and all(type(event.get("seq")) is int and event["seq"] == seq
-                for seq, event in enumerate(events, start + 1)), "Original New Game completion has a broken event sequence")
+                for seq, event in enumerate(events, start + 1)), "Original initial-world completion has a broken event sequence")
     require(all(same(value, current.get(key)) for key, value in frozen.items() if key not in ("cursor", "events"))
             and type(current.get("cursor")) is int and current["cursor"] >= cursor
             and same(events, current["events"][:len(events)]),
-            "Retained New Game state differs from its original completion")
+            "Retained initial-world state differs from its original completion")
     return line, frozen
 
 
@@ -88,19 +88,19 @@ def original_lifecycle(state, rows, until, frozen, *, tagged):
             continue
         require(row.get("runId") == state["id"] and same(row.get("game"), state["game"])
                 and row.get("loadOrdinal") is None and row.get("restartOrdinal") is None
-                and "scenarioStep" not in row, "New Game lifecycle envelope refers to another run, process or transition")
+                and "scenarioStep" not in row, "Initial-world lifecycle envelope refers to another run, process or transition")
         envelope = row["envelope"]
         events = envelope["events"]
         head = envelope["headSeq"]
         require(type(row.get("cursorRequested")) is int and row["cursorRequested"] == cursor and type(head) is int
                 and head >= cursor and type(events) is list and all(type(event.get("seq")) is int and event["seq"] == seq
-                    for seq, event in enumerate(events, cursor + 1)), "Original New Game lifecycle journal contains a cursor gap")
+                    for seq, event in enumerate(events, cursor + 1)), "Original initial-world lifecycle journal contains a cursor gap")
         cursor += len(events)
-        require(cursor <= head, "Original New Game lifecycle envelope exceeds its producer head")
+        require(cursor <= head, "Original initial-world lifecycle envelope exceeds its producer head")
         lines.append(line)
         observed.extend(events)
     require(lines and cursor == frozen["cursor"] and same(observed, frozen["events"]),
-            "Native lifecycle envelopes do not corroborate the original New Game completion")
+            "Native lifecycle envelopes do not corroborate the original initial-world completion")
     return lines
 
 

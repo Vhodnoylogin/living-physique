@@ -17,7 +17,8 @@ PROBE_FIELDS = {
     "actorFormId": "0x00000014",
 }
 MODULES = {"devbench.dll", "livingphysique.dll", "livingphysiquereadbackse.dll"}
-PHASES = ("qualify-inspect-dependencies", "scenario: baseline-loaded-lifecycle", "scenario: fed-loaded-lifecycle")
+INITIAL_PHASE = "qualify-inspect-dependencies"
+DEFAULT_LOAD_TAGS = ("baseline", "fed")
 ADMITTED = "inspect-dependencies-admitted"
 GUARD = "platform-current-world-validated"
 IDENTITY_FIELDS = {"device", "inode", "size", "mtimeNs"}
@@ -49,12 +50,16 @@ def in_scope(row, expected):
     return "scenarioStep" not in row if expected is None else canonical(row.get("scenarioStep")) == canonical(expected)
 
 
-def verify_admissions(state, result, journal, checkpoints, expected_modules):
+def verify_admissions(state, result, journal, checkpoints, expected_modules, *, load_tags=DEFAULT_LOAD_TAGS):
     """Bind each epoch to its original registry, probe, completed guards and admission.
 
     Checkpoint bounds and accepted lifecycle receipt contexts come from the
     caller's independently checked bootstrap and owned-load observations.
     """
+    require(type(load_tags) in (tuple, list) and all(type(tag) is str and tag for tag in load_tags) and
+            len(set(load_tags)) == len(load_tags),
+            "LP readback owned load tags must be distinct and named")
+    phases = (INITIAL_PHASE, *(f"scenario: {tag}-loaded-lifecycle" for tag in load_tags))
     pins = module_pins(expected_modules)
     policy = state.get("configuration", {}).get("inspect_dependencies")
     require(type(policy) is dict and set(policy) == {PROVIDER}, "Missing original standalone LP inspect dependency policy")
@@ -68,20 +73,20 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules):
     generation = state.get("initialWorldTransition", {}).get("worldGeneration")
     require(type(game) is dict and all(type(game.get(key)) is int and game[key] > 0 for key in ("pid", "birth")) and
             type(port) is int and 0 < port <= 65535 and type(generation) is int and generation > 0 and
-            type(state.get("ownedWorldGeneration")) is int and state["ownedWorldGeneration"] == generation + 2 and
-            type(checkpoints) is dict and set(checkpoints) == set(range(generation, generation + 3)) and
+            type(state.get("ownedWorldGeneration")) is int and state["ownedWorldGeneration"] == generation + len(load_tags) and
+            type(checkpoints) is dict and set(checkpoints) == set(range(generation, generation + len(phases))) and
             type(state.get("id")) is str and state["id"] and result.get("id") == state["id"],
-            "Expected three readback worlds from one original LP attempt")
+            f"Expected {len(phases)} readback worlds from one original LP attempt")
     require(not state.get("inspectDependencyFailure") and not result.get("inspectDependencyFailure") and
             not any(row.get("kind") == "inspect-dependencies-refused" for _, row in journal),
             "Original LP readback admission recorded a refusal")
     admissions = [(line, row) for line, row in journal if row.get("kind") == ADMITTED]
-    require(len(admissions) == len(PHASES), "Expected one original LP readback admission for each of three worlds")
+    require(len(admissions) == len(phases), "Expected one original LP readback admission for each declared world")
 
     proofs, request_ids = [], set()
     latest = first_images = None
     previous_upper = 0
-    for index, (phase_name, (admission_line, admission)) in enumerate(zip(PHASES, admissions, strict=True)):
+    for index, (phase_name, (admission_line, admission)) in enumerate(zip(phases, admissions, strict=True)):
         world = generation + index
         lower, upper, context = checkpoints[world]
         require(type(lower) is int and type(upper) is int and previous_upper <= lower < admission_line < upper and
@@ -93,11 +98,11 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules):
                 "LP readback admission is outside its owned world or lifecycle receipt")
         previous_upper = upper
         scope = None if context is None else {**context, "requestAttempt": 0}
-        phases = [(line, row) for line, row in journal if lower < line < upper and
-                  row.get("kind") == "phase" and row.get("name") == phase_name]
-        require(len(phases) == 1 and phases[0][0] < admission_line and in_scope(phases[0][1], scope) and
+        phase_rows = [(line, row) for line, row in journal if lower < line < upper and
+                      row.get("kind") == "phase" and row.get("name") == phase_name]
+        require(len(phase_rows) == 1 and phase_rows[0][0] < admission_line and in_scope(phase_rows[0][1], scope) and
                 in_scope(admission, scope), "LP readback admission is outside the original pre-request phase scope")
-        phase_line = phases[0][0]
+        phase_line = phase_rows[0][0]
         window = [(line, row) for line, row in journal if phase_line < line < admission_line]
         require(not any(row.get("kind") == "phase" for _, row in window),
                 "Original LP readback phase changed during admission")

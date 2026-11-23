@@ -1,7 +1,6 @@
 """Collect the owned standalone Inventory/A-B evidence from one SE attempt."""
 
 import argparse
-from collections import defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,7 +11,7 @@ from compare_live_meal import require, stationary_scenes, validate_checkpoint, v
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from inventory_checkpoint_replay import verify_checkpoints
 from inventory_movie_evidence import D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, collect_movie
-from scenario_receipts import accepted_response, canonical
+from scenario_receipts import canonical, collect_accepted_steps
 
 
 def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, native=None, resources=None,
@@ -37,36 +36,8 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
     run_id = state["id"]
     steps = declaration["steps"]
     names = [step["name"] for step in steps]
-    require(len(set(names)) == len(steps), "Expected unique standalone Inventory step names")
-    log = defaultdict(list)
-    journal_rows = []
-    for line, text in enumerate(original(run / "steps.jsonl").splitlines(), start=1):
-        row = json.loads(text)
-        journal_rows.append((line, row))
-        context = row.get("scenarioStep", {})
-        if context.get("section") == "steps":
-            log[context.get("receiptId")].append((line, row))
-
-    observations = {}
-    accepted_rows = {}
-    journals = {}
-    accepted_contexts = {}
-    previous_line = 0
-    for index, step in enumerate(steps):
-        name = step["name"]
-        args = step["args"]
-        response, context, receipt_path, response_path = accepted_response(run, state, index, original)
-        receipt_id = context["receiptId"]
-        journal = [(line, row) for line, row in log[receipt_id] if canonical(row["scenarioStep"]) == canonical(context)]
-        accepted = [(line, row) for line, row in journal if row.get("kind") == "tool" and row.get("tool") == step["tool"]
-                    and canonical(row.get("args")) == canonical(args)]
-        require(len(accepted) == 1 and previous_line < accepted[0][0] and
-                canonical(accepted[0][1].get("result")) == canonical(response), f"No unique accepted journal row for {name}")
-        previous_line = accepted[0][0]
-        observations[name] = {"response": response, "file": str(response_path), "receipt": str(receipt_path), "line": previous_line}
-        accepted_rows[name] = accepted[0]
-        journals[name] = log[receipt_id]
-        accepted_contexts[name] = context
+    journal_rows = [(line, json.loads(raw)) for line, raw in enumerate(original(run / "steps.jsonl").splitlines(), start=1)]
+    observations, accepted_rows, journals, accepted_contexts = collect_accepted_steps(run, state, steps, journal_rows, original)
 
     def reply(name):
         return observations[name]["response"]
@@ -202,7 +173,7 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
         save_runtime = verify_runtime_saves(state, observations, pairs, paired_hashes, generation)
         finish = verify_finish(run, state, result, journal_rows, original)
         require(finish["launch"]["admittedLine"] < startup["nativeCalls"][0]["line"]
-                and previous_line < finish["terminationLine"],
+                and observations[names[-1]]["line"] < finish["terminationLine"],
                 "Original startup or subject observations are outside the owned game process lifetime")
         report["runtimeEvidence"] = {"startup": startup, "readbackAdmissions": readers, "saves": save_runtime, "finish": finish}
     require(all(digest(path) == expected for path, expected in pins.items()), "An original evidence file changed during collection")

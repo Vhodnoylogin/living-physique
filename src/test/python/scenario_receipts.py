@@ -1,5 +1,6 @@
 """Bind a receipt-aware executor's scenario response to a declared step."""
 
+from collections import defaultdict
 from hashlib import sha256
 import json
 import re
@@ -44,3 +45,29 @@ def accepted_response(run, state, index, original):
             canonical(checks[0].get("observation")) == canonical(response), f"Unexpected saved check for {name}")
     context = {"receiptId": receipt_id, "section": "steps", "index": index, "requestAttempt": attempts}
     return response, context, receipt_path, response_path
+
+
+def collect_accepted_steps(run, state, steps, journal, original):
+    """Bind declared responses, receipt files and original ordered journal rows."""
+    names = [step["name"] for step in steps]
+    require(len(set(names)) == len(steps), "Expected unique scenario step names")
+    by_receipt = defaultdict(list)
+    for line, row in journal:
+        context = row.get("scenarioStep", {})
+        if context.get("section") == "steps":
+            by_receipt[context.get("receiptId")].append((line, row))
+    observations, originals, journals, contexts = {}, {}, {}, {}
+    previous = 0
+    for index, step in enumerate(steps):
+        name = step["name"]
+        response, context, receipt_path, response_path = accepted_response(run, state, index, original)
+        journal = by_receipt[context["receiptId"]]
+        accepted = [(line, row) for line, row in journal if canonical(row["scenarioStep"]) == canonical(context)
+                    and row.get("kind") == "tool" and row.get("tool") == step["tool"]
+                    and canonical(row.get("args")) == canonical(step["args"])]
+        require(len(accepted) == 1 and previous < accepted[0][0] and
+                canonical(accepted[0][1].get("result")) == canonical(response), f"No unique accepted journal row for {name}")
+        previous = accepted[0][0]
+        observations[name] = {"response": response, "file": str(response_path), "receipt": str(receipt_path), "line": previous}
+        originals[name], journals[name], contexts[name] = accepted[0], journal, context
+    return observations, originals, journals, contexts
