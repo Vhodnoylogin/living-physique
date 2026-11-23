@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from actor_scope_guarded_evidence import BASIS, guarded_read, verify_initial_world_progress
+from actor_scope_guarded_evidence import BASIS, bootstrap_admission, guarded_read, verify_initial_world_progress
 from actor_scope_matrix import ROLES, configurations
 from actor_scope_workload import receipt_scenario
 from collect_actor_scope_attempt import checked_rows, startup_from_log, verify_staged_resources
@@ -154,6 +155,12 @@ class GuardedActorScopeTests(unittest.TestCase):
         self.phase[7]["replySha256"] = self.phase[3]["replySha256"]
         with self.assertRaisesRegex(ValueError, "original request"):
             guarded_read(list(enumerate(self.phase, 1)), self.state, self.args, self.context, 6, self.admission, set())
+
+    def test_initial_fixture_event_stream_cannot_change_endpoint(self):
+        journal = [(1, {"kind": "owned-save-lifecycle-envelope", "port": self.state["port"] + 1})]
+        with patch("collect_survival_meal_attempt.verify_fixture", return_value={"initialLifecycleLines": [1]}):
+            with self.assertRaisesRegex(ValueError, "fixture event stream changed its native endpoint"):
+                bootstrap_admission(Path("."), self.state, journal, 2, {}, (), {}, Path.read_bytes)
 
     def test_world_guards_reconcile_original_cursor_progress_and_reject_load(self):
         event = {"seq": 9, "topic": "menu", "data": {"name": "HUD Menu", "opening": True}}

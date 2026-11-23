@@ -72,6 +72,9 @@ def bootstrap_admission(run, state, journal, first_line, fixture, pair, expected
 
     bootstrap = [(line, row) for line, row in journal if line < first_line]
     proof = verify_fixture(state, bootstrap, pair, tagged=True)
+    require(all(type(journal[line - 1][1].get("port")) is int and
+                journal[line - 1][1]["port"] == state["port"] for line in proof["initialLifecycleLines"]),
+            "Original actor scope fixture event stream changed its native endpoint")
     result = decode(original(run / "result.json", 32 * 1024 * 1024))
     require(state.get("done") is True and state.get("restored") is True and result.get("restored") is True and
             state.get("scenarioResult") == result.get("scenarioResult") == "passed" and
