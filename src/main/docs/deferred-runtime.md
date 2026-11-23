@@ -148,6 +148,9 @@ before adding time barriers or changing its rules. Call reload again after the
 queue drains; it never silently reinterprets old receipts under a new catalogue.
 
 OFF clears the current and legacy Living Physique morph contributions, stops action admission and preserves form.
+After a quick OFF→ON, numerical history still folds in order. Appearance
+updates resume once the worker processes the latest selection command. The game
+task invalidates appearance results it already received before selection changed.
 Resume excludes the disabled interval by rebasing state/nutrition time and each
 region's grace timestamp. Daily load is preserved at resume; the next calendar
 day replenishes quota normally. A disabled actor does not accumulate exercise,

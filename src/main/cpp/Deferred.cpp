@@ -161,6 +161,7 @@ struct Deferred::Impl {
     struct Record {
         ActorCheckpoint checkpoint;
         std::uint64_t incarnation{}, revision{};
+        std::uint64_t selectionSequence{};
         std::shared_ptr<const Profile> profile;
         bool includeNutrition{};
         std::uint64_t token{}, projectionRevision{};
@@ -213,6 +214,12 @@ struct Deferred::Impl {
         }
         actor.result.reset();
     }
+    void acceptSelection(Record& actor, bool active) noexcept {
+        auto& saved = actor.checkpoint;
+        saved.admissionActive = active;
+        actor.selectionSequence = saved.committedSequence + saved.pending.size() + saved.pendingPause.has_value();
+        discardReady(actor);
+    }
     bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
         const bool boundary = control(c);
         const auto reserved = actorSlots() * 2;
@@ -236,8 +243,8 @@ struct Deferred::Impl {
             if (events.size() == events.capacity()) events.reserve(std::max(events.size() + 1, events.capacity() * 2));
         } catch (const std::bad_alloc&) { return reject(); }
         if (!schedule(id, actor, delay)) return false;
-        events.push_back(c); actor.checkpoint.admissionActive = selection; ++pending;
-        if (!selection) discardReady(actor);
+        events.push_back(c); ++pending;
+        if (boundary) acceptSelection(actor, selection);
         return true;
     }
     bool reject() { ++rejected; return false; }
@@ -268,7 +275,6 @@ struct Deferred::Impl {
             actor.inFlight = true; inFlight = 1;
             const auto jobGeneration = generation, jobIncarnation = actor.incarnation, revision = actor.revision;
             const auto projectionRevision = actor.projectionRevision, token = actor.token;
-            const auto profile = actor.profile; const auto nutrition = actor.includeNutrition;
             const auto& saved = actor.checkpoint;
             Physiology candidate{saved.state, saved.observation, saved.active, saved.pauseDay};
             const auto count = std::min(saved.pending.size(), options.batchEvents);
@@ -277,6 +283,9 @@ struct Deferred::Impl {
             const bool foldPause = count == saved.pending.size() && count < options.batchEvents && saved.pendingPause.has_value();
             if (foldPause) batch[count] = *saved.pendingPause;
             const auto consumed = count + static_cast<std::size_t>(foldPause);
+            const auto committedSequence = saved.committedSequence + consumed;
+            const auto profile = saved.admissionActive && committedSequence >= actor.selectionSequence ? actor.profile : nullptr;
+            const auto nutrition = actor.includeNutrition;
             cv.notify_all();
             // A load hint may gate numerical work without holding the mutex.
             // Tests also use this to deterministically retain an in-flight prefix.
@@ -301,9 +310,10 @@ struct Deferred::Impl {
             found = actors.find(id);
             if (jobGeneration != generation || found == actors.end() || found->second.incarnation != jobIncarnation || found->second.revision != revision) { ++stale; cv.notify_all(); continue; }
             auto& current = found->second; current.inFlight = false;
-            // A pause may be admitted while an earlier active prefix is in
-            // flight. Commit that history without restoring its ready output.
-            const bool publish = prepared && current.checkpoint.admissionActive && current.projectionRevision == projectionRevision;
+            // Selection may have changed while calculating. Always fold the
+            // history in order, but only publish through the latest cutoff.
+            const bool publish = prepared && current.checkpoint.admissionActive &&
+                committedSequence >= current.selectionSequence && current.projectionRevision == projectionRevision;
             if (success && publish && !current.ready) {
                 // This is the last allocation before committing the prefix.
                 try { current.readyPosition = ready.push(id, current.service); }
@@ -321,7 +331,7 @@ struct Deferred::Impl {
             current.retryAfter = Clock::time_point::min();
             current.checkpoint.state = candidate.state; current.checkpoint.observation = candidate.observation;
             current.checkpoint.active = candidate.active; current.checkpoint.pauseDay = candidate.pauseDay;
-            current.checkpoint.committedSequence += consumed;
+            current.checkpoint.committedSequence = committedSequence;
             current.checkpoint.pending.erase(current.checkpoint.pending.begin(), current.checkpoint.pending.begin() + static_cast<std::ptrdiff_t>(count));
             if (foldPause) current.checkpoint.pendingPause.reset();
             pending -= consumed; commands += consumed; ++current.revision;
@@ -492,8 +502,8 @@ bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chr
     for (const auto& change : changes) {
         auto& actor = impl_->actors.at(change.id); if (actor.checkpoint.admissionActive == change.active) continue;
         auto c = change.boundary; c.kind = change.active ? CommandKind::resume : CommandKind::pause;
-        actor.checkpoint.pending.push_back(c); actor.checkpoint.admissionActive = change.active; ++impl_->pending;
-        if (!change.active) impl_->discardReady(actor);
+        actor.checkpoint.pending.push_back(c); ++impl_->pending;
+        impl_->acceptSelection(actor, change.active);
     }
     while (!preparedDue.empty()) {
         auto node = preparedDue.extract(preparedDue.begin());
@@ -518,8 +528,8 @@ bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::mil
         (impl_->chargedActors() + impl_->pending + 1) * chargedBytes > payloadBudget) return impl_->reject();
     if (!impl_->schedule(id, actor, delay)) return false;
     static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand> && std::is_nothrow_copy_assignable_v<DeferredCommand>);
-    actor.checkpoint.pendingPause = boundary; actor.checkpoint.admissionActive = false; ++impl_->pending;
-    impl_->discardReady(actor);
+    actor.checkpoint.pendingPause = boundary; ++impl_->pending;
+    impl_->acceptSelection(actor, false);
     return true;
 }
 bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> profile, bool includeNutrition,
@@ -617,7 +627,17 @@ bool Deferred::restore(const DeferredCheckpoint& checkpoint) try {
     std::size_t pending{};
     for (const auto& saved : checkpoint.actors) {
         if (saved.pending.size() > impl_->options.maxEventsPerActor + 2) return false;
-        Impl::Record actor; actor.checkpoint = saved; candidate.emplace(saved.id, std::move(actor));
+        Impl::Record actor;
+        actor.checkpoint = saved;
+        actor.selectionSequence = saved.committedSequence;
+        if (saved.pendingPause) {
+            actor.selectionSequence += saved.pending.size() + 1;
+        } else {
+            const auto last = std::find_if(saved.pending.rbegin(), saved.pending.rend(), control);
+            if (last != saved.pending.rend())
+                actor.selectionSequence += static_cast<std::uint64_t>(last.base() - saved.pending.begin());
+        }
+        candidate.emplace(saved.id, std::move(actor));
         pending += saved.pending.size() + static_cast<std::size_t>(saved.pendingPause.has_value());
     }
     const auto ordinary = candidate.size() - static_cast<std::size_t>(impl_->options.reservePlayer && candidate.contains(playerActorId));

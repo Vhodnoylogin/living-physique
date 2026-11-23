@@ -299,6 +299,8 @@ struct Runtime::Impl {
         view.desired = active;
         view.movement.reset();
         view.force = true;
+        // Invalidate results already taken from Deferred or queued for RaceMenu.
+        view.resultToken = 0;
         if (policy == ActorEligibility::excluded) requestClear(id);
     }
     void pauseIneligiblePendingActor(ActorId id, View& view, RE::Actor* actor, double day) {
@@ -392,7 +394,7 @@ struct Runtime::Impl {
         view.root = root;
         const auto source = nutritionSource(config->settings.nutrition, sample);
         const bool nutrition = source == NutritionSource::standalone || source == NutritionSource::survival;
-        if (changedProfile || view.projectionToken != configToken || view.projectedNutrition != nutrition) {
+        if (!view.resultToken || changedProfile || view.projectionToken != configToken || view.projectedNutrition != nutrition) {
             // Aliasing shared_ptr keeps the immutable configuration alive; repeat
             // captures do not revalidate the same profile on the game thread.
             auto profile = std::shared_ptr<const Profile>(config, &config->profiles.at(name));
