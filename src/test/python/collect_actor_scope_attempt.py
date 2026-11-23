@@ -13,7 +13,7 @@ from collect_swim_idle import EXECUTOR_ARCHIVE_SHA256, unique, verify_bootstrap,
 from collect_swim_movement import decode, integer, same
 from compare_live_meal import number, require
 from compare_save_checkpoint import digest
-from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, REGIONAL_PHOTO_ARCHIVE_SHA, reviewed_executor
+from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, REGIONAL_PHOTO_ARCHIVE_SHA, reviewed_executor
 from scenario_receipts import accepted_response, canonical
 from swim_morph_storage import STORAGE_READS, verify_storage
 
@@ -127,7 +127,7 @@ def collect(run, declaration, fixture_path, ess, skse, stock_resources, overlay_
     require(integer(game["pid"]) and integer(game["birth"]) and integer(generation) and integer(state["port"]) and
             game["path"].replace("\\", "/").casefold().endswith("/skyrimse.exe"), "Missing owned SE process")
     archive_sha = sha256(original(archive, 16 * 1024 * 1024)).hexdigest()
-    guarded_archives = (REGIONAL_PHOTO_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA)
+    guarded_archives = (REGIONAL_PHOTO_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA)
     require(archive_sha in (EXECUTOR_ARCHIVE_SHA256, *guarded_archives),
             "Expected an exact reviewed actor scope executor archive")
     modern = archive_sha in guarded_archives

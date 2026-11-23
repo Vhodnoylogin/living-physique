@@ -7,7 +7,7 @@ from pathlib import Path, PureWindowsPath
 import subprocess
 from zipfile import ZipFile
 
-from bhunp_photo_archive_evidence import ARCHIVE_SHA as STRICT_ARCHIVE_SHA, REVISION as STRICT_REVISION, verify as verify_photo
+from bhunp_photo_archive_evidence import STRICT_EXECUTORS, verify as verify_photo
 from build_bhunp_idle_photo_steps import (
     CALF_BONES, CELL, CELL_FORM, FAMILY, MORPHS, OUTFIT_EDITOR_ID, PHOTO_IDS, WAIT_IDS, build, verify_photo_budget,
 )
@@ -24,7 +24,7 @@ from swim_idle_wait_evidence import TOLERANCE_GAME_HOURS, verify_wait
 
 
 PRODUCERS = {"907f4f0fdbbc9019a5f2e47b3c22b7ee97a2c3593968568e531aa39b8ae5ea77":
-             "2bf8edceb0c30517bbc6e4a1fbda899197c0d8ad", STRICT_ARCHIVE_SHA: STRICT_REVISION}
+             "2bf8edceb0c30517bbc6e4a1fbda899197c0d8ad", **STRICT_EXECUTORS}
 POSE = {"bones": sorted(REQUIRED_BONES | CALF_BONES), "translationTolerance": .5,
         "rotationTolerance": .01, "scaleTolerance": .005}
 
@@ -95,7 +95,7 @@ def collect(options):
     archive = pin(options.executor_archive)
     checksum = archive["sha256"]
     require(checksum in PRODUCERS, "Expect the reviewed Autotest photo producer archive")
-    strict = checksum == STRICT_ARCHIVE_SHA
+    strict = checksum in STRICT_EXECUTORS
     state = json.loads(original(run / "state.json"))
     scenario = json.loads(original(run / "scenario.json"))
     calf = strict and same(scenario, build(scenario["fixture"], "calf"))

@@ -17,7 +17,7 @@ from compare_save_checkpoint import digest, verify_pair
 from compare_survival_capture import band, official
 from compare_survival_meal_replay import saved_player
 from inventory_load_archive_evidence import verify_loads
-from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor
+from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor
 from inventory_readback_admissions import verify_admissions
 from inventory_runtime_evidence import same
 from scenario_receipts import canonical, collect_accepted_steps
@@ -100,7 +100,7 @@ def collect(options):
             and state["gameEdition"] == "se" and state["ownedWorldGeneration"] == 3,
             "Expected the exact acquisition scenario and two original owned reloads")
     _, archive_sha = reviewed_executor(options.executor_archive, run, state, original)
-    require(archive_sha in (RESTART_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA),
+    require(archive_sha in (RESTART_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA),
             "Donor acquisition requires an exact reviewed guarded readback archive")
     steps = {item["name"]: item for item in scenario["steps"]}
     journal = [(line, json.loads(raw)) for line, raw in enumerate(original(run / "steps.jsonl").splitlines(), 1)]

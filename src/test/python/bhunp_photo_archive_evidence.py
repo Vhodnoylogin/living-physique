@@ -9,16 +9,20 @@ from tempfile import TemporaryDirectory
 
 from build_bhunp_idle_photo_steps import CALF_REGION, CELL_FORM, PHOTO_GROUP, PHOTO_IDS
 from compare_live_meal import require
-from inventory_movie_evidence import PHOTO_ARCHIVE_EXECUTOR_REVISION as REVISION, PHOTO_ARCHIVE_SHA as ARCHIVE_SHA
+from inventory_movie_evidence import (
+    PHOTO_ARCHIVE_EXECUTOR_REVISION, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, PHOTO_PLAN_EXECUTOR_REVISION,
+)
 from scenario_receipts import canonical
 
 
 CLI = ("import sys; sys.path.insert(0, sys.argv.pop(1)); "
        "from skyrim_autotest.cli import main; raise SystemExit(main())")
+STRICT_EXECUTORS = {PHOTO_ARCHIVE_SHA: PHOTO_ARCHIVE_EXECUTOR_REVISION,
+                    PHOTO_PLAN_ARCHIVE_SHA: PHOTO_PLAN_EXECUTOR_REVISION}
 
 
 def verify(run, archive_bytes, binding):
-    require(sha256(archive_bytes).hexdigest() == ARCHIVE_SHA, "Expected the reviewed strict photo executor")
+    require(sha256(archive_bytes).hexdigest() in STRICT_EXECUTORS, "Expected a reviewed strict photo executor")
     with TemporaryDirectory(prefix="lp-bhunp-photo-") as directory:
         archive = Path(directory) / "executor.zip"
         archive.write_bytes(archive_bytes)

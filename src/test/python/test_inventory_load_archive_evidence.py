@@ -10,7 +10,7 @@ import unittest
 from zipfile import ZipFile
 
 from inventory_load_archive_evidence import verify_loads
-from inventory_movie_evidence import PHOTO_ARCHIVE_SHA
+from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA
 
 
 @unittest.skipUnless(os.environ.get("LP_OWNED_LOAD_PORTABLE") and os.environ.get("LP_OWNED_LOAD_FIXTURE"),
@@ -61,8 +61,8 @@ class InventoryLoadArchiveTests(unittest.TestCase):
             self.collect(foreign)
 
     def test_photo_archive_binds_each_guarded_read_to_its_original_load(self):
-        if sha256(self.executor.read_bytes()).hexdigest() != PHOTO_ARCHIVE_SHA:
-            self.skipTest("requires the exact 1939278 portable and retained modeled SE archive")
+        if sha256(self.executor.read_bytes()).hexdigest() not in (PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA):
+            self.skipTest("requires the exact 1939278 or 19ceb41 portable and its modeled SE archive")
         first, second = self.pairs
         selected = {first: "inspect generation 2", second: "inspect generation 3"}
         proofs = verify_loads(self.archive_dir, self.state, self.executor, Path.read_bytes, self.pairs,

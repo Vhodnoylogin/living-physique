@@ -5,19 +5,40 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
+import bhunp_photo_archive_evidence as photo_evidence
 from bhunp_photo_archive_evidence import bind
 from build_bhunp_idle_photo_steps import (
     CALF_REGION, CELL_FORM, MORPHS, OUTFIT_EDITOR_ID, PHOTO_GROUP, PHOTO_IDS, WAIT_IDS, build, verify_photo_budget,
 )
 from collect_bhunp_idle_photo_attempt import equipped, replay_elapsed
 from compare_player_photo_series import stock_config
+from inventory_movie_evidence import PHOTO_PLAN_ARCHIVE_SHA
 from scenario_receipts import canonical
 from stock_pacing import ROOT, exchange
 from test_compare_swim_idle import player, saved
 
 
 class BhunpPhotoSubjectTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("LP_BHUNP_PHOTO_PLAN_ARCHIVE") and os.environ.get("LP_BHUNP_MODELED_PHOTO_DIR"),
+                         "set the exact 19ceb41 portable and its modeled photo input directory")
+    def test_photo_plan_archive_runs_the_original_strict_photo_verifier(self):
+        archive = Path(os.environ["LP_BHUNP_PHOTO_PLAN_ARCHIVE"]).read_bytes()
+        self.assertEqual(sha256(archive).hexdigest(), PHOTO_PLAN_ARCHIVE_SHA)
+        directory = Path(os.environ["LP_BHUNP_MODELED_PHOTO_DIR"]).resolve()
+        # The stock models use a generic group, so inspect the original vendor
+        # verdict here. The LP subject bindings are exercised separately below.
+        for framing in ("whole", "regional"):
+            with self.subTest(framing=framing), patch.object(photo_evidence, "PHOTO_GROUP", "pair"), \
+                 patch.object(photo_evidence, "bind", side_effect=lambda proof: proof):
+                verdict = photo_evidence.verify(directory / framing, archive, {})
+                self.assertEqual(verdict["status"], "verified")
+                self.assertEqual(len(verdict["photographs"]), 2)
+                self.assertIs(verdict["renderedContentVerified"], False)
+        with self.assertRaisesRegex(ValueError, "reviewed strict photo executor"):
+            photo_evidence.verify(directory / "whole", archive + b"x", {})
+
     def test_restores_camera_through_all_fourteen_native_waits(self):
         fixture = {"saveStem": "synthetic-only", "essSha256": "a"*64, "skseSha256": "b"*64}
         scenario = build(fixture)
