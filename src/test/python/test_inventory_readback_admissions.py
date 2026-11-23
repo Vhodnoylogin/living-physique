@@ -1,4 +1,4 @@
-"""Exercise the pinned 080 inspect admission producer with synthetic transport."""
+"""Exercise the reviewed inspect admission producers with synthetic transport."""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from inventory_movie_evidence import EFFECT_ARCHIVE_SHA
+from inventory_movie_evidence import EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, PROBE_JOURNAL_ARCHIVE_SHA
 from inventory_readback_admissions import INPUT_SCHEMA_SHA256, MODULES, PROBE_ARGS, PROBE_FIELDS, PROVIDER
 from inventory_readback_admissions import verify_admissions
 from scenario_receipts import canonical
@@ -29,8 +29,10 @@ def read_journal(root):
 
 def emit(archive, output, *, survival=False):
     """Run original receipt, admission, journal and reporting code off-game."""
-    if sha256(archive.read_bytes()).hexdigest() != EFFECT_ARCHIVE_SHA:
-        raise ValueError("Expected the exact reviewed 080 portable")
+    archive_sha = sha256(archive.read_bytes()).hexdigest()
+    if archive_sha not in (EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA):
+        raise ValueError("Expected the exact reviewed 08003ea or 90ebf74 portable")
+    revision = JOURNAL_EXECUTORS[archive_sha]
     sys.path.insert(0, str(archive))
     from skyrim_autotest import inspect_dependencies, platform, runner, scenarios
     from skyrim_autotest.restart_budget import step_identity
@@ -50,7 +52,7 @@ def emit(archive, output, *, survival=False):
     game = {"pid": 42, "birth": 134400000012345678, "path": str(output / "SkyrimSE.exe")}
     policy = {PROVIDER: {"inputSchemaSha256": INPUT_SCHEMA_SHA256, "modules": pins,
                          "probe": {"args": PROBE_ARGS, "equals": PROBE_FIELDS}}}
-    state = {"id": "synthetic-080-lp-readback", "testProfile": "synthetic-profile", "game": game, "port": 8920,
+    state = {"id": f"synthetic-{revision[:7]}-lp-readback", "testProfile": "synthetic-profile", "game": game, "port": 8920,
              "configuration": {"game_edition": "se", "inspect_dependencies": policy},
              "initialWorldTransition": {"completed": True, "afterGame": game, "worldGeneration": 6, "cursor": 17},
              "gameplayBootstrap": {"completed": True}, "checks": [], "windowsFault": None}
@@ -114,11 +116,11 @@ def emit(archive, output, *, survival=False):
                 context = journal_context(session) if index else None
             checkpoints[world] = (lower, read_journal(output)[-1][0], context)
     session.report()
-    runner.atomic_json(output / "fixture.json", {"synthetic": True, "actualGame": False,
-                                                 "checkpoints": checkpoints, "modulePins": pins})
+    runner.atomic_json(output / "fixture.json", {"synthetic": True, "actualGame": False, "executorRevision": revision,
+                                                 "archiveSha256": archive_sha, "checkpoints": checkpoints, "modulePins": pins})
 
 
-@unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set the exact 080 Autotest portable archive")
+@unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set the exact 08003ea or 90ebf74 Autotest portable")
 class InventoryReadbackAdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

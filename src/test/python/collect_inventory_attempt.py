@@ -10,7 +10,7 @@ from collect_actor_scope_attempt import verify_staged_resources
 from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from inventory_checkpoint_replay import verify_checkpoints
-from inventory_movie_evidence import D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, collect_movie
+from inventory_movie_evidence import JOURNAL_EXECUTORS, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
 from scenario_receipts import canonical, collect_accepted_steps
 
 
@@ -161,7 +161,7 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
         result = json.loads(original(run / "result.json"))
         first = observations[names[0]]["line"]
         startup = verify_runtime_startup(state, declaration, journal_rows, first, deployment, source_profile, archive_bytes,
-                                         tagged=archive_sha in (D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA))
+                                         tagged=archive_sha in TAGGED_LIFECYCLE_ARCHIVES)
         generation = startup["worldGeneration"]
         require(type(state.get("ownedWorldGeneration")) is int and state["ownedWorldGeneration"] == generation + 2,
                 "Archived Inventory run must finish in the second original owned reload")

@@ -13,7 +13,7 @@ from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from compare_survival_capture import classify_capture, compare_observed, official, verify_after_close
 from compare_survival_meal_replay import TOLERANCE, compare_owned
 from inventory_checkpoint_replay import verify_apple_count
-from inventory_movie_evidence import D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, collect_movie
+from inventory_movie_evidence import JOURNAL_EXECUTORS, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
 from inventory_readback_admissions import verify_admissions
 from inventory_runtime_evidence import frozen_initial, one, original_lifecycle, same
 from scenario_receipts import collect_accepted_steps
@@ -195,7 +195,7 @@ def collect(run, scenario, initial, pairs, *, executor_archive, deployment, reso
     archive_sha = movie["archiveSha256"]
     require(archive_sha in JOURNAL_EXECUTORS, "Survival meal collector requires original reviewed native input and event journals")
     fixture = verify_fixture(state, [(line, row) for line, row in journal if line < first], initial,
-                             tagged=archive_sha in (D17_ARCHIVE_SHA, EFFECT_ARCHIVE_SHA))
+                             tagged=archive_sha in TAGGED_LIFECYCLE_ARCHIVES)
     generation = fixture["worldGeneration"]
     loaded = "survival-after-loaded-lifecycle"
     admissions = verify_admissions(state, result, journal, {generation: (fixture["readyLine"], first, None),

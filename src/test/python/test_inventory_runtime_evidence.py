@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from inventory_movie_evidence import JOURNAL_ARCHIVE_SHA, JOURNAL_EXECUTORS
+from inventory_movie_evidence import JOURNAL_EXECUTORS, TAGGED_LIFECYCLE_ARCHIVES
 from inventory_runtime_evidence import QASMOKE, verify_runtime_saves, verify_runtime_startup
 
 
@@ -156,7 +156,7 @@ class RuntimeStartupEvidenceTests(unittest.TestCase):
         pin = sha256(cls.archive).hexdigest()
         if pin not in JOURNAL_EXECUTORS:
             raise ValueError("Expected a reviewed journal-enabled portable archive")
-        cls.tagged = pin != JOURNAL_ARCHIVE_SHA
+        cls.tagged = pin in TAGGED_LIFECYCLE_ARCHIVES
         directory = TemporaryDirectory(prefix="lp-synthetic-inventory-startup-")
         cls.addClassCleanup(directory.cleanup)
         cls.directory = Path(directory.name)
