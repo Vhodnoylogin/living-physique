@@ -17,8 +17,10 @@ from compare_save_checkpoint import digest, verify_pair
 from compare_survival_capture import band, official
 from compare_survival_meal_replay import saved_player
 from inventory_load_archive_evidence import verify_loads
-from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor
-from inventory_readback_admissions import verify_admissions
+from inventory_movie_evidence import (
+    FENCED_PROVIDER_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor,
+)
+from inventory_readback_admissions import verify_admissions, verify_observations
 from inventory_runtime_evidence import same
 from scenario_receipts import canonical, collect_accepted_steps
 from swim_idle_wait_evidence import TOLERANCE_GAME_HOURS, verify_wait
@@ -99,8 +101,9 @@ def collect(options):
             same(scenario, build(scenario["cell"], scenario["fixture"], calibration, scenario["waitHours"]))
             and state["gameEdition"] == "se" and state["ownedWorldGeneration"] == 3,
             "Expected the exact acquisition scenario and two original owned reloads")
-    _, archive_sha = reviewed_executor(options.executor_archive, run, state, original)
-    require(archive_sha in (RESTART_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA),
+    archive, archive_sha = reviewed_executor(options.executor_archive, run, state, original)
+    current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
+    require(current or archive_sha in (RESTART_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA),
             "Donor acquisition requires an exact reviewed guarded readback archive")
     steps = {item["name"]: item for item in scenario["steps"]}
     journal = [(line, json.loads(raw)) for line, raw in enumerate(original(run / "steps.jsonl").splitlines(), 1)]
@@ -135,7 +138,11 @@ def collect(options):
         name = tag + "-loaded-lifecycle"
         checkpoints[generation] = (replies[tag + "-load"]["line"], replies[name]["line"], contexts[name])
     admissions = verify_admissions(state, result, journal, checkpoints,
-        state["configuration"]["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=tags)
+        state["configuration"]["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=tags,
+        require_current_fences=current)
+    if current:
+        admissions["observations"] = verify_observations(
+            state, scenario["steps"], replies, scopes, contexts, admissions, executor_archive=archive)
     initial_admission = journal[admissions["worlds"][0]["admissionLine"] - 1][1]
     admission_sha = sha256(canonical({key: initial_admission[key] for key in ("context", "providers", "modules")})).hexdigest()
     waiting = verify_wait(scopes[WAIT_NAME], state, steps[WAIT_NAME]["args"], replies[WAIT_NAME]["response"],

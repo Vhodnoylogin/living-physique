@@ -14,8 +14,10 @@ from compare_survival_capture import classify_capture, compare_observed, officia
 from compare_survival_meal_replay import TOLERANCE, compare_owned
 from inventory_checkpoint_replay import verify_apple_count
 from inventory_load_archive_evidence import verify_loads
-from inventory_movie_evidence import JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
-from inventory_readback_admissions import verify_admissions
+from inventory_movie_evidence import (
+    FENCED_PROVIDER_ARCHIVE_SHA, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie,
+)
+from inventory_readback_admissions import verify_admissions, verify_observations
 from inventory_runtime_evidence import frozen_initial, one, original_lifecycle, same
 from scenario_receipts import collect_accepted_steps
 
@@ -199,12 +201,19 @@ def collect(run, scenario, initial, pairs, *, executor_archive, deployment, reso
                              tagged=archive_sha in TAGGED_LIFECYCLE_ARCHIVES)
     generation = fixture["worldGeneration"]
     loaded = "survival-after-loaded-lifecycle"
+    current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
     admissions = verify_admissions(state, result, journal, {generation: (fixture["readyLine"], first, None),
         generation + 1: (observations["survival-after-load"]["line"], observations[loaded]["line"], contexts[loaded])},
-        expected["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=("survival-after",))
+        expected["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=("survival-after",),
+        require_current_fences=current)
+    if current:
+        admissions["observations"] = verify_observations(
+            state, declared["steps"], observations, journals, contexts, admissions, executor_archive=original(executor_archive))
     captures, reload = verify_saves(state, observations, pairs, fixture, journals, contexts)
     if archive_sha in LOAD_PROVENANCE_ARCHIVES:
-        reload["ownedLoadArchive"] = verify_loads(run, state, executor_archive, original, {"survival-after": pairs["after"]})
+        readback = {"survival-after": "survival-after-lp-restored"} if current else None
+        reload["ownedLoadArchive"] = verify_loads(run, state, executor_archive, original, {"survival-after": pairs["after"]},
+                                                  readback_steps=readback)
     verify_subject_commands(state, journal, observations, contexts, movie, fixture["readyLine"])
     settings = resources / "settings.json"
     profiles = sorted((resources / "profiles").glob("*.json"))

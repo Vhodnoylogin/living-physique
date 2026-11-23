@@ -8,7 +8,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 from compare_live_meal import require
-from inventory_movie_evidence import GUARDED_LOAD_ARCHIVES, LOAD_PROVENANCE_ARCHIVES, reviewed_executor
+from inventory_movie_evidence import FENCED_PROVIDER_ARCHIVE_SHA, GUARDED_LOAD_ARCHIVES, LOAD_PROVENANCE_ARCHIVES, reviewed_executor
+from inventory_readback_admissions import MODULES, PROVIDER
 from scenario_receipts import accepted_response, canonical
 
 
@@ -30,6 +31,8 @@ def verify_loads(run, state, executor, original, pairs, *, readback_steps=None):
     """Require original generic custody for each LP-owned same-process reload."""
     archive, checksum = reviewed_executor(executor, run, state, original)
     require(checksum in LOAD_PROVENANCE_ARCHIVES, "Expected the reviewed owned load verifier")
+    current = checksum == FENCED_PROVIDER_ARCHIVE_SHA
+    require(not current or readback_steps is not None, "The reviewed executor requires a fenced LP read after each load")
     files = {name: original(run / name) for name in ("state.json", "result.json", "steps.jsonl", "scenario.json")}
     require(canonical(json.loads(files["state.json"])) == canonical(state), "Original load state changed")
     scenario_sha = sha256(files["scenario.json"]).hexdigest()
@@ -94,6 +97,12 @@ def verify_loads(run, state, executor, original, pairs, *, readback_steps=None):
                     and guarded["receipt"]["receipt"]["sha256"] == sha256(original(guard_receipt)).hexdigest()
                     and guarded["receipt"]["response"]["sha256"] == sha256(original(guard_payload)).hexdigest(),
                     f"Original {tag} guarded readback differs from the accepted LP receipt")
+            if current:
+                modules = guarded.get("moduleContinuity", {})
+                require(guarded.get("kind") == PROVIDER and
+                        guarded.get("devbenchEndpoint") == {"status": "verified", "port": state["port"]} and
+                        modules.get("status") == "verified" and modules.get("moduleNames") == sorted(MODULES),
+                        f"Original {tag} LP readback lacks the current verified endpoint and module continuity")
         archived = tuple(run / "test-profile" / "saves" / f"{save['stem']}.{extension}" for extension in ("ess", "skse"))
         for extension, supplied, source in zip(("ess", "skse"), pairs[tag], archived, strict=True):
             data = original(supplied)

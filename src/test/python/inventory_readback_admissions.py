@@ -1,10 +1,16 @@
 """Verify original LP readback admission before Inventory and after the two reloads."""
 
 from hashlib import sha256
+import json
 import ntpath
+from pathlib import Path
 import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 
 from compare_live_meal import require
+from inventory_movie_evidence import FENCED_PROVIDER_ARCHIVE_SHA
 from scenario_receipts import canonical
 
 
@@ -21,7 +27,19 @@ INITIAL_PHASE = "qualify-inspect-dependencies"
 DEFAULT_LOAD_TAGS = ("baseline", "fed")
 ADMITTED = "inspect-dependencies-admitted"
 GUARD = "platform-current-world-validated"
+OBSERVED = "inspect-dependency-observed"
 IDENTITY_FIELDS = {"device", "inode", "size", "mtimeNs"}
+CURRENT_MARKERS = ("inspectDependencyEndpointEvidenceVersion", "inspectDependencyModuleEvidenceVersion")
+POLL_CHECK = """
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+from skyrim_autotest.scenarios import first_unsatisfied
+for name, rules, replies in json.load(sys.stdin):
+    passed = [first_unsatisfied(reply, rules) is None for reply in replies]
+    if passed != [False] * (len(replies) - 1) + [True]:
+        raise SystemExit('Original LP replies do not corroborate the assertion outcome: ' + name)
+"""
 
 
 def module_pins(value):
@@ -50,7 +68,12 @@ def in_scope(row, expected):
     return "scenarioStep" not in row if expected is None else canonical(row.get("scenarioStep")) == canonical(expected)
 
 
-def verify_admissions(state, result, journal, checkpoints, expected_modules, *, load_tags=DEFAULT_LOAD_TAGS):
+def port_matches(row, port):
+    return type(row.get("port")) is int and row["port"] == port
+
+
+def verify_admissions(state, result, journal, checkpoints, expected_modules, *, load_tags=DEFAULT_LOAD_TAGS,
+                      require_current_fences=False):
     """Bind each epoch to its original registry, probe, completed guards and admission.
 
     Checkpoint bounds and accepted lifecycle receipt contexts come from the
@@ -59,6 +82,9 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules, *, 
     require(type(load_tags) in (tuple, list) and all(type(tag) is str and tag for tag in load_tags) and
             len(set(load_tags)) == len(load_tags),
             "LP readback owned load tags must be distinct and named")
+    if require_current_fences:
+        require(all(type(state.get(name)) is int and state[name] == 1 for name in CURRENT_MARKERS),
+                "The reviewed executor must retain both inspect endpoint and module evidence versions")
     phases = (INITIAL_PHASE, *(f"scenario: {tag}-loaded-lifecycle" for tag in load_tags))
     pins = module_pins(expected_modules)
     policy = state.get("configuration", {}).get("inspect_dependencies")
@@ -125,6 +151,7 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules, *, 
         for _, guard in guards:
             require(in_scope(guard, scope) and canonical(guard.get("game")) == canonical(game) and
                     type(guard.get("generation")) is int and guard["generation"] == world and
+                    (not require_current_fences or port_matches(guard, port)) and
                     guard.get("basis") == transition_key + " and contiguous native lifecycle; old probe remains invalid" and
                     type(guard.get("cursor")) is int and guard["cursor"] >= cursor,
                     "Original LP readback guard changed process, world, scope or event cursor")
@@ -133,6 +160,7 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules, *, 
         for (_, row), args in zip(reads, ({"kind": "extensions"}, {"kind": PROVIDER, **PROBE_ARGS}), strict=True):
             request_id, response = row.get("clientRequestId"), row.get("result")
             require(row.get("kind") == "tool" and in_scope(row, scope) and canonical(row.get("args")) == canonical(args) and
+                    (not require_current_fences or port_matches(row, port)) and
                     type(request_id) is str and re.fullmatch(r"[0-9a-f]{32}", request_id) and request_id not in request_ids and
                     type(response) is dict and not response.get("error") and not response.get("isError"),
                     "Missing original scoped LP readback registry or probe reply")
@@ -155,10 +183,99 @@ def verify_admissions(state, result, journal, checkpoints, expected_modules, *, 
                 "Original LP probe did not return its pinned player and readback contract")
         proofs.append({"worldGeneration": world, "phaseLine": phase_line, "guardLines": [line for line, _ in guards],
                        "registryLine": reads[0][0], "probeLine": reads[1][0], "admissionLine": admission_line,
-                       "scenarioStep": scope})
+                       "scenarioStep": scope, "admissionSha256": sha256(canonical(latest)).hexdigest()})
 
     require(canonical(state.get("inspectDependencyAdmission")) == canonical(latest) ==
             canonical(result.get("inspectDependencyAdmission")),
             "Latest LP readback admission differs across original state, result and journal")
     return {"provider": PROVIDER, "policySha256": policy_hash, "inputSchemaSha256": INPUT_SCHEMA_SHA256,
-            "modules": first_images, "worlds": proofs}
+            "modules": first_images, "worlds": proofs, "requestIds": sorted(request_ids),
+            "currentFencesVerified": require_current_fences}
+
+
+def world_guard(row, state, world, initial):
+    transition = "initialWorldTransition" if world == initial else "ownedLoadTransition"
+    cursor = row.get("cursor")
+    require(row.get("kind") == GUARD and canonical(row.get("game")) == canonical(state["game"]) and
+            type(row.get("generation")) is int and row["generation"] == world and port_matches(row, state["port"]) and
+            type(cursor) is int and cursor >= 0 and
+            row.get("basis") == transition + " and contiguous native lifecycle; old probe remains invalid",
+            "Original LP readback guard lost its admitted process, generation, port or cursor")
+    return {"transitionKey": transition, "game": state["game"], "port": state["port"],
+            "worldGeneration": world, "cursor": cursor}
+
+
+def verify_observations(state, steps, observations, scopes, contexts, admissions, *, executor_archive):
+    """Bind every accepted LP poll to its raw port and its before/after module images."""
+    require(admissions["currentFencesVerified"] is True, "Expected the current fenced LP readback admission")
+    require(sha256(executor_archive).hexdigest() == FENCED_PROVIDER_ARCHIVE_SHA,
+            "Expected the pinned fenced LP readback assertion evaluator")
+    worlds = admissions["worlds"]
+    initial = worlds[0]["worldGeneration"]
+    request_ids = set(admissions["requestIds"])
+    checked, cursors, poll_rules = {}, {}, []
+    for step in steps:
+        args = step["args"]
+        if step["tool"] != "inspect" or args.get("kind") != PROVIDER:
+            continue
+        name = step["name"]
+        accepted, context = observations[name], contexts[name]
+        world = next((record for record in reversed(worlds) if record["admissionLine"] < accepted["line"]), None)
+        require(world is not None, "Original LP read precedes its world admission: " + name)
+        by_attempt = {}
+        for line, row in scopes[name]:
+            if (row.get("kind") not in {GUARD, OBSERVED} and
+                    not (row.get("tool") == "inspect" and row.get("args", {}).get("kind") == PROVIDER)):
+                continue
+            scoped = row.get("scenarioStep", {})
+            attempt = scoped.get("requestAttempt")
+            require(type(attempt) is int and 1 <= attempt <= context["requestAttempt"] and
+                    canonical(scoped) == canonical({**context, "requestAttempt": attempt}),
+                    "LP readback has a foreign scoped request attempt: " + name)
+            by_attempt.setdefault(attempt, []).append((line, row))
+        require(by_attempt and list(by_attempt) == list(range(1, context["requestAttempt"] + 1)),
+                "Missing an original LP readback poll: " + name)
+        previous = world["admissionLine"]
+        trials, replies = [], []
+        for attempt, rows in by_attempt.items():
+            require(len(rows) == 4, "LP poll needs its two original world guards, raw read and observation: " + name)
+            (before_line, before), (raw_line, raw), (after_line, after), (observation_line, witness) = rows
+            first = world_guard(before, state, world["worldGeneration"], initial)
+            last = world_guard(after, state, world["worldGeneration"], initial)
+            request_id, reply = raw.get("clientRequestId"), raw.get("result")
+            generation = world["worldGeneration"]
+            require(previous < before_line < raw_line < after_line < observation_line and
+                    cursors.get(generation, 0) <= first["cursor"] <= last["cursor"]
+                    and raw.get("kind") == "tool" and raw.get("tool") == "inspect" and
+                    canonical(raw.get("args")) == canonical(args) and port_matches(raw, state["port"]) and
+                    type(request_id) is str and re.fullmatch(r"[0-9a-f]{32}", request_id) and request_id not in request_ids and
+                    type(reply) is dict and not reply.get("error") and not reply.get("isError"),
+                    "Original LP readback endpoint, reply, ordering or request identity changed: " + name)
+            require(witness.get("kind") == OBSERVED and witness.get("kindName") == PROVIDER and
+                    witness.get("admissionSha256") == world["admissionSha256"] and
+                    witness.get("requestSha256") == sha256(canonical(args)).hexdigest() and
+                    witness.get("replySha256") == sha256(canonical(reply)).hexdigest() and
+                    canonical(witness.get("before")) == canonical(first) and
+                    canonical(witness.get("after")) == canonical(last) and
+                    all(canonical(witness.get(key)) == canonical(admissions["modules"])
+                        for key in ("modulesBefore", "modulesAfter")),
+                    "Original LP readback does not preserve its admitted module images or guarded response: " + name)
+            request_ids.add(request_id)
+            previous = observation_line
+            cursors[generation] = last["cursor"]
+            replies.append(reply)
+            trials.append({"attempt": attempt, "guardLines": [before_line, after_line], "rawLine": raw_line,
+                           "observationLine": observation_line})
+        require(raw_line == accepted["line"] and canonical(reply) == canonical(accepted["response"]),
+                "Accepted LP read detached from its final fenced reply: " + name)
+        checked[name] = {"worldGeneration": world["worldGeneration"], "port": state["port"], "attempts": trials}
+        poll_rules.append((name, step.get("assert", []), replies))
+    require(checked, "An LP attempt needs at least one original fenced readback")
+    with TemporaryDirectory(prefix="lp-readback-assertions-") as temporary:
+        path = Path(temporary) / "executor.zip"
+        path.write_bytes(executor_archive)
+        result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", POLL_CHECK, str(path)],
+                                input=canonical(poll_rules), capture_output=True, timeout=30)
+    require(result.returncode == 0, result.stderr.decode("utf-8", errors="replace").strip()
+            or "The reviewed LP readback assertion evaluator did not complete")
+    return checked
