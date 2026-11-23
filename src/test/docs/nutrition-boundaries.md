@@ -163,6 +163,17 @@ or repeated step remains an incomplete attempt. Preserve its files for
 diagnosis. For executors without scenario receipts, use the manual comparison
 inputs above.
 
+Add `--inspector <living-physique-cosave-inspect.exe>` together with
+`--native <living-physique-workbench-cli.exe>` and `--resources <staged-lp-config>`
+to collect the numerical A/B result in the same report. Use the staged
+settings and profiles for that attempt. Their file hashes must match the
+recorded staging entries. Both original co-saves must decode with the same
+recorded SKSE and game versions. The native replay starts from the baseline
+co-save, applies one apple at the committed meal day, and advances to the
+fed checkpoint. Each restored cache and its keyed RaceMenu storage reading
+are then checked against their respective co-save. The report keeps the
+restored apple counts and the expected reserve without food at the same time.
+
 For `b75234d` and `a308da2` attempts with `inventory_movie` configured, also
 pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
 retained executor files against the exact archive that produced the run.
@@ -183,11 +194,10 @@ cursor are available. An unavailable stream is recorded in the report with
 its reason. Input completion, item count, and LP meal commit are separate
 observations.
 
-Use the recorded response files with the numerical comparisons below. The
-collection report covers the sampled pause and the source of the observations.
-Continuous pause, physical-run and installed-profile provenance, decoded
-co-save state, the applied SKEE values and visible geometry each need their
-own evidence.
+The collector without the three replay arguments reports receipt custody and
+sampled pause. The native replay adds decoded state, cache comparison and
+keyed SKEE values. Continuous pause, physical-run and installed-profile
+provenance, and visible geometry each need their own evidence.
 
 The optional `--potion-category-flag` on `build_checkpoint_steps.py` extends
 the observed-clock SkyUI case after the fed reload. Use the flag verified for

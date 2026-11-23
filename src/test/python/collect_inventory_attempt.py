@@ -7,14 +7,18 @@ import json
 from pathlib import Path
 
 from build_checkpoint_steps import APPLE, PLAYER, POTION
+from collect_actor_scope_attempt import verify_staged_resources
 from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
+from inventory_checkpoint_replay import verify_checkpoints
 from inventory_movie_evidence import collect_movie
 from scenario_receipts import accepted_response, canonical
 
 
-def collect(run, scenario, pairs, *, executor_archive=None):
+def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, native=None, resources=None):
     """Read originals only. Preserve every accepted checkpoint and its journal line."""
+    replay_inputs = (inspector, native, resources)
+    require(all(replay_inputs) or not any(replay_inputs), "Checkpoint replay requires the inspector, native Workbench and staged resources")
     pins = {}
 
     def original(path):
@@ -40,6 +44,7 @@ def collect(run, scenario, pairs, *, executor_archive=None):
             log[context.get("receiptId")].append((line, row))
 
     observations = {}
+    accepted_rows = {}
     journals = {}
     accepted_contexts = {}
     previous_line = 0
@@ -55,6 +60,7 @@ def collect(run, scenario, pairs, *, executor_archive=None):
                 canonical(accepted[0][1].get("result")) == canonical(response), f"No unique accepted journal row for {name}")
         previous_line = accepted[0][0]
         observations[name] = {"response": response, "file": str(response_path), "receipt": str(receipt_path), "line": previous_line}
+        accepted_rows[name] = accepted[0]
         journals[name] = log[receipt_id]
         accepted_contexts[name] = context
 
@@ -102,11 +108,12 @@ def collect(run, scenario, pairs, *, executor_archive=None):
     history = state["ownedLoadHistory"]
     require([load.get("saveTag") for load in history] == ["baseline", "fed"], "Expected only the two ordered owned loads")
     saves = {}
+    paired_hashes = {}
     for offset, (tag, transition) in enumerate(zip(("baseline", "fed"), history, strict=True), start=1):
         ess, skse = pairs[tag]
-        pins[ess], pins[skse] = digest(ess), digest(skse)
         receipt = reply(f"{tag}-owned-pair")
-        verify_pair(receipt, ess, skse)
+        paired_hashes[tag] = verify_pair(receipt, ess, skse)
+        pins[ess], pins[skse] = (paired_hashes[tag][ext + "Sha256"] for ext in ("ess", "skse"))
         load_name = f"{tag}-load"
         lifecycle = reply(f"{tag}-loaded-lifecycle")["lifecycle"]
         generation = verify_owned_load(transition, lifecycle, receipt["save"], tag=tag, label=tag)
@@ -158,6 +165,14 @@ def collect(run, scenario, pairs, *, executor_archive=None):
         report["nonfoodControl"] = {"itemFormId": POTION, "nativeUiTapLine": potion_tap,
                                     "reserveBefore": start["reserve"], "reserveWhilePausedAfter": end["reserve"],
                                     "reserveAfterClose": settled["reserve"], "admittedMealsAfterClose": closed["admittedMeals"]}
+    if all(replay_inputs):
+        settings = resources / "settings.json"
+        profiles = sorted((resources / "profiles").glob("*.json"))
+        config = {"settings": json.loads(original(settings)), "profiles": [json.loads(original(file)) for file in profiles]}
+        verify_staged_resources(state, {file.relative_to(resources).as_posix().casefold(): pins[file]
+                                        for file in (settings, *profiles)})
+        pins[inspector], pins[native] = digest(inspector), digest(native)
+        report["checkpointReplay"] = verify_checkpoints(accepted_rows, pairs, paired_hashes, inspector, native, config)
     require(all(digest(path) == expected for path, expected in pins.items()), "An original evidence file changed during collection")
     report["inputs"] = {str(path): value for path, value in pins.items()}
     return report
@@ -168,11 +183,16 @@ def main():
     for field in ("run", "scenario", "baseline-ess", "baseline-skse", "fed-ess", "fed-skse", "output"):
         parser.add_argument(f"--{field}", type=Path, required=True)
     parser.add_argument("--executor-archive", type=Path, help="Reviewed portable for movie-enabled Inventory attempts")
+    for field in ("inspector", "native", "resources"):
+        parser.add_argument(f"--{field}", type=Path, help="Required together for native A/B co-save replay")
     args = parser.parse_args()
     pairs = {"baseline": (args.baseline_ess.resolve(), args.baseline_skse.resolve()),
              "fed": (args.fed_ess.resolve(), args.fed_skse.resolve())}
     archive = args.executor_archive.resolve() if args.executor_archive else None
-    result = collect(args.run.resolve(), args.scenario.resolve(), pairs, executor_archive=archive)
+    inputs = {field: getattr(args, field).resolve() for field in ("inspector", "native", "resources") if getattr(args, field)}
+    if inputs and len(inputs) != 3:
+        parser.error("Supply --inspector, --native and --resources together for A/B replay")
+    result = collect(args.run.resolve(), args.scenario.resolve(), pairs, executor_archive=archive, **inputs)
     with args.output.open("x", encoding="utf-8") as output:
         output.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
 
