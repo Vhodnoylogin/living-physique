@@ -102,12 +102,14 @@ def compare_exact(before, after, admitted, saved_before, saved_after, native, co
     require(saved_before["runtimeVersion"] == saved_after["runtimeVersion"] and
             origin["baseId"] == successor["baseId"] == int(start["baseFormId"], 16),
             "Co-saves differ in runtime or player identity")
+    after_replay = successor["playerReplay"]
     commits = successor["committedSequence"] - origin["committedSequence"] - len(prefix)
     meal_only = commits == 1 and successor["day"] == day
     later_advance = commits == 2 and successor["day"] > day
-    require(meal_only or later_advance,
-            "Co-saves must isolate the meal and at most one strictly later passive advance")
-    after_replay = successor["playerReplay"]
+    same_day_refresh = (commits == 2 and successor["day"] == day and latest != admitted and
+                        after_replay["heldSurvival"] == latest)
+    require(meal_only or later_advance or same_day_refresh,
+            "Co-saves must isolate the meal and at most one corroborated same-day refresh or strictly later passive advance")
     if meal_only:
         require(after_replay["heldSurvival"] == admitted,
                 "After-meal co-save held a different sample than the admitted meal")
@@ -128,7 +130,9 @@ def compare_exact(before, after, admitted, saved_before, saved_after, native, co
     fed, *opposite = exchange(native, feeds)
     match_cache(end, fed, "after meal")
     saved_result = fed
-    if later_advance:
+    if later_advance or same_day_refresh:
+        # The previous sample governs the elapsed interval. A refresh at the
+        # meal's day replaces the held sample without advancing physiology.
         saved_result, = exchange(native, [
             {**base, "op": "advance", "day": successor["day"], "state": fed["state"], "survival": admitted}])
     require(saved_result["state"] == after_replay["state"],
@@ -137,7 +141,12 @@ def compare_exact(before, after, admitted, saved_before, saved_after, native, co
     if_admitted = using_admitted["nutrition"]["reserve"]
     if_latest = using_latest["nutrition"]["reserve"]
     if_opposite = opposite[0]["nutrition"]["reserve"] if opposite else None
-    return {"pass": True, "case": "exact-meal-with-later-advance" if later_advance else "exact-meal",
+    case = "exact-meal"
+    if same_day_refresh:
+        case = "exact-meal-with-same-day-refresh"
+    elif later_advance:
+        case = "exact-meal-with-later-advance"
+    return {"pass": True, "case": case,
             "mealDay": day, "elapsedGameDaysBeforeMeal": day - start["day"],
             "heldSurvival": held, "admittedSurvival": admitted, "latestSurvival": latest,
             "beforeMealReserve": start["reserve"], "reserveAfterElapsedTime": prior_reserve,

@@ -110,6 +110,10 @@ relief. The frozen sample makes an already prepared receipt independent of later
 queue refusal, provider changes and save/load; it does not reconstruct event-time
 hunger or synchronize with Bethesda's queue. A receipt not yet prepared still
 has no hunger witness.
+When a retry finds a different provider sample, the food uses its original
+sample and rules. The newer reading governs passive time starting at its
+observation boundary. If earlier player receipts are waiting, the runtime
+refreshes the sample after they drain, including with Inventory still paused.
 The runtime holds its previous observed sample over the next interval; the first
 observation after session/configuration changes is used when history is absent.
 Sleep/travel/loading gaps do not provide a reconstructed hunger history. The

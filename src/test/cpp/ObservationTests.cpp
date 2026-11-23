@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -422,6 +423,128 @@ void capturedFoodRules() {
             command.units == standalone.foodPortion && command.sample == hungry;
     }), "Legacy retries retain the first preparation rules and sample together");
 }
+
+void foodGateAndRefreshOrder() {
+    using namespace std::chrono_literals;
+    constexpr double mealDay = 10;
+    const lp::NutritionRules rules{lp::NutritionMode::survival};
+    const lp::SurvivalSample hungry{true, true, 0.8, 0.08};
+    const lp::SurvivalSample fed{true, true, 0.05, 0.08};
+    const lp::SurvivalSample disabled{true, false, 0.782, 0.08};
+    const lp::ObservationOrigin human{lp::OriginState::eligible, 7, 0x13746};
+    const auto boundary = [&](double day, const lp::SurvivalSample& sample) {
+        lp::DeferredCommand command;
+        command.day = day;
+        command.nutrition = rules;
+        command.sample = sample;
+        return command;
+    };
+    const auto initial = lp::initialState(mealDay);
+    auto meal = food();
+    meal.actor = lp::playerActorId;
+    meal.day = mealDay;
+    meal.actorOrigin = human;
+    meal.foodRules = rules;
+    auto earlierHit = hit(meal.actor);
+    earlierHit.day = 11;
+    earlierHit.blocked = false;
+    earlierHit.power = false;
+    earlierHit.actorOrigin = human;
+    struct Case { lp::SurvivalSample frozen; double refreshDay; bool earlierHit; };
+    for (const auto& test : std::array{Case{hungry, 10, false}, Case{fed, 10, false},
+                                     Case{hungry, 12, false}, Case{hungry, 12, true}}) {
+        lp::Deferred simulation({.maxEventsPerActor = 2, .calculationPaused = true});
+        const auto prefix = boundary(mealDay, test.frozen);
+        check(simulation.addActor(meal.actor, initial, true, 7) && simulation.enqueue(meal.actor, prefix, 0ms) &&
+            simulation.enqueue(meal.actor, prefix, 0ms), "Fill the numerical queue before food preparation");
+        lp::ObservationInbox inbox;
+        check(inbox.push(meal) && (!test.earlierHit || inbox.push(earlierHit)), "Keep the raw chronological food and hit receipts");
+        check(!inbox.consumeFront([&](const auto&) {
+            auto command = prefix;
+            check(inbox.prepareFood(command) && command.sample == test.frozen &&
+                !inbox.canRefreshFoodSurvival(command, prefix), "Freeze the first read without adding a duplicate sample");
+            return simulation.enqueue(meal.actor, command, 0ms);
+        }), "Numerical refusal retains the meal with its frozen sample");
+
+        lp::DeferredCheckpoint checkpoint;
+        std::vector<lp::Observation> receipts;
+        check(lp::decodeDeferred(lp::encodeDeferred(simulation.snapshot()), checkpoint) &&
+            lp::decodeObservations(lp::encodeObservations(inbox.snapshot()), receipts, lp::observationSchemaVersion) &&
+            receipts.size() == (test.earlierHit ? 2 : 1) && receipts.front().foodSample == test.frozen &&
+            simulation.restore(checkpoint) && inbox.restore(receipts), "Restore the exact prepared meal and any historical hit");
+        simulation.setCalculationPaused(false);
+        check(simulation.waitIdle(5s), "Settle only the numerical prefix");
+        const auto fresh = boundary(test.refreshDay, disabled);
+        const auto admitMeal = [&](const lp::Observation& receipt) {
+            auto command = boundary(receipt.day, fresh.sample);
+            check(inbox.prepareFood(command) && command.kind == lp::CommandKind::food && command.sample == test.frozen &&
+                command.day == mealDay, "First meal gate and day survive retry and reload");
+            check(inbox.canRefreshFoodSurvival(command, fresh) == !test.earlierHit,
+                "A fresh provider read can follow food only if it cannot overtake a same-player receipt");
+            if (test.earlierHit) return simulation.enqueue(meal.actor, command, 0ms);
+            const std::array batch{lp::ActorCommand{meal.actor, command}, lp::ActorCommand{meal.actor, fresh}};
+            return simulation.enqueueBatch(batch, 0ms);
+        };
+
+        simulation.setCalculationPaused(true);
+        if (!test.earlierHit) {
+            check(simulation.enqueue(meal.actor, prefix, 0ms) && !inbox.consumeFront(admitMeal) &&
+                simulation.state(meal.actor)->pending == 1 && inbox.snapshot() == receipts,
+                "With only one free slot, neither the meal nor its fresh sample may commit");
+            simulation.setCalculationPaused(false);
+            check(simulation.waitIdle(5s), "Release the last slot for the full meal batch");
+            simulation.setCalculationPaused(true);
+        }
+        check(inbox.consumeFront(admitMeal), "Admit the meal or the complete meal and refresh");
+        const auto queued = simulation.snapshot().actors.front().pending;
+        check(queued.size() == (test.earlierHit ? 1 : 2) && queued.front().kind == lp::CommandKind::food &&
+            queued.front().sample == test.frozen && queued.front().day == mealDay &&
+            (test.earlierHit || (queued.back().kind == lp::CommandKind::advance && queued.back().sample == disabled &&
+                                queued.back().day == test.refreshDay)),
+            "The original meal and the current advance remain distinct ordered commands");
+        simulation.setCalculationPaused(false);
+        check(simulation.waitIdle(5s), "Settle the historical food at its own date");
+
+        auto expected = lp::feedNutrition(initial.nutrition, mealDay, rules.foodPortion, rules, test.frozen);
+        constexpr auto arms = static_cast<std::size_t>(lp::Region::arms);
+        constexpr auto legs = static_cast<std::size_t>(lp::Region::legs);
+        if (test.earlierHit) {
+            check(inbox.pendingFor(meal.actor) == 1 && simulation.state(meal.actor)->tailDay == mealDay,
+                "A later fresh read must leave the older hit admissible at its original date");
+            check(inbox.consumeFront([&](const auto& receipt) {
+                check(receipt == earlierHit, "Process the original raw hit before refreshing the provider sample");
+                auto historical = boundary(receipt.day, disabled);
+                historical.kind = lp::CommandKind::activity;
+                historical.units = 1;
+                historical.activity.weights[arms] = 1;
+                historical.activity.energyPerUnit = 0.4;
+                expected = lp::advanceNutrition(expected, receipt.day, rules, test.frozen);
+                expected = lp::expendNutrition(expected, receipt.day, historical.activity.energyPerUnit, rules, disabled);
+                return simulation.enqueue(meal.actor, historical, 0ms);
+            }) && inbox.empty() && simulation.enqueue(meal.actor, fresh, 0ms) && simulation.waitIdle(5s),
+                "Advance to the fresh sample only after the intervening hit");
+        }
+        check(inbox.empty(), "No raw food or activity remains after provider refresh");
+        expected = lp::advanceNutrition(expected, fresh.day, rules, test.earlierHit ? disabled : test.frozen);
+        check(lp::decodeDeferred(lp::encodeDeferred(simulation.snapshot()), checkpoint) &&
+            checkpoint.actors.size() == 1 && checkpoint.actors.front().observation == disabled &&
+            checkpoint.actors.front().state.day == fresh.day &&
+            std::abs(checkpoint.actors.front().state.nutrition.reserve - expected.reserve) <= 1e-12 &&
+            checkpoint.actors.front().committedSequence == 5 && simulation.restore(checkpoint),
+            "Persist the fresh held sample, the original meal result and any historical activity exactly once");
+        auto exercise = boundary(fresh.day + 1, disabled);
+        exercise.kind = lp::CommandKind::activity;
+        exercise.units = 2;
+        exercise.activity.weights[legs] = 1;
+        exercise.activity.energyPerUnit = 0.25;
+        check(simulation.enqueue(meal.actor, exercise, 0ms) && simulation.waitIdle(5s), "First exercise after refreshing the held sample");
+        const auto final = simulation.snapshot().actors.front();
+        check(final.committedSequence == 6 && final.state.nutrition.day == exercise.day &&
+            final.state.regions[legs].dailyLoad > 0 && (final.state.regions[arms].condition > 0) == test.earlierHit &&
+            std::abs(final.state.nutrition.reserve - expected.reserve) <= 1e-12,
+            "Disabled provider keeps the reserve through the next interval and exercise while regional training still applies");
+    }
+}
 }
 
 int main() {
@@ -429,6 +552,7 @@ int main() {
         originProvenance();
         frozenFoodSampling();
         capturedFoodRules();
+        foodGateAndRefreshOrder();
         {
             lp::Settings settings;
             settings.activities.emplace("smithing", lp::Activity{});

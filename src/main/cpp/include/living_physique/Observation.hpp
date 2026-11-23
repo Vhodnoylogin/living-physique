@@ -91,6 +91,9 @@ public:
     // Turn the caller's boundary into a food command from the first sample and
     // captured rules. Legacy receipts use the rules of their first preparation.
     bool prepareFood(DeferredCommand& boundary) noexcept;
+    // The current game-task read may follow the meal in the numerical batch
+    // when it cannot move the actor's clock past a later raw receipt.
+    bool canRefreshFoodSurvival(const DeferredCommand& meal, const DeferredCommand& current) const noexcept;
     // A notification or a safely observed form/identity change permanently
     // fences that participant's pending receipts, without deleting its partner.
     std::size_t invalidateOrigins(std::uint32_t actor) noexcept;

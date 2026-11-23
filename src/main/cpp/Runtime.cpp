@@ -155,6 +155,7 @@ struct Runtime::Impl {
     bool wasPaused{};
     SurvivalSample playerSurvival;
     PlayerMealReadback lastPlayerMeal;
+    bool refreshPlayerSurvivalAfterReceipts{};
     std::uint64_t backpressure{};
     std::uint64_t unknownOriginRejections{}, staleOriginRejections{};
     Clock::time_point lastOriginWarning{};
@@ -281,6 +282,7 @@ struct Runtime::Impl {
         publicationCursor = 0;
         playerSurvival = {};
         lastPlayerMeal = {};
+        refreshPlayerSurvivalAfterReceipts = false;
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
         companions.clear(); companionCursor = 0;
         if (discard) {
@@ -477,7 +479,23 @@ struct Runtime::Impl {
         commands[count++] = {id, std::move(command)};
         return true;
     }
+    void refreshPlayerSurvival(double day) {
+        if (!refreshPlayerSurvivalAfterReceipts || inbox.pendingFor(playerID)) return;
+        const auto state = calculation.state(playerID);
+        if (!state || !state->active) {
+            refreshPlayerSurvivalAfterReceipts = false;
+            return;
+        }
+        const auto sample = survivalSample();
+        if (!calculation.enqueue(playerID, boundary(day, playerID, sample), delay())) {
+            warnBackpressure();
+            return;
+        }
+        playerSurvival = sample;
+        refreshPlayerSurvivalAfterReceipts = false;
+    }
     void drainObservations(std::size_t maximum, double budget, double day) {
+        refreshPlayerSurvival(day);
         const auto started = milliseconds();
         for (std::size_t i = 0; i < maximum && !inbox.empty() && milliseconds()-started < budget; ++i) {
             // One receipt can address at most two participants. Fixed stack
@@ -487,7 +505,7 @@ struct Runtime::Impl {
             const bool consumed = inbox.consumeFront([&](const Observation& receipt) {
                 const auto capturedDay = receipt.day < 0 ? day : std::min(day, receipt.day);
                 std::array<ActorCommand, 2> commands;
-                bool reusedFoodSample{};
+                std::optional<DeferredCommand> currentSurvival;
                 if (receipt.kind == ObservationKind::hit) {
                     if (receipt.target && receipt.target != receipt.actor && receipt.blocked &&
                         acceptOrigin(receipt.targetOrigin, RE::TESForm::LookupByID<RE::Actor>(receipt.target)) &&
@@ -514,25 +532,32 @@ struct Runtime::Impl {
                         !food || !food->IsFood()) return true;
                     auto* view = observeIdentity(actor, capturedDay);
                     if (!view || !view->desired) return false;
-                    reusedFoodSample = receipt.foodSample.has_value();
-                    auto command = boundary(capturedDay, receipt.actor, receipt.foodSample);
+                    if (receipt.actor == playerID)
+                        currentSurvival = boundary(day, playerID, survivalSample());
+                    auto command = currentSurvival ? *currentSurvival : boundary(capturedDay, receipt.actor, SurvivalSample{});
+                    command.day = capturedDay;
                     if (!inbox.prepareFood(command))
                         throw std::logic_error("Invalid food observation");
                     projections[count] = {receipt.actor, actor, command.sample};
                     commands[count++] = {receipt.actor, std::move(command)};
                 }
-                // A blocked hit may train both defender and attacker. A single
-                // all-or-nothing admission avoids partial credit on every retry.
-                if (!calculation.enqueueBatch(std::span{commands}.first(count), delay())) { warnBackpressure(); return false; }
-                if (count && receipt.kind == ObservationKind::food && receipt.actor == playerID) {
+                const bool refreshInBatch = currentSurvival &&
+                    inbox.canRefreshFoodSurvival(commands.front().command, *currentSurvival);
+                auto commandCount = count;
+                if (refreshInBatch) commands[commandCount++] = {playerID, *currentSurvival};
+                // Keep the two sides of a hit, or a meal and its provider
+                // refresh, together when the numerical queue is full.
+                if (!calculation.enqueueBatch(std::span{commands}.first(commandCount), delay())) {
+                    warnBackpressure();
+                    return false;
+                }
+                if (currentSurvival) {
                     const auto& admitted = commands.front().command;
                     lastPlayerMeal = {lastPlayerMeal.count + 1, receipt.source, admitted.day, admitted.sample};
-                    if (reusedFoodSample) {
-                        // Appearance follows current provider availability.
-                        // The admitted meal keeps its original frozen sample.
-                        playerSurvival = survivalSample();
-                        projections.front().sample = playerSurvival;
-                    }
+                    playerSurvival = currentSurvival->sample;
+                    projections.front().sample = playerSurvival;
+                    if (refreshInBatch) refreshPlayerSurvivalAfterReceipts = false;
+                    else if (admitted.sample != playerSurvival) refreshPlayerSurvivalAfterReceipts = true;
                 }
                 return true;
             });
@@ -542,6 +567,7 @@ struct Runtime::Impl {
             for (const auto& request : std::span{projections}.first(count))
                 project(request.id, views.at(request.id), request.actor, request.sample);
         }
+        refreshPlayerSurvival(day);
     }
     ApplyDisposition apply(const ApplyRequest& request) {
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(request.id);
@@ -617,6 +643,9 @@ struct Runtime::Impl {
                 tracked.push_back(actor.id);
             }
             loaded.reset();
+            const auto mode = config->settings.nutrition.mode;
+            refreshPlayerSurvivalAfterReceipts = inbox.pendingFor(playerID) != 0 &&
+                (mode == NutritionMode::survival || mode == NutritionMode::automatic);
         }
         wasPaused = false;
         lastCapture = Clock::time_point{};

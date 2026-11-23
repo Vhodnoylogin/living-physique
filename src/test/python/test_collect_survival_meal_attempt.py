@@ -13,6 +13,7 @@ import unittest
 from build_survival_meal_steps import build_receipt_scenario
 from collect_survival_meal_attempt import verify_subject_commands
 from collect_survival_meal_attempt import evaluate_meal
+from compare_survival_capture import official
 from inventory_movie_evidence import (
     EFFECT_ARCHIVE_SHA, LOAD_PROVENANCE_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA,
 )
@@ -178,6 +179,24 @@ class SurvivalMealEvaluationTests(unittest.TestCase):
     def compare(self, observations, captures, reload, *, role):
         return evaluate_meal(observations, role, self.native, self.config, self.inspector, captures, reload)
 
+    def amend_after_save(self, captures, reload, directory, extra_commits, *, held=None):
+        after = captures["after"]
+        ess, skse = Path(after["ess"]), Path(after["skse"])
+        decoded = json.loads(subprocess.check_output([str(self.inspector), str(skse), "--player-replay"], timeout=15))
+        player, = [actor for actor in decoded["actors"] if actor["id"] == 0x14]
+        replay = player["playerReplay"]
+        sample = replay["heldSurvival"] if held is None else held
+        authored = save_bytes(replay["state"], player["committedSequence"] + extra_commits, sample, [])
+        # Retain the original SKSE and runtime identity with the changed synthetic LP record.
+        amended = skse.read_bytes()[:16] + authored[16:]
+        copied_ess, copied_skse = (directory / path.name for path in (ess, skse))
+        copied_ess.write_bytes(ess.read_bytes())
+        copied_skse.write_bytes(amended)
+        digest = sha256(amended).hexdigest()
+        after.update(ess=str(copied_ess), skse=str(copied_skse))
+        after["saveReceipt"]["save"]["skseSha256"] = digest
+        reload["transition"]["loadIntent"]["files"]["skse"].update(sha256=digest, bytes=len(amended))
+
     def test_well_fed_food_distinguishes_credit_and_restoration_from_fresh_state(self):
         observations, captures, reload = self.inputs("well-fed")
         report = self.compare(observations, captures, reload, role="well-fed")
@@ -199,25 +218,43 @@ class SurvivalMealEvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(report["exactSavedReplay"]["mealReserveCredit"], 0.)
         self.assertFalse(report["restorationDistinguishedFromFresh"])
 
+    def test_same_day_refresh_holds_corroborated_hunger_without_changing_the_meal_gate(self):
+        observations, captures, reload = self.inputs("ambiguous-hungry")
+        paused = observations["lp-committed-paused-apple"]["response"]
+        admitted = paused["lastAdmittedMeal"]["survival"]
+        latest = {**admitted, "hunger": official(paused, "after meal")["hunger"]}
+        with TemporaryDirectory() as temp:
+            self.amend_after_save(captures, reload, Path(temp), 1, held=latest)
+            report = self.compare(observations, captures, reload, role="hungry")
+        exact = report["exactSavedReplay"]
+        self.assertEqual(exact["case"], "exact-meal-with-same-day-refresh")
+        self.assertEqual(exact["committedCommandsAfterBeforePrefix"], 2)
+        self.assertGreater(exact["admittedSurvival"]["hunger"], admitted["wellFedThreshold"])
+        self.assertLess(exact["latestSurvival"]["hunger"], admitted["wellFedThreshold"])
+        self.assertEqual(exact["mealReserveCredit"], 0.)
+        self.assertGreater(exact["reserveIfOppositeMealBand"], exact["afterMealReserve"])
+        self.assertTrue(report["supportsDeclaredMealBand"])
+
+    def test_same_day_extra_commit_needs_a_distinct_and_corroborated_held_sample(self):
+        for defect in ("uncorroborated", "still-held", "unchanged-official"):
+            with self.subTest(defect=defect), TemporaryDirectory() as temp:
+                observations, captures, reload = self.inputs("ambiguous-hungry")
+                paused = observations["lp-committed-paused-apple"]["response"]
+                admitted = paused["lastAdmittedMeal"]["survival"]
+                if defect == "unchanged-official":
+                    paused["officialSurvivalGlobals"]["hunger"] = 110.
+                sample = {**admitted, "hunger": 0.} if defect == "uncorroborated" else admitted
+                self.amend_after_save(captures, reload, Path(temp), 1, held=sample)
+                report = self.compare(observations, captures, reload, role="hungry")
+                self.assertTrue(report["boundedReplay"]["pass"])
+                self.assertFalse(report["exactSavedReplay"]["pass"])
+                self.assertIn("corroborated same-day refresh", report["exactSavedReplay"]["reason"])
+                self.assertFalse(report["supportsDeclaredMealBand"])
+
     def test_inspectable_but_nonisolated_co_save_is_inconclusive(self):
         observations, captures, reload = self.inputs("well-fed")
         with TemporaryDirectory() as temp:
-            after = captures["after"]
-            ess, skse = Path(after["ess"]), Path(after["skse"])
-            decoded = json.loads(subprocess.check_output([str(self.inspector), str(skse), "--player-replay"], timeout=15))
-            player, = [actor for actor in decoded["actors"] if actor["id"] == 0x14]
-            replay = player["playerReplay"]
-            authored = save_bytes(replay["state"], player["committedSequence"] + 2, replay["heldSurvival"], [])
-            # Retain the original SKSE and runtime identity while changing the
-            # synthetic LP actor sequence. The real inspector must decode it.
-            amended = skse.read_bytes()[:16] + authored[16:]
-            copied_ess, copied_skse = (Path(temp) / path.name for path in (ess, skse))
-            copied_ess.write_bytes(ess.read_bytes())
-            copied_skse.write_bytes(amended)
-            digest = sha256(amended).hexdigest()
-            after.update(ess=str(copied_ess), skse=str(copied_skse))
-            after["saveReceipt"]["save"]["skseSha256"] = digest
-            reload["transition"]["loadIntent"]["files"]["skse"]["sha256"] = digest
+            self.amend_after_save(captures, reload, Path(temp), 2)
             report = self.compare(observations, captures, reload, role="well-fed")
             self.assertTrue(report["boundedReplay"]["pass"])
             self.assertFalse(report["exactSavedReplay"]["pass"])

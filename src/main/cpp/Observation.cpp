@@ -210,6 +210,11 @@ bool ObservationInbox::prepareFood(DeferredCommand& boundary) noexcept {
     boundary.sample = *meal.foodSample;
     return true;
 }
+bool ObservationInbox::canRefreshFoodSurvival(const DeferredCommand& meal, const DeferredCommand& current) const noexcept {
+    return !pending_.empty() && pending_.front().kind == ObservationKind::food &&
+        meal.sample != current.sample && meal.day <= current.day &&
+        (meal.day == current.day || pendingFor(pending_.front().actor) == 1);
+}
 std::size_t ObservationInbox::pendingFor(std::uint32_t actor) const noexcept {
     const auto found = counts_.find(actor);
     return found == counts_.end() ? 0 : found->second;
