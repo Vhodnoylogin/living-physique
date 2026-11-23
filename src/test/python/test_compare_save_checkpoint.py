@@ -23,9 +23,15 @@ def checkpoint():
 
 class SaveCheckpointTests(unittest.TestCase):
     def test_matches_saved_bytes_and_new_session(self):
-        result = compare_checkpoint(*checkpoint())
-        self.assertEqual(result["persisted"]["reserve"], 1 / 42)
-        self.assertTrue(result["pass"])
+        before, after, saved, load = checkpoint()
+        for version in (3, 4):
+            with self.subTest(version=version):
+                result = compare_checkpoint(before, after, {**saved, "inboxVersion": version}, load)
+                self.assertEqual(result["persisted"]["reserve"], 1 / 42)
+                self.assertTrue(result["pass"])
+        for changed in ({"inboxVersion": 2}, {"inboxVersion": 5}, {"inboxVersion": 4, "pendingReceipts": 1}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "paired LP co-save with no pending"):
+                compare_checkpoint(before, after, {**saved, **changed}, load)
 
     def test_retained_memory_and_missing_native_load_do_not_pass(self):
         before, after, saved, load = checkpoint()

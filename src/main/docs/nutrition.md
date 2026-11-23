@@ -55,13 +55,13 @@ feeding without an equipped food form (including werewolf/Namira feeding) is
 not an automatically detected meal. Food size/nutrition differences are not
 inferred from price, weight, healing or visual appearance.
 
-The first eligible game-task preparation, after identity registration and food
-classification, freezes the meal's `SurvivalSample` in its pending receipt.
-Admission retries retain that sample, including unavailable/disabled provider
-states, without changing its original day or form provenance. LPIN schema 3
-persists this optional scalar sample across save/load. A receipt first prepared
-after loading an older LPIN record acquires its sample then. Engine event callbacks
-still read no provider globals. An invalidated origin still prevents credit.
+The event captures the effective nutrition rules, including the mode and
+portion. The first eligible game-task preparation, after identity registration
+and food classification, freezes the meal's `SurvivalSample`. Retries and saves
+retain the sample and rules even if a different configuration loads before the
+receipt is admitted. LPIN schema 4 stores both. Older receipts acquire missing
+rules or samples at their first preparation. Engine event callbacks read no
+provider globals. An invalidated origin still prevents credit.
 
 ## Read-only Bethesda Survival linkage
 

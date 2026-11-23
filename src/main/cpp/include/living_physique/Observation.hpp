@@ -12,6 +12,8 @@
 #include <vector>
 
 namespace lp {
+struct DeferredCommand;
+
 enum class ObservationKind : std::uint8_t { hit, food, activity };
 
 // Stable observed/notified-form provenance, never an engine pointer or OS/session
@@ -56,6 +58,8 @@ struct Observation {
     ObservationOrigin actorOrigin{}, targetOrigin{};
     // First eligible game-task food preparation, retained over admission retries.
     std::optional<SurvivalSample> foodSample;
+    // Rules of the food event's original session, including before preparation.
+    std::optional<NutritionRules> foodRules;
     bool operator==(const Observation&) const = default;
 };
 bool valid(const Observation& observation) noexcept;
@@ -84,6 +88,9 @@ public:
     // Freeze only the food FIFO head's first valid game-task sample. Repeated
     // preparation preserves it, including unavailable/disabled provider states.
     bool freezeFoodSample(const SurvivalSample& sample) noexcept;
+    // Turn the caller's boundary into a food command from the first sample and
+    // captured rules. Legacy receipts use the rules of their first preparation.
+    bool prepareFood(DeferredCommand& boundary) noexcept;
     // A notification or a safely observed form/identity change permanently
     // fences that participant's pending receipts, without deleting its partner.
     std::size_t invalidateOrigins(std::uint32_t actor) noexcept;
@@ -99,15 +106,17 @@ private:
     std::unordered_map<std::uint32_t, std::size_t> counts_;
 };
 
-// LPIN schema 3: schema1's ten fields, two [state,base,race] origin arrays,
-// then a nullable [available,enabled,hunger,threshold,modeKnown] food sample.
-// Read schema1 as unknown origins and schema1/2 as unsampled; write schema3.
+// LPIN schema 4: schema1's ten fields, two [state,base,race] origin arrays,
+// a nullable [available,enabled,hunger,threshold,modeKnown] food sample, and
+// nullable [mode,basalPerDay,reserveDays,foodPortion,maxMeal] food rules.
+// Older schemas omit rules. Schema 1 also omits origins and schema 1/2 omit samples.
 // Independent LPST/LPDF physiology codecs are unchanged. Stable origin FormIDs
 // need remapping; food samples contain only portable values.
 // Magic, u32 schema, u32 JSON byte length (little endian),
 // UTF-8 array payload, u32 FNV-1a checksum over all preceding bytes. <= 1 MiB.
 // Corruption detection is not authentication. Decode commits only on success.
+inline constexpr std::uint32_t observationSchemaVersion = 4;
 std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observations);
 bool decodeObservations(std::span<const std::uint8_t> bytes,
-    std::vector<Observation>& observations) noexcept;
+    std::vector<Observation>& observations, std::uint32_t expectedVersion = 0) noexcept;
 } // namespace lp

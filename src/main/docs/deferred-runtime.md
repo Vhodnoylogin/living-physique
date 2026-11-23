@@ -199,8 +199,9 @@ One SKSE `LPAS` record contains `LPDF` schema 2 (reads schema 1), bounded to
 committed sequence, every unapplied event and any emergency OFF cutoff. In-flight
 prefixes stay in the pending list until a valid commit. Save copies state without
 waiting for the numerical worker; it still pays bounded snapshot/encoding cost.
-`LPIN` schema 3 (reads 1/2; 1 MiB) preserves the pending scalar inbox, its observed
-form origins and optional frozen food samples. Both records have
+`LPIN` schema 4 (reads schemas 1–3, bounded to 1 MiB) preserves the pending scalar
+inbox, its observed form origins, captured food rules and frozen food samples.
+Both records have
 length/schema/checksum validation; actor and event limits are enforced on load.
 Schema 2 accepts a 4097th row only when a player record is present. A schema 2
 co-save using this extra slot requires an updated DLL to load it. Existing saves

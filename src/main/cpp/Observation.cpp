@@ -1,4 +1,5 @@
 #include "living_physique/Observation.hpp"
+#include "living_physique/Deferred.hpp"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -105,6 +106,7 @@ void invalidate(ObservationOrigin& origin) noexcept {
 bool valid(const Observation& observation) noexcept {
     if (!valid(observation.actorOrigin) || !valid(observation.targetOrigin) ||
         (observation.foodSample && (observation.kind != ObservationKind::food || !valid(*observation.foodSample))) ||
+        (observation.foodRules && (observation.kind != ObservationKind::food || !valid(*observation.foodRules))) ||
         (!observation.actor && observation.actorOrigin.state != OriginState::unknown) ||
         (!observation.target && observation.targetOrigin.state != OriginState::unknown) ||
         !std::isfinite(observation.day) || (observation.day != -1.0 &&
@@ -196,6 +198,18 @@ bool ObservationInbox::freezeFoodSample(const SurvivalSample& sample) noexcept {
     if (!frozen) frozen = sample;
     return true;
 }
+bool ObservationInbox::prepareFood(DeferredCommand& boundary) noexcept {
+    if (pending_.empty() || pending_.front().kind != ObservationKind::food) return false;
+    auto& meal = pending_.front();
+    const auto rules = meal.foodRules.value_or(boundary.nutrition);
+    if (!valid(rules) || !freezeFoodSample(boundary.sample)) return false;
+    meal.foodRules = rules;
+    boundary.kind = CommandKind::food;
+    boundary.nutrition = rules;
+    boundary.units = rules.foodPortion;
+    boundary.sample = *meal.foodSample;
+    return true;
+}
 std::size_t ObservationInbox::pendingFor(std::uint32_t actor) const noexcept {
     const auto found = counts_.find(actor);
     return found == counts_.end() ? 0 : found->second;
@@ -224,37 +238,43 @@ std::vector<std::uint8_t> encodeObservations(std::span<const Observation> observ
         const auto sample = observation.foodSample ? Json::array({observation.foodSample->available,
             observation.foodSample->enabled, observation.foodSample->hunger,
             observation.foodSample->wellFedThreshold, observation.foodSample->modeKnown}) : Json(nullptr);
+        const auto rules = observation.foodRules ? Json::array({static_cast<unsigned>(observation.foodRules->mode),
+            observation.foodRules->basalPerDay, observation.foodRules->reserveDays,
+            observation.foodRules->foodPortion, observation.foodRules->maxMeal}) : Json(nullptr);
         payload.push_back(Json::array({static_cast<unsigned>(observation.kind), observation.actor,
             observation.target, observation.source, observation.blocked, observation.power,
             observation.bash, observation.activity, observation.units, observation.day,
-            origin(observation.actorOrigin), origin(observation.targetOrigin), sample}));
+            origin(observation.actorOrigin), origin(observation.targetOrigin), sample, rules}));
     }
     const auto json = payload.dump();
     if (json.size() > maximumBytes - 16) throw std::invalid_argument("Observation record exceeds 1 MiB");
     std::vector<std::uint8_t> bytes;
     bytes.reserve(json.size() + 16);
     bytes.insert(bytes.end(), {'L', 'P', 'I', 'N'});
-    append32(bytes, 3);
+    append32(bytes, observationSchemaVersion);
     append32(bytes, static_cast<std::uint32_t>(json.size()));
     bytes.insert(bytes.end(), json.begin(), json.end());
     append32(bytes, checksum(bytes));
     return bytes;
 }
-bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observation>& observations) noexcept {
+bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observation>& observations,
+    std::uint32_t expectedVersion) noexcept {
     try {
         if (bytes.size() < 16 || bytes.size() > maximumBytes || bytes[0] != 'L' || bytes[1] != 'P' ||
-            bytes[2] != 'I' || bytes[3] != 'N' || (read32(bytes, 4) != 1 && read32(bytes, 4) != 2 && read32(bytes, 4) != 3) ||
+            bytes[2] != 'I' || bytes[3] != 'N' ||
             read32(bytes, 8) != bytes.size() - 16 ||
             read32(bytes, bytes.size() - 4) != checksum(bytes.first(bytes.size() - 4))) return false;
+        const auto schema = read32(bytes, 4);
+        if (schema < 1 || schema > observationSchemaVersion || (expectedVersion && schema != expectedVersion)) return false;
         const auto payload = bytes.subspan(12, bytes.size() - 16);
         if (!boundedDepth(payload)) return false;
         const auto root = Json::parse(payload.begin(), payload.end());
-        const auto schema = read32(bytes, 4);
         if (!root.is_array() || root.size() > ObservationInbox::capacity) return false;
+        constexpr std::size_t fields[] = {10, 12, 13, 14};
         std::vector<Observation> candidate;
         candidate.reserve(root.size());
         for (const auto& row : root) {
-            if (!row.is_array() || row.size() != (schema == 1 ? 10 : schema == 2 ? 12 : 13)) return false;
+            if (!row.is_array() || row.size() != fields[schema - 1]) return false;
             const auto kind = unsigned32(row[0]);
             if (kind > static_cast<unsigned>(ObservationKind::activity)) return false;
             Observation observation;
@@ -277,12 +297,20 @@ bool decodeObservations(std::span<const std::uint8_t> bytes, std::vector<Observa
                 };
                 observation.actorOrigin = origin(row[10]); observation.targetOrigin = origin(row[11]);
             }
-            if (schema == 3 && !row[12].is_null()) {
+            if (schema >= 3 && !row[12].is_null()) {
                 const auto& sample = row[12];
                 if (!sample.is_array() || sample.size() != 5 || !sample[0].is_boolean() ||
                     !sample[1].is_boolean() || !sample[4].is_boolean()) return false;
                 observation.foodSample = SurvivalSample{sample[0].get<bool>(), sample[1].get<bool>(),
                     number(sample[2]), number(sample[3]), sample[4].get<bool>()};
+            }
+            if (schema >= 4 && !row[13].is_null()) {
+                const auto& rules = row[13];
+                if (!rules.is_array() || rules.size() != 5) return false;
+                const auto mode = unsigned32(rules[0]);
+                if (mode > static_cast<unsigned>(NutritionMode::automatic)) return false;
+                observation.foodRules = NutritionRules{static_cast<NutritionMode>(mode),
+                    number(rules[1]), number(rules[2]), number(rules[3]), number(rules[4])};
             }
             if (!valid(observation)) return false;
             candidate.push_back(std::move(observation));

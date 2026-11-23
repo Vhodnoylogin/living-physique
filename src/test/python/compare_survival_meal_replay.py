@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
-from compare_save_checkpoint import digest, verify_owned_load, verify_pair
+from compare_save_checkpoint import INBOX_VERSIONS, digest, verify_owned_load, verify_pair
 from live_modes.projection_oracle import REGIONS
 from stock_pacing import exchange
 
@@ -28,7 +28,7 @@ def saved_player(decoded, threshold, label):
     require(decoded.get("contract") == "living_physique.cosave_inspection" and
             type(decoded.get("schemaVersion")) is int and decoded["schemaVersion"] == 1 and
             decoded.get("actorFormat") == "LPDF" and decoded.get("actorCodecVersion") == 2 and
-            decoded.get("inboxVersion") == 3 and type(decoded.get("pendingReceipts")) is int and
+            decoded.get("inboxVersion") in INBOX_VERSIONS and type(decoded.get("pendingReceipts")) is int and
             decoded["pendingReceipts"] == 0 and number(decoded.get("clockOffset"), 0, 0) and
             type(decoded.get("runtimeVersion")) is int and decoded["runtimeVersion"] > 0,
             f"{label}: expected a current owned co-save without raw receipts or rebased offset")

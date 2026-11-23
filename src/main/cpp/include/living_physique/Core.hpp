@@ -37,6 +37,7 @@ struct NutritionRules {
     double reserveDays{14.0};
     double foodPortion{1.0}; // automatic food event portion size
     double maxMeal{8.0};
+    bool operator==(const NutritionRules&) const = default;
 };
 struct NutritionState {
     double reserve{}; // [-1,1]: negative emaciation, positive fat; zero initial form

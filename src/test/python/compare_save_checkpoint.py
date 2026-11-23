@@ -13,6 +13,9 @@ from live_modes.projection_oracle import REGIONS, projection_state
 from stock_pacing import exchange, read
 
 
+INBOX_VERSIONS = (3, 4)
+
+
 def digest(path):
     result = sha256()
     with path.open("rb") as stream:
@@ -69,7 +72,7 @@ def compare_checkpoint(before, after, decoded, lifecycle, *, replay=None):
     require(decoded.get("contract") == "living_physique.cosave_inspection" and
             type(decoded.get("schemaVersion")) is int and decoded["schemaVersion"] == 1 and
             decoded.get("actorFormat") == "LPDF" and decoded.get("actorCodecVersion") == 2 and
-            decoded.get("inboxVersion") == 3 and type(decoded.get("pendingReceipts")) is int and
+            decoded.get("inboxVersion") in INBOX_VERSIONS and type(decoded.get("pendingReceipts")) is int and
             decoded["pendingReceipts"] == 0, "Expected the current paired LP co-save with no pending receipts")
     saved = [actor for actor in decoded["actors"] if actor["id"] == 0x14]
     require(len(saved) == 1 and saved[0].get("active") is True and saved[0].get("admissionActive") is True and

@@ -41,12 +41,12 @@ origins, which cannot receive credit; load records that limitation in the log.
 No OS thread ID, pointer, handle or process-local session counter is persisted.
 The independent LPST/LPDF/192-byte physiological codecs are unchanged.
 
-Current writes use LPIN schema 3: a thirteenth field contains the optional frozen
-five-scalar nutrition sample for food, or null. Only a safely classified and
-registered food preparation can freeze it. Retries cannot overwrite it; origin
-invalidation still denies credit. Schema 2 retains its captured origins while
-migrating with an absent sample, and schema 1 retains unknown origins. Neither
-old schema invents a historical hunger sample. See [nutrition.md](nutrition.md).
+LPIN schema 3 added the optional frozen five-scalar food sample. Current writes
+use schema 4 and retain the nutrition rules captured with the event. Only a
+safely classified and registered preparation can freeze the food sample.
+Retries preserve the rules and sample. Origin invalidation still denies credit.
+Older records keep any stored origins and samples. A missing value is bound at
+preparation when relevant. See [nutrition.md](nutrition.md).
 
 Existing world-generation guards reject late callbacks across suspend/revert.
 Successful config replacement still resolves the prior inbox under old rules

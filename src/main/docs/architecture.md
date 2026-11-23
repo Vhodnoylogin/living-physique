@@ -157,9 +157,9 @@ game-thread eligibility and incarnation checks.
 
 The new per-save LPAS/LPDF schema 2 checkpoint stores independent actor/base IDs,
 committed states, all pending commands (including in-flight prefixes), selection,
-held nutrition observations and durable cutoff commands. A separate LPIN schema 3
+held nutrition observations and durable cutoff commands. A separate LPIN schema 4
 record stores unresolved scalar receipts with observed ActorBase/race provenance
-and optional frozen food samples. Schema 1 origins remain unknown and cannot receive
+and optional captured food rules and samples. Schema 1 origins remain unknown and cannot receive
 credit. See [event-form-boundary.md](event-form-boundary.md) for permanent
 per-participant invalidation, remapping and the unknown first-action limit. Snapshotting both under the runtime mutex
 prevents gaps and duplicate replay. Legacy player LPST schemas 1/2 still migrate;

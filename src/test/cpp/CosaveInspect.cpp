@@ -124,9 +124,8 @@ Json inspect(Bytes data, bool playerReplay) {
     if (records->contains(inboxId)) {
         const auto& inbox = records->at(inboxId);
         inboxVersion = inbox.version;
-        require(inboxVersion >= 1 && inboxVersion <= 3 && lp::decodeObservations(inbox.bytes, receipts), "Invalid LPIN inbox");
-        auto header = inbox.bytes.subspan(4);
-        require(u32(header) == inboxVersion, "LPIN co-save and payload versions disagree");
+        require(inboxVersion >= 1 && lp::decodeObservations(inbox.bytes, receipts, inboxVersion),
+            "Invalid LPIN inbox or mismatched co-save version");
     }
     lp::SessionClock clock;
     if (records->contains(clockId)) {

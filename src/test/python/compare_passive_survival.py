@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 
 from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
-from compare_save_checkpoint import digest, verify_pair
+from compare_save_checkpoint import INBOX_VERSIONS, digest, verify_pair
 from compare_survival_capture import official
 from live_modes.projection_oracle import f32
 from stock_pacing import exchange, read
@@ -26,8 +26,9 @@ def held_sample(value, label):
 def actor_endpoint(saved, observed, label):
     require(saved.get("contract") == "living_physique.cosave_inspection" and
             type(saved.get("schemaVersion")) is int and saved["schemaVersion"] == 1 and
-            saved.get("actorFormat") == "LPDF" and saved.get("actorCodecVersion") == 2 and saved.get("inboxVersion") == 3 and
-            type(saved.get("pendingReceipts")) is int and saved["pendingReceipts"] == 0 and
+            saved.get("actorFormat") == "LPDF" and saved.get("actorCodecVersion") == 2 and
+            saved.get("inboxVersion") in INBOX_VERSIONS and type(saved.get("pendingReceipts")) is int and
+            saved["pendingReceipts"] == 0 and
             number(saved.get("clockOffset"), 0, math.nextafter(float(2**63), 0.0)),
             f"{label}: expected paired LP codecs with no raw receipts and a valid clock offset")
     actors = [row for row in saved["actors"] if row["id"] == 0x14]

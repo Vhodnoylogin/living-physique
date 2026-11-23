@@ -1,8 +1,10 @@
+#include "living_physique/Deferred.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/PapyrusActivity.hpp"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -153,7 +155,7 @@ void originProvenance() {
     for (const auto& bad : {nlohmann::json::array({4, 7, 0x13746}), nlohmann::json::array({1, 0, 0x13746}),
             nlohmann::json::array({0, 7, 0x13746}), nlohmann::json::array({1, -1, 0x13746}),
             nlohmann::json::array({1, 7, 4294967296ULL}), nlohmann::json::array({1, 7})}) {
-        auto changed = json; changed[0][10] = bad; rejected(framed(changed.dump(), 3));
+        auto changed = json; changed[0][10] = bad; rejected(framed(changed.dump(), lp::observationSchemaVersion));
     }
 }
 void frozenFoodSampling() {
@@ -273,14 +275,17 @@ void frozenFoodSampling() {
             nlohmann::json::array({true, true, 0, "0.08", true}), nlohmann::json::array({true, true, -1, 0.08, true}),
             nlohmann::json::array({true, true, 2, 0.08, true}), nlohmann::json::array({true, true, 0, 1, true}),
             nlohmann::json::array({true, true, 0, 0.08, false})}) {
-        auto bad = json; bad[0][12] = invalid; rejected(framed(bad.dump(), 3));
+        auto bad = json; bad[0][12] = invalid; rejected(framed(bad.dump(), lp::observationSchemaVersion));
     }
     auto nonfood = json; nonfood[0][0] = 0; nonfood[0][3] = 0;
-    rejected(framed(nonfood.dump(), 3));
+    rejected(framed(nonfood.dump(), lp::observationSchemaVersion));
     nonfood = json; nonfood[0][0] = 2; nonfood[0][3] = 0; nonfood[0][7] = "smithing";
-    rejected(framed(nonfood.dump(), 3));
-    auto v2 = json; v2[0].erase(v2[0].begin() + 12);
+    rejected(framed(nonfood.dump(), lp::observationSchemaVersion));
+    auto v3 = json; v3[0].erase(v3[0].begin() + 13);
     std::vector<lp::Observation> migrated;
+    check(lp::decodeObservations(framed(v3.dump(), 3), migrated) && migrated == std::vector{meal},
+        "LPIN v3 preserves its frozen sample while leaving food rules unassigned");
+    auto v2 = v3; v2[0].erase(v2[0].begin() + 12);
     auto unsampledMeal = meal; unsampledMeal.foodSample.reset();
     check(lp::decodeObservations(framed(v2.dump(), 2), migrated) && migrated == std::vector{unsampledMeal},
         "LPIN v2 migration preserves origins and awaits first food sample");
@@ -291,9 +296,131 @@ void frozenFoodSampling() {
     check(lp::decodeObservations(framed(v1.dump(), 1), migrated) && !migrated[0].foodSample &&
         migrated[0].actorOrigin.state == lp::OriginState::unknown && !lp::sameEligibleOrigin(migrated[0].actorOrigin, human),
         "LPIN v1 remains unsampled and excluded for unknown provenance");
-    auto nullSample = json; nullSample[0][12] = nullptr;
+    auto nullSample = v3; nullSample[0][12] = nullptr;
     check(lp::decodeObservations(framed(nullSample.dump(), 3), migrated) && migrated == std::vector{unsampledMeal},
         "LPIN v3 allows a not-yet-sampled food receipt");
+}
+
+void capturedFoodRules() {
+    using namespace std::chrono_literals;
+    const lp::NutritionRules survival{lp::NutritionMode::survival, 2, 8, 1.5, 4};
+    const lp::NutritionRules standalone{lp::NutritionMode::standalone, 4, 5, 2.5, 6};
+    const lp::NutritionRules off{lp::NutritionMode::off, 6, 10, 0.5, 2};
+    const lp::SurvivalSample fed{true, true, 0.05, 0.08};
+    const lp::SurvivalSample hungry{true, true, 0.145, 0.08};
+    const lp::SurvivalSample unavailable{false, true, 0, 0.08};
+    struct Case {
+        lp::NutritionRules original, later;
+        lp::SurvivalSample first, laterSample;
+        double credit;
+    };
+    const Case cases[]{
+        {survival, standalone, hungry, fed, 0},
+        {survival, off, fed, hungry, 1.5 / 2 / 8},
+        {standalone, survival, unavailable, hungry, 2.5 / 4 / 5},
+    };
+    auto meal = food();
+    meal.actorOrigin = {lp::OriginState::eligible, 7, 0x13746};
+    auto initial = lp::initialState(meal.day);
+    initial.nutrition.reserve = 0.25;
+    for (const auto& test : cases) {
+        const auto reserveWithRestoredMode =
+            lp::feedNutrition(initial.nutrition, meal.day, test.later.foodPortion, test.later, test.first).reserve;
+        check(std::abs(reserveWithRestoredMode - (initial.nutrition.reserve + test.credit)) > 1e-6,
+            "Fixture must distinguish the original meal rules from the restored mode");
+        meal.foodRules = test.original;
+        for (const bool preparedBeforeSave : {false, true}) {
+            lp::Deferred simulation({.maxEventsPerActor = 1, .calculationPaused = true});
+            lp::DeferredCommand earlier;
+            earlier.day = meal.day;
+            earlier.nutrition = test.original;
+            earlier.sample = test.first;
+            check(simulation.addActor(meal.actor, initial, true, 7) &&
+                simulation.enqueue(meal.actor, earlier, 0ms), "Numerical queue pressure fixture");
+            lp::ObservationInbox inbox;
+            check(inbox.push(meal), "Capture raw meal under its original nutrition rules");
+            auto expectedReceipt = meal;
+            if (preparedBeforeSave) {
+                check(!inbox.consumeFront([&](const auto&) {
+                    auto command = earlier;
+                    check(inbox.prepareFood(command) && command.nutrition == test.original &&
+                        command.sample == test.first && command.kind == lp::CommandKind::food &&
+                        command.units == test.original.foodPortion, "Prepare the meal before numerical refusal");
+                    return simulation.enqueue(meal.actor, command, 0ms);
+                }), "Full numerical queue must retain the prepared raw receipt");
+                expectedReceipt.foodSample = test.first;
+            }
+            const auto inboxBytes = lp::encodeObservations(inbox.snapshot());
+            lp::DeferredCheckpoint checkpoint;
+            std::vector<lp::Observation> receipts;
+            check(lp::decodeDeferred(lp::encodeDeferred(simulation.snapshot()), checkpoint) &&
+                lp::decodeObservations(inboxBytes, receipts, lp::observationSchemaVersion) &&
+                receipts == std::vector{expectedReceipt}, "Restore the original food context and optional preparation sample");
+            check(!lp::decodeObservations(inboxBytes, receipts, 3) && receipts == std::vector{expectedReceipt},
+                "SKSE LPIN version must identify the matching payload without replacing decoded observations");
+            lp::ObservationInbox loaded;
+            check(simulation.restore(checkpoint) && loaded.restore(receipts), "Restore both co-save queues");
+            simulation.setCalculationPaused(false);
+            check(simulation.waitIdle(5s), "Saved numerical prefix settles without consuming the raw meal");
+            check(loaded.consumeFront([&](const auto& receipt) {
+                auto command = earlier;
+                command.day = receipt.day;
+                command.nutrition = test.later;
+                command.sample = preparedBeforeSave ? test.laterSample : test.first;
+                check(loaded.prepareFood(command) && command.nutrition == test.original &&
+                    command.sample == test.first && command.kind == lp::CommandKind::food &&
+                    command.units == test.original.foodPortion && command.day == meal.day,
+                    "Raw meal uses its captured coefficients and first real sample after restoring under a different mode");
+                return simulation.enqueue(meal.actor, command, 0ms);
+            }) && loaded.empty() && simulation.waitIdle(5s), "Restored raw meal commits once");
+            const auto player = simulation.snapshot().actors.front();
+            check(player.committedSequence == 2 && player.pending.empty() && player.state.day == meal.day &&
+                player.observation == test.first &&
+                std::abs(player.state.nutrition.reserve - (initial.nutrition.reserve + test.credit)) <= 1e-12,
+                "Numerical replay preserves hungry, surplus and standalone food decisions despite a different restored mode");
+        }
+    }
+
+    meal.foodRules = survival;
+    const auto bytes = lp::encodeObservations(std::span{&meal, 1});
+    const auto json = nlohmann::json::parse(std::string(bytes.begin() + 12, bytes.end() - 4));
+    for (const auto& invalid : {nlohmann::json::object(), nlohmann::json::array({2, 2, 8, 1.5}),
+            nlohmann::json::array({2, 2, 8, 1.5, 4, 0}), nlohmann::json::array({2.0, 2, 8, 1.5, 4}),
+            nlohmann::json::array({-1, 2, 8, 1.5, 4}), nlohmann::json::array({4, 2, 8, 1.5, 4}),
+            nlohmann::json::array({true, 2, 8, 1.5, 4}), nlohmann::json::array({2, true, 8, 1.5, 4}),
+            nlohmann::json::array({2, 0, 8, 1.5, 4}), nlohmann::json::array({2, 2, 0, 1.5, 4}),
+            nlohmann::json::array({2, 2, 8, 0, 4}), nlohmann::json::array({2, 2, 8, 1.5, 1})}) {
+        auto bad = json;
+        bad[0][13] = invalid;
+        rejected(framed(bad.dump(), lp::observationSchemaVersion));
+    }
+    auto nonfood = activity();
+    nonfood.foodRules = survival;
+    check(!lp::valid(nonfood), "Only a food receipt may carry food rules");
+    auto nonfoodWire = json;
+    nonfoodWire[0][0] = 0;
+    rejected(framed(nonfoodWire.dump(), lp::observationSchemaVersion));
+
+    auto legacyJson = json;
+    legacyJson[0].erase(legacyJson[0].begin() + 13);
+    std::vector<lp::Observation> legacy;
+    lp::ObservationInbox inbox;
+    check(lp::decodeObservations(framed(legacyJson.dump(), 3), legacy, 3) &&
+        !legacy.front().foodRules && inbox.restore(legacy), "Legacy LPIN3 carries no food rules");
+    check(!inbox.consumeFront([&](const auto&) {
+        lp::DeferredCommand command;
+        command.nutrition = standalone;
+        command.sample = hungry;
+        check(inbox.prepareFood(command) && command.nutrition == standalone, "Legacy uses current rules on first preparation");
+        return false;
+    }), "Legacy first preparation can be refused by the numerical queue");
+    check(inbox.consumeFront([&](const auto& receipt) {
+        lp::DeferredCommand command;
+        command.nutrition = off;
+        command.sample = fed;
+        return receipt.foodRules == standalone && inbox.prepareFood(command) && command.nutrition == standalone &&
+            command.units == standalone.foodPortion && command.sample == hungry;
+    }), "Legacy retries retain the first preparation rules and sample together");
 }
 }
 
@@ -301,6 +428,7 @@ int main() {
     try {
         originProvenance();
         frozenFoodSampling();
+        capturedFoodRules();
         {
             lp::Settings settings;
             settings.activities.emplace("smithing", lp::Activity{});
@@ -422,7 +550,7 @@ int main() {
         }
 
         auto bytes = lp::encodeObservations(sample);
-        check(bytes[0] == 'L' && bytes[4] == 3 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0,
+        check(bytes[0] == 'L' && bytes[4] == 4 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0,
             "Little-endian schema header");
         std::vector<lp::Observation> roundTrip;
         check(lp::decodeObservations(bytes, roundTrip) && roundTrip == sample,
@@ -437,7 +565,7 @@ int main() {
         auto trailing = bytes;
         trailing.push_back(0);
         rejected(trailing);
-        rejected(framed("[]", 4));
+        rejected(framed("[]", 5));
         rejected(framed("{}"));
         rejected(framed("null"));
         rejected(framed("[[]]"));
@@ -446,7 +574,7 @@ int main() {
         const auto badField = [&](std::size_t index, nlohmann::json value) {
             auto bad = json;
             bad[0][index] = std::move(value);
-            rejected(framed(bad.dump(), 3));
+            rejected(framed(bad.dump(), lp::observationSchemaVersion));
         };
         badField(0, -1);
         badField(0, 3);
@@ -488,7 +616,7 @@ int main() {
         check(thrown, "Encode must reject excessive receipts");
         auto tooMany = nlohmann::json::array();
         for (std::size_t index = 0; index <= lp::ObservationInbox::capacity; ++index) tooMany.push_back(json[0]);
-        rejected(framed(tooMany.dump(), 3));
+        rejected(framed(tooMany.dump(), lp::observationSchemaVersion));
 
         auto invalid = sample;
         invalid[0].day = std::numeric_limits<double>::infinity();

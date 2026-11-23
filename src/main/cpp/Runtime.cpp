@@ -482,6 +482,7 @@ struct Runtime::Impl {
             const bool consumed = inbox.consumeFront([&](const Observation& receipt) {
                 const auto capturedDay = receipt.day < 0 ? day : std::min(day, receipt.day);
                 std::array<ActorCommand, 2> commands;
+                bool reusedFoodSample{};
                 if (receipt.kind == ObservationKind::hit) {
                     if (receipt.target && receipt.target != receipt.actor && receipt.blocked &&
                         acceptOrigin(receipt.targetOrigin, RE::TESForm::LookupByID<RE::Actor>(receipt.target)) &&
@@ -508,14 +509,10 @@ struct Runtime::Impl {
                         !food || !food->IsFood()) return true;
                     auto* view = observeIdentity(actor, capturedDay);
                     if (!view || !view->desired) return false;
+                    reusedFoodSample = receipt.foodSample.has_value();
                     auto command = boundary(capturedDay, receipt.actor, receipt.foodSample);
-                    // Freeze on the first eligible game-task preparation. Queue
-                    // retries and co-save reloads must not choose another side
-                    // of Survival's meal gate for the same consumed food.
-                    if (!inbox.freezeFoodSample(command.sample))
-                        throw std::logic_error("Invalid food observation sample");
-                    command.sample = *receipt.foodSample;
-                    command.kind = CommandKind::food; command.units = config->settings.nutrition.foodPortion;
+                    if (!inbox.prepareFood(command))
+                        throw std::logic_error("Invalid food observation");
                     projections[count] = {receipt.actor, actor, command.sample};
                     commands[count++] = {receipt.actor, std::move(command)};
                 }
@@ -525,6 +522,12 @@ struct Runtime::Impl {
                 if (count && receipt.kind == ObservationKind::food && receipt.actor == playerID) {
                     const auto& admitted = commands.front().command;
                     lastPlayerMeal = {lastPlayerMeal.count + 1, receipt.source, admitted.day, admitted.sample};
+                    if (reusedFoodSample) {
+                        // Appearance follows current provider availability.
+                        // The admitted meal keeps its original frozen sample.
+                        playerSurvival = survivalSample();
+                        projections.front().sample = playerSurvival;
+                    }
                 }
                 return true;
             });
@@ -816,7 +819,7 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
         if (!impl_->inbox.stampUnassigned(impl_->sessionClock.day())) throw std::runtime_error("Invalid observation clock at save");
         const auto receipts = impl_->inbox.snapshot();
         const auto inboxBytes = encodeObservations(receipts);
-        if (!serial->OpenRecord(inboxRecord, 3) ||
+        if (!serial->OpenRecord(inboxRecord, observationSchemaVersion) ||
             !serial->WriteRecordData(inboxBytes.data(), static_cast<std::uint32_t>(inboxBytes.size()))) {
             failed = true;
             SKSE::log::error("Could not write pending observations");
@@ -855,7 +858,7 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
             seenClock = true; continue;
         }
         if (type == inboxRecord) {
-            if (seenInbox || !read || (version != 1 && version != 2 && version != 3) || !decodeObservations(bytes, receipts)) impl_->corrupt = true;
+            if (seenInbox || !read || version == 0 || !decodeObservations(bytes, receipts, version)) impl_->corrupt = true;
             seenInbox = true; continue;
         }
         if (seen || !read) { impl_->corrupt = true; continue; }
@@ -1055,6 +1058,7 @@ RE::BSEventNotifyControl Runtime::ProcessEvent(const RE::TESEquipEvent* event, R
     const auto& scope = impl_->config->settings.actors;
     if (receipt.actor == playerID ? !scope.player : !scope.otherNPCs && !scope.companions) return RE::BSEventNotifyControl::kContinue;
     receipt.day = impl_->sessionClock.day();
+    receipt.foodRules = impl_->config->settings.nutrition;
     if (!impl_->stampOrigins(receipt)) return RE::BSEventNotifyControl::kContinue;
     if (!impl_->inbox.push(std::move(receipt))) impl_->warnBackpressure();
     return RE::BSEventNotifyControl::kContinue;

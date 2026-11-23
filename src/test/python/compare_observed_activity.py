@@ -12,7 +12,7 @@ from build_player_activity_steps import (HIT_MORPH, IDLE_MORPH, NATIVE_WAIT_HOUR
                                          NATIVE_WAIT_TOLERANCE_HOURS, SAVE, selector)
 from compare_live_meal import number, require, stationary_scenes, validate_checkpoint
 from compare_player_activity_capture import observed_keyed_value, validate_attack
-from compare_save_checkpoint import check_snapshot, digest, verify_owned_load, verify_pair
+from compare_save_checkpoint import INBOX_VERSIONS, check_snapshot, digest, verify_owned_load, verify_pair
 from live_modes.projection_oracle import REGIONS
 from stock_pacing import exchange, read
 
@@ -63,7 +63,7 @@ def saved_player(decoded):
     require(decoded.get("contract") == "living_physique.cosave_inspection" and type(decoded.get("schemaVersion")) is int and
             decoded["schemaVersion"] == 1 and
             decoded.get("actorFormat") == "LPDF" and decoded.get("actorCodecVersion") == 2 and
-            decoded.get("inboxVersion") == 3 and type(decoded.get("pendingReceipts")) is int and
+            decoded.get("inboxVersion") in INBOX_VERSIONS and type(decoded.get("pendingReceipts")) is int and
             decoded["pendingReceipts"] == 0 and type(decoded.get("clockOffset")) in (int, float) and decoded["clockOffset"] == 0,
             "Expected the current owned co-save with an unre-based clock and no pending observations")
     players = [actor for actor in decoded["actors"] if actor["id"] == int(PLAYER["reference"], 16)]
