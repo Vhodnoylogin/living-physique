@@ -13,12 +13,12 @@ import time
 import unittest
 from unittest.mock import patch
 
+from inventory_movie_evidence import FENCED_PROVIDER_ARCHIVES
 from inventory_readback_admissions import INPUT_SCHEMA_SHA256, MODULES, PROBE_ARGS, PROBE_FIELDS, PROVIDER
 from scenario_receipts import canonical, collect_accepted_steps
 from test_inventory_readback_admissions import read, read_journal
 
 
-CURRENT_ARCHIVE_SHA = "fb2add624ab930e9556bc2e2f10059728ef556738e926fe7275592b53d5b73c1"
 ENDPOINT_VERSION = "inspectDependencyEndpointEvidenceVersion"
 MODULE_VERSION = "inspectDependencyModuleEvidenceVersion"
 ARCHIVE_ENV = "LP_INVENTORY_FENCED_ARCHIVE"
@@ -27,8 +27,8 @@ OBSERVED = "inspect-dependency-observed"
 
 
 def emit(archive, output, *, survival=False):
-    if sha256(archive.read_bytes()).hexdigest() != CURRENT_ARCHIVE_SHA:
-        raise ValueError("Expected the exact modeled current Autotest portable")
+    checksum = sha256(archive.read_bytes()).hexdigest()
+    revision = FENCED_PROVIDER_ARCHIVES[checksum]
     sys.path.insert(0, str(archive))
     from skyrim_autotest import inspect_dependencies, platform, runner, scenarios
     from skyrim_autotest.restart_budget import step_identity
@@ -61,7 +61,7 @@ def emit(archive, output, *, survival=False):
                 "operation": "world.read", "request": {"observation": "lifecycle.state", "afterSaveTag": tag}}},
             readback(tag + "-lp"),
         ])
-    state = {"id": "modeled-c56b28a-lp-readback", "game": game, "port": 8920, "testProfile": "modeled-profile",
+    state = {"id": "modeled-" + revision[:7] + "-lp-readback", "game": game, "port": 8920, "testProfile": "modeled-profile",
              "configuration": {"game_edition": "se", "inspect_dependencies": policy},
              "initialWorldTransition": {"completed": True, "afterGame": game, "worldGeneration": 6, "cursor": 17},
              "gameplayBootstrap": {"completed": True}, "ownedWorldGeneration": 6,
@@ -134,7 +134,7 @@ def emit(archive, output, *, survival=False):
                 checkpoints[world] = (lower, read_journal(output)[-1][0], context)
 
     session.report()
-    runner.atomic_json(output / "fixture.json", {"modeledOnly": True, "archiveSha256": CURRENT_ARCHIVE_SHA,
+    runner.atomic_json(output / "fixture.json", {"modeledOnly": True, "archiveSha256": checksum,
                                                  "checkpoints": checkpoints, "modulePins": pins, "loadTags": tags})
 
 
@@ -143,11 +143,11 @@ class CurrentInventoryReadbackTests(unittest.TestCase):
     def setUpClass(cls):
         configured = os.environ.get(ARCHIVE_ENV)
         if not configured:
-            raise unittest.SkipTest("set " + ARCHIVE_ENV + " to the exact c56b28a portable")
+            raise unittest.SkipTest("set " + ARCHIVE_ENV + " to a reviewed fenced portable")
         archive = Path(configured).resolve()
-        if not archive.is_file() or sha256(archive.read_bytes()).hexdigest() != CURRENT_ARCHIVE_SHA:
-            raise unittest.SkipTest("the configured archive does not contain the c56b28a producer")
         cls.portable = archive.read_bytes()
+        if sha256(cls.portable).hexdigest() not in FENCED_PROVIDER_ARCHIVES:
+            raise ValueError("The configured archive does not contain a reviewed fenced producer")
         root = Path(cls.enterClassContext(TemporaryDirectory()))
         cls.fixtures = {}
         for mode in ("standalone", "survival"):

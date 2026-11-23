@@ -15,7 +15,7 @@ from compare_survival_meal_replay import TOLERANCE, compare_owned
 from inventory_checkpoint_replay import verify_apple_count
 from inventory_load_archive_evidence import verify_loads
 from inventory_movie_evidence import (
-    FENCED_PROVIDER_ARCHIVE_SHA, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie,
+    FENCED_PROVIDER_ARCHIVES, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie,
 )
 from inventory_readback_admissions import verify_admissions, verify_observations
 from inventory_runtime_evidence import frozen_initial, one, original_lifecycle, same
@@ -201,7 +201,7 @@ def collect(run, scenario, initial, pairs, *, executor_archive, deployment, reso
                              tagged=archive_sha in TAGGED_LIFECYCLE_ARCHIVES)
     generation = fixture["worldGeneration"]
     loaded = "survival-after-loaded-lifecycle"
-    current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
+    current = archive_sha in FENCED_PROVIDER_ARCHIVES
     admissions = verify_admissions(state, result, journal, {generation: (fixture["readyLine"], first, None),
         generation + 1: (observations["survival-after-load"]["line"], observations[loaded]["line"], contexts[loaded])},
         expected["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=("survival-after",),

@@ -12,7 +12,7 @@ from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from inventory_checkpoint_replay import verify_checkpoints
 from inventory_load_archive_evidence import verify_loads
 from inventory_movie_evidence import (
-    FENCED_PROVIDER_ARCHIVE_SHA, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie,
+    FENCED_PROVIDER_ARCHIVES, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie,
 )
 from scenario_receipts import canonical, collect_accepted_steps
 
@@ -111,7 +111,7 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
         report["inventoryMovieEvidence"] = collect_movie(
             executor_archive, run, state, steps, observations, journal_rows, journals, accepted_contexts, original)
         archive_sha = report["inventoryMovieEvidence"]["archiveSha256"]
-        current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
+        current = archive_sha in FENCED_PROVIDER_ARCHIVES
         require(not current or runtime_config, "The reviewed executor needs the original profile configuration to validate all LP reads")
         if archive_sha in LOAD_PROVENANCE_ARCHIVES:
             readback = {tag: f"{tag}-lp-restored" for tag in pairs} if current else None
@@ -178,7 +178,7 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
         for offset, tag in enumerate(("baseline", "fed"), 1):
             name = f"{tag}-loaded-lifecycle"
             checkpoints[generation + offset] = (observations[f"{tag}-load"]["line"], observations[name]["line"], accepted_contexts[name])
-        current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
+        current = archive_sha in FENCED_PROVIDER_ARCHIVES
         readers = verify_admissions(state, result, journal_rows, checkpoints, startup["expectedModules"],
                                     require_current_fences=current)
         if current:

@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from compare_live_meal import require
-from inventory_movie_evidence import FENCED_PROVIDER_ARCHIVE_SHA
+from inventory_movie_evidence import FENCED_PROVIDER_ARCHIVES
 from scenario_receipts import canonical
 
 
@@ -208,7 +208,7 @@ def world_guard(row, state, world, initial):
 def verify_observations(state, steps, observations, scopes, contexts, admissions, *, executor_archive):
     """Bind every accepted LP poll to its raw port and its before/after module images."""
     require(admissions["currentFencesVerified"] is True, "Expected the current fenced LP readback admission")
-    require(sha256(executor_archive).hexdigest() == FENCED_PROVIDER_ARCHIVE_SHA,
+    require(sha256(executor_archive).hexdigest() in FENCED_PROVIDER_ARCHIVES,
             "Expected the pinned fenced LP readback assertion evaluator")
     worlds = admissions["worlds"]
     initial = worlds[0]["worldGeneration"]

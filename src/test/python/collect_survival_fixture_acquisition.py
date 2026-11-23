@@ -18,7 +18,7 @@ from compare_survival_capture import band, official
 from compare_survival_meal_replay import saved_player
 from inventory_load_archive_evidence import verify_loads
 from inventory_movie_evidence import (
-    FENCED_PROVIDER_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor,
+    FENCED_PROVIDER_ARCHIVES, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA, RESTART_ARCHIVE_SHA, reviewed_executor,
 )
 from inventory_readback_admissions import verify_admissions, verify_observations
 from inventory_runtime_evidence import same
@@ -102,7 +102,7 @@ def collect(options):
             and state["gameEdition"] == "se" and state["ownedWorldGeneration"] == 3,
             "Expected the exact acquisition scenario and two original owned reloads")
     archive, archive_sha = reviewed_executor(options.executor_archive, run, state, original)
-    current = archive_sha == FENCED_PROVIDER_ARCHIVE_SHA
+    current = archive_sha in FENCED_PROVIDER_ARCHIVES
     require(current or archive_sha in (RESTART_ARCHIVE_SHA, PHOTO_ARCHIVE_SHA, PHOTO_PLAN_ARCHIVE_SHA),
             "Donor acquisition requires an exact reviewed guarded readback archive")
     steps = {item["name"]: item for item in scenario["steps"]}
