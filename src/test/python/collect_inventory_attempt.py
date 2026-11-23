@@ -9,10 +9,11 @@ from pathlib import Path
 from build_checkpoint_steps import APPLE, PLAYER, POTION
 from compare_live_meal import require, stationary_scenes, validate_checkpoint, validate_consumption, validate_pair
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
+from inventory_movie_evidence import collect_movie
 from scenario_receipts import accepted_response, canonical
 
 
-def collect(run, scenario, pairs):
+def collect(run, scenario, pairs, *, executor_archive=None):
     """Read originals only. Preserve every accepted checkpoint and its journal line."""
     pins = {}
 
@@ -30,8 +31,10 @@ def collect(run, scenario, pairs):
     names = [step["name"] for step in steps]
     require(len(set(names)) == len(steps), "Expected unique standalone Inventory step names")
     log = defaultdict(list)
+    journal_rows = []
     for line, text in enumerate(original(run / "steps.jsonl").splitlines(), start=1):
         row = json.loads(text)
+        journal_rows.append((line, row))
         context = row.get("scenarioStep", {})
         if context.get("section") == "steps":
             log[context.get("receiptId")].append((line, row))
@@ -117,6 +120,11 @@ def collect(run, scenario, pairs):
     require(saves["baseline"]["ess"] != saves["fed"]["ess"], "The A/B evidence must contain two distinct save pairs")
     report = {"contract": "living_physique.inventory_attempt/1", "runId": run_id, "observations": observations,
               "nativeUiTapLine": tap_line, "saves": saves}
+    if "inventory_movie" in state.get("configuration", {}) or executor_archive is not None:
+        require("inventory_movie" in state.get("configuration", {}) and executor_archive is not None,
+                "Movie-enabled Inventory attempts require the reviewed portable executor archive and movie pin")
+        report["inventoryMovieEvidence"] = collect_movie(
+            executor_archive, run, state, steps, observations, journal_rows, journals, accepted_contexts, original)
     if "consume-exact-selected-potion" in observations:
         potion_action, potion_tap = consumption("potion", POTION, False)
         before, after, closed = (reply(label) for label in
@@ -159,10 +167,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("run", "scenario", "baseline-ess", "baseline-skse", "fed-ess", "fed-skse", "output"):
         parser.add_argument(f"--{field}", type=Path, required=True)
+    parser.add_argument("--executor-archive", type=Path, help="Reviewed portable for movie-enabled Inventory attempts")
     args = parser.parse_args()
     pairs = {"baseline": (args.baseline_ess.resolve(), args.baseline_skse.resolve()),
              "fed": (args.fed_ess.resolve(), args.fed_skse.resolve())}
-    result = collect(args.run.resolve(), args.scenario.resolve(), pairs)
+    archive = args.executor_archive.resolve() if args.executor_archive else None
+    result = collect(args.run.resolve(), args.scenario.resolve(), pairs, executor_archive=archive)
     with args.output.open("x", encoding="utf-8") as output:
         output.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
 

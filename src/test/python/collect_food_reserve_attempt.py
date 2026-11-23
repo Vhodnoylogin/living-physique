@@ -29,27 +29,66 @@ STORAGE_STEPS = {"food-fed-belly": MORPH, "food-lean-belly": MORPH, "food-lean-s
                  SAVE_TAGS[1] + "-restored-" + LEAN_MORPH: LEAN_MORPH}
 
 
-def collect_meal(phase, step, context, line, response, state, ordinal):
+def check_inventory_sample(raw, count, cell):
+    require(type(raw) is dict and raw.get("contract") == "devbench.inventory_menu" and
+            same(raw.get("schemaVersion"), 1) and raw.get("phase") == "skse_ui_task" and
+            integer(raw.get("sampleId")), "Expected a fresh original UI-queue Inventory sample")
+    inventory, item = raw.get("inventory", {}), raw.get("item", {})
+    require(type(inventory) is dict and inventory.get("open") is True and raw.get("worldPaused") is True and
+            inventory.get("inputBlocked") is False and inventory.get("pausesGame") is True and
+            type(inventory.get("freezeFramePause")) is bool and raw.get("worldCellFormId") == cell,
+            "Original Inventory sample was closed, unpaused, blocked or outside the gameplay cell")
+    require(type(item) is dict and item.get("formId") == APPLE and item.get("ownerFormId") == PLAYER["reference"] and
+            item.get("formType") == "ALCH" and item.get("food") is True and item.get("poison") is False and
+            same(item.get("count"), count), "Original Inventory sample does not show the expected player apple count")
+    return raw["sampleId"]
+
+
+def collect_meal(phase, step, context, line, response, state, ordinal, cell, previous_sample=0):
     request = step["args"]["request"]
     record = state["seInventoryActions"][request["actionId"]]
     require(record.get("status") == "completed" and record.get("inputState") == "acknowledged" and
             record.get("keyboardNeutral") is True and same(record.get("request"), request) and
             same(record.get("result"), response), "Missing exact original Inventory consumption action")
-    for key, count in (("beforeObservation", MEALS - ordinal + 1), ("afterObservation", MEALS - ordinal)):
-        menu = response[key]["menu"]
-        item = menu["item"]
-        require(menu.get("open") is True and menu.get("worldPaused") is True and
-                item.get("formId") == APPLE and item.get("ownerFormId") == PLAYER["reference"] and
-                item.get("food") is True and item.get("poison") is False and same(item.get("count"), count),
-                "Ordinary food action did not consume one exact apple during observed pause")
     taps = [(n, row) for n, row in phase if row.get("kind") in ("tool", "tool-error") and row.get("tool") == "input" and
             row.get("args", {}).get("action") not in {"status", "capabilities"}]
     tap = phase_tool(taps, context, "input", record["input"], record["inputReceipt"], "original ordinary food input")
-    require(len(taps) == 1 and tap < line and record["input"].get("action") == "tapUi" and
+    require(len(taps) == 1 and record["input"].get("action") == "tapUi" and
             same(record["inputReceipt"], response["inputReceipt"]) and
             same(record["beforeDispatchObservation"], response["beforeObservation"]),
             "One original food tap is required between paused Inventory observations")
-    return tap
+    native_args = {"itemFormId": APPLE}
+    before, after = (response[name] for name in ("beforeObservation", "afterObservation"))
+    start = phase_tool(phase, context, "inventory_menu", {**native_args, "navigation": True},
+                       before.get("providerObservation"), "Inventory UI read before the apple tap")
+    end = phase_tool(phase, context, "inventory_menu", native_args, after.get("providerObservation"),
+                     "Inventory UI read after the apple tap")
+    require(start < tap < end < line, "Original Inventory witness and tap are out of order")
+
+    earlier_count = MEALS - ordinal + 1
+    witnesses = []
+    for at, row in phase:
+        if not start <= at <= end or row.get("tool") != "inventory_menu":
+            continue
+        require(row.get("kind") == "tool" and same(row.get("scenarioStep"), context) and
+                same(row.get("args"), {**native_args, "navigation": True} if at < tap else native_args),
+                "An intervening Inventory sample failed or crossed the accepted apple input")
+        count = earlier_count - int(at == end)
+        sample = check_inventory_sample(row.get("result"), count, cell)
+        require(sample > previous_sample, "Original Inventory witness reused a stale sample")
+        witnesses.append({"line": at, "sampleId": sample, "count": count})
+        previous_sample = sample
+
+    for observed in (before, after):
+        raw = observed["providerObservation"]
+        projected = {key: raw[key] for key in ("sampleId", "worldCellFormId", "worldPaused", "item")}
+        projected.update({key: raw["inventory"].get(key) for key in
+                          ("open", "inputBlocked", "pausesGame", "freezeFramePause", "selection")})
+        require(all(same(observed["menu"].get(key), value) for key, value in projected.items()),
+                "Accepted Inventory result disagrees with its original native sample")
+    require(same(before["providerObservation"]["inventory"]["selection"], {"status": "selected", "formId": APPLE}),
+            "The apple was not selected in the original paused pre-input Inventory")
+    return {"tapLine": tap, "samples": witnesses}
 
 
 def verify_food_loads(state, phases, cell, first_generation, pairs):
@@ -182,10 +221,14 @@ def collect(run, declaration, initial, pairs, resources, modules, archive):
                     "LP reader was not readmitted after the food checkpoint load")
     verify_inspect_admission(state, game, first + 2, modules)
     meals, waits = [], []
+    previous_sample = 0
     for ordinal in range(1, MEALS + 1):
         meal = accepted[f"consume-apple-{ordinal}"]
-        collect_meal(meal["phase"], meal["step"], meal["context"], meal["line"], meal["response"], state, ordinal)
-        meals.append({"consume": meal["response"], "player": accepted[f"committed-apple-{ordinal}"]["response"]})
+        inventory = collect_meal(meal["phase"], meal["step"], meal["context"], meal["line"], meal["response"],
+                                 state, ordinal, form, previous_sample)
+        previous_sample = inventory["samples"][-1]["sampleId"]
+        meals.append({"consume": meal["response"], "player": accepted[f"committed-apple-{ordinal}"]["response"],
+                      "inventoryWitness": inventory})
     require(set(state["gameWaitAttempts"]) == {f"lp-food-idle-day-{index}" for index in range(1, IDLE_DAYS + 1)},
             "Expected exactly the declared ordinary food depletion waits")
     for day in range(1, IDLE_DAYS + 1):

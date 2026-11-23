@@ -142,7 +142,7 @@ pending-receipt replay from it.
 
 ### Collect original Inventory and A/B evidence
 
-For the 32-step standalone subject on the receipt-aware executor (`453bdaf`),
+For the 32-step standalone subject on a receipt-aware executor,
 retain the original submitted scenario JSON, the completed attempt directory and
 both original ESS/SKSE pairs. Run the LP collector offline:
 
@@ -162,6 +162,16 @@ owned receipts and their ordered same-process reloads. A failed, interrupted
 or repeated step remains an incomplete attempt. Preserve its files for
 diagnosis. For executors without scenario receipts, use the manual comparison
 inputs above.
+
+For the separate `b75234d` variant with `inventory_movie` configured, also
+pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
+retained executor source against those exact archive bytes and uses its
+movie verifier. It matches the initial closed Inventory admission across
+the state, result and journal. It then binds each open, select, consume and
+close observation to its original native UI read and the intervening input.
+The evidence identifies the engine-resolved SWF and the observed logical
+Scaleform URL. An original read that shows the menu closed or the game
+unpaused during that sampled interval invalidates the report.
 
 Use the recorded response files with the numerical comparisons below. The
 collection report covers the sampled pause and the source of the observations.
@@ -417,7 +427,10 @@ python src/test/python/compare_food_reserve_series.py --capture <capture.json> `
 
 The collector binds the original 4b29 step receipts, paused input,
 native calendar, three reader admissions, owned file pairs and RaceMenu
-calls. The numerical comparison verifies the observed clock for standalone.
+calls. For each apple it retains the exact native UI reads surrounding the
+tap and rejects an intervening Inventory sample that contradicts the
+observed pause or the expected item count. The numerical comparison
+verifies the observed clock for standalone.
 In Survival it checks each frozen fed sample and retains reserve bounds
 for the unobserved hunger history during waits. With the inspector, it decodes
 both original co-saves and replays the saved player to the first restored

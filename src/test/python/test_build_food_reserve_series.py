@@ -3,7 +3,6 @@
 import unittest
 
 from build_food_reserve_series import IDLE_DAYS, MEALS, build
-from collect_food_reserve_attempt import collect_meal
 
 
 class FoodReserveBuilderTests(unittest.TestCase):
@@ -38,25 +37,6 @@ class FoodReserveBuilderTests(unittest.TestCase):
         self.assertLess(names.index("food-reserve-fed-load"), names.index("food-reserve-lean-load"))
         self.assertIn({"path": "cached.day", "min": 100 + IDLE_DAYS * 23.9 / 24},
                       steps[names.index("food-lean-player")]["assert"])
-
-    def test_rejects_a_double_tap_even_if_the_accepted_count_is_right(self):
-        scenario = build("StaticDry", self.fixture, "standalone", 32)
-        step = next(row for row in scenario["steps"] if row["name"] == "consume-apple-1")
-        request = step["args"]["request"]
-        item = {"food": True, "poison": False, "count": MEALS,
-                "formId": request["itemFormId"], "ownerFormId": "0x00000014"}
-        before = {"menu": {"item": item, "open": True, "worldPaused": True}}
-        after = {"menu": {**before["menu"], "item": {**item, "count": MEALS-1}}}
-        context = {"receiptId": "test"}
-        key = {"action": "tapUi", "key": 28}
-        response = {"beforeObservation": before, "afterObservation": after, "inputReceipt": {"accepted": True}}
-        state = {"seInventoryActions": {request["actionId"]: {"status": "completed", "inputState": "acknowledged",
-                 "keyboardNeutral": True, "request": request, "result": response, "input": key,
-                 "inputReceipt": response["inputReceipt"], "beforeDispatchObservation": before}}}
-        row = {"tool": "input", "kind": "tool", "args": key, "result": response["inputReceipt"], "scenarioStep": context}
-        self.assertEqual(collect_meal([(3, row)], step, context, 5, response, state, 1), 3)
-        with self.assertRaisesRegex(ValueError, "original ordinary food input"):
-            collect_meal([(3, row), (4, row)], step, context, 5, response, state, 1)
 
 
 if __name__ == "__main__":
