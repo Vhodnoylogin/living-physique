@@ -399,6 +399,97 @@ class FencedSeriesTests(unittest.TestCase):
                 self.assertIn(index, lines)
         self.assertFalse(report["activityDeliveryProven"])
         self.assertFalse(report["gameQualified"])
+        self.assertNotIn("postReleaseSamples", report)
+        self.assertNotIn("upLine", report["segmentOpportunities"][0])
+
+    def include_route_probe_frames(self):
+        f = self.fixture
+        f.scenario["swimRouteProbe"] = True
+        seen = set()
+
+        def leave_sequence_space(value):
+            if not isinstance(value, (dict, list)) or id(value) in seen:
+                return
+            seen.add(id(value))
+            if isinstance(value, dict):
+                if type(value.get("sequence")) is int:
+                    value["sequence"] *= 2
+                for item in value.values():
+                    leave_sequence_space(item)
+            else:
+                for item in value:
+                    leave_sequence_space(item)
+
+        for tree in (f.state, f.journal, f.wrappers):
+            leave_sequence_space(tree)
+        moving_after_release = []
+        for ordinal, (block, record) in enumerate(zip(self.case.series_blocks, self.records, strict=True)):
+            context = {"section": "steps", "receiptId": f"{100 + ordinal:032x}",
+                       "index": self.case.workout_index + ordinal, "requestAttempt": 1}
+            for row in block[1:]:
+                row["scenarioStep"] = deepcopy(context)
+            first_nonce = record["settled"][0]["nonce"]
+            first = next(row for row in block if row.get("args", {}).get("requestNonce") == first_nonce)
+            gliding = deepcopy(first)
+            native = gliding["result"]["sample"]
+            native.update(sequence=native["sequence"] - 1, requestNonce=f"{200 + ordinal:032x}",
+                          producerMonotonicNs=native["producerMonotonicNs"] - 100_000_000)
+            gliding["args"]["requestNonce"] = native["requestNonce"]
+            gliding["result"]["player"]["position"][0] -= 2.
+            gliding["result"]["locomotion"]["moving"] = True
+            index = next(index for index, row in enumerate(f.journal) if row is first)
+            f.journal.insert(index, gliding)
+            moving_after_release.append(gliding)
+        self.case.save_series()
+        return moving_after_release
+
+    def test_route_keeps_all_original_post_release_samples_and_both_neutral_endpoints(self):
+        gliding = self.include_route_probe_frames()
+        report = self.collect()
+        retained = {row["line"]: row["row"] for row in report["originalJournalRows"]}
+        for leg, (rows, opportunity) in enumerate(zip(report["postReleaseSamples"], report["segmentOpportunities"], strict=True)):
+            self.assertEqual([row["moving"] for row in rows], [True, False, False])
+            self.assertTrue(all(row["swimming"] for row in rows))
+            self.assertEqual(retained[rows[0]["line"]], gliding[leg])
+            self.assertEqual(rows[-1]["line"], opportunity["settledLine"])
+            self.assertLess(opportunity["upLine"], opportunity["neutralLine"])
+            self.assertLess(opportunity["neutralLine"], rows[0]["line"])
+            self.assertLess(rows[-1]["line"], opportunity["movementCompletionLine"])
+            self.assertEqual([row["nonce"] for row in rows[-2:]], [row["nonce"] for row in self.records[leg]["settled"]])
+
+    def test_route_refuses_failed_post_release_transport(self):
+        gliding, _ = self.include_route_probe_frames()
+        gliding.update(kind="tool-error", error="controlled snapshot timeout")
+        del gliding["result"]
+        self.case.save_series()
+        with self.assertRaisesRegex(ValueError, "failed native transport"):
+            self.collect()
+
+    def test_route_refuses_wrong_attempt_or_native_sample_phase(self):
+        gliding, _ = self.include_route_probe_frames()
+        gliding["scenarioStep"]["requestAttempt"] = 2
+        self.case.save_series()
+        with self.assertRaisesRegex(ValueError, "movement receipt scope"):
+            self.collect()
+        gliding["scenarioStep"]["requestAttempt"] = 1
+        gliding["result"]["sample"]["phase"] = "skse_ui_task"
+        self.case.save_series()
+        with self.assertRaisesRegex(ValueError, "native sample phase"):
+            self.collect()
+
+    def test_route_refuses_fresh_sample_beyond_the_reported_settled_pair(self):
+        self.include_route_probe_frames()
+        nonce = self.records[0]["settled"][-1]["nonce"]
+        index = next(index for index, row in enumerate(self.fixture.journal) if row.get("args", {}).get("requestNonce") == nonce)
+        later = deepcopy(self.fixture.journal[index])
+        sample = later["result"]["sample"]
+        sample.update(sequence=sample["sequence"] + 1, requestNonce="d" * 32,
+                      producerMonotonicNs=sample["producerMonotonicNs"] + 50_000_000)
+        later["args"]["requestNonce"] = sample["requestNonce"]
+        self.fixture.journal.insert(index + 1, later)
+        self.case.save_series()
+        with self.assertRaisesRegex(ValueError, "differ from the settled pair"):
+            self.collect()
 
     def test_legacy_series_retains_legacy_single_contract_without_modern_fields(self):
         case = FencedSwimTests(); case.setUp(); self.addCleanup(case.doCleanups)

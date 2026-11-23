@@ -56,7 +56,7 @@ def verify_inspect_admission(state, game, generation, modules):
     return admission
 
 
-def reject_extra_actions(journal, hold_edges, native_saves, *, storage_reads=False):
+def reject_extra_actions(journal, hold_edges, native_saves, *, storage_reads=False, motion_reads=()):
     for line, row in journal:
         if row.get("kind") not in {"tool", "tool-error"}:
             continue
@@ -67,7 +67,8 @@ def reject_extra_actions(journal, hold_edges, native_saves, *, storage_reads=Fal
             require(action == "save" and line in native_saves, "Unlisted native game operation in the swim attempt interval")
         if tool == "papyrus":
             args = row["args"]
-            require(storage_reads and action == "call" and (args.get("script"), args.get("function")) in STORAGE_READS,
+            require(line in motion_reads or
+                    storage_reads and action == "call" and (args.get("script"), args.get("function")) in STORAGE_READS,
                     "Unlisted Papyrus operation in the swim attempt interval")
         require(tool not in {"driver", "console"} and (tool != "menu" or action == "list"),
                 "Unlisted game mutation in the swim attempt interval")
@@ -350,7 +351,8 @@ def collect(manifest_path):
         native_saves.add(native_requests[0][0])
         capture[key].update(ess=str(pair[0]), skse=str(pair[1]))
     if modern:
-        reject_extra_actions(interval, hold_edges, native_saves, storage_reads=exercise_fat)
+        reject_extra_actions(interval, hold_edges, native_saves, storage_reads=exercise_fat,
+                             motion_reads=movement.get("movementReadLines", ()))
     if series and any(step["name"].startswith("applied-") for step in scenario["steps"]):
         # The subject's ordinary writes are read after the observation bracket.
         # Any intervening reload or setter invalidates the storage evidence.

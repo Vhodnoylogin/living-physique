@@ -271,6 +271,33 @@ attempts, and excludes other writes and reloads in this interval. The Workbench
 compares each value to the native projection within the configured application
 deadband.
 
+### Short water-route probe
+
+Use `swim_route_probe.py build --geometry <survey.json> --corridor-index 2
+--fixture <owned-pair.json> --output <scenario.json>` with the retained
+RiverwoodBridge geometry. The fixture input contains `saveStem`,
+`essSha256` and `skseSha256`. Arrange an independent, authorized ordinary
+approach to the center of the reviewed water strip with the intended view
+and facing. Preserve the pre-hold ESS/SKSE. The probe starts only after an
+owned fixture load and samples the player stationary and afloat.
+
+The six steps sample the initial and final player, read actor yaw before
+each leg and use two 2-second fenced holds, Forward and Back. The scenario
+checks the settled endpoint before starting the other leg. Provide the
+original movement manifest with its two accepted holds to
+`swim_route_probe.py collect --movement <movement.json> --geometry <survey.json>
+--fixture-ess <original.ess> --fixture-skse <original.skse> --output <report.json>`.
+The collector binds the fixture, all six step receipts, the input mappings
+and all original post-release samples.
+
+Use the reported discrete held speeds, separate release drift, return
+offset and axis-only clearance budgets to plan the next observation.
+The survey of official records leaves actual collisions, water flow and
+profile winners to the game run. Endpoint checks occur after a hold and
+do not observe the boundary continuously. The probe measures geometry
+and input. A later stock growth run needs its own zero-load starting
+state and paired LP and RaceMenu observations.
+
 ### Eight 40-second holds for stronger growth
 
 Pass `--extended` with a checked stationary afloat fixture. This builds

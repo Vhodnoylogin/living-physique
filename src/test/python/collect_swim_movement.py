@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 from compare_live_meal import number, require
-from swim_fenced_hold import FENCED_REVISION, RECEIPT_REVISION, collect_hold
+from swim_fenced_hold import FENCED_REVISION, RECEIPT_REVISION, collect_hold, movement_read_lines
 
 
 PROVIDER = "autotest_se_locomotion"
@@ -79,6 +79,10 @@ def collect(manifest_path):
     require(workout_mode in ("independent-series", "fenced-hold", "fenced-series"), "Unsupported movement workout mode")
     multiple = workout_mode == "fenced-series"
     fenced = workout_mode in ("fenced-hold", "fenced-series")
+    route_probe = "swimRouteProbe" in scenario
+    if route_probe:
+        require(multiple and producer["revision"] == RECEIPT_REVISION,
+                "Post-release route sampling needs the reviewed 4b29 fenced series")
     if fenced:
         require(producer["revision"] in (FENCED_REVISION, RECEIPT_REVISION), "Fenced hold requires the reviewed producer contract")
         devbench = pinned("devbenchDll", structured=False)
@@ -112,16 +116,18 @@ def collect(manifest_path):
     journal = [(index+1, decode(line.encode("utf-8"))) for index, line in enumerate(lines)]
     retained = {}
 
-    def original_row(matches, description, *, start=0, stop=len(journal)+1):
-        candidates = [(index, row) for index, row in journal if start < index < stop and matches(row)]
-        require(len(candidates) == 1, "Expected one original " + description)
-        index, row = candidates[0]
+    def retain(index, row):
         retained[index] = {"line": index, "originalLine": lines[index-1], "row": row}
         return index, row
 
+    def original_row(matches, description, *, start=0, stop=len(journal)+1):
+        candidates = [(index, row) for index, row in journal if start < index < stop and matches(row)]
+        require(len(candidates) == 1, "Expected one original " + description)
+        return retain(*candidates[0])
+
     chronology, artifacts, positions = [], {}, {}
     series_rows = []
-    series_groups, segments = [], []
+    series_groups, segments, control_reads = [], [], []
     if multiple:
         workouts = spec.get("workouts")
         require(type(workouts) is list and 2 <= len(workouts) <= 8 and "workout" not in spec,
@@ -216,9 +222,30 @@ def collect(manifest_path):
             def workout_sample(raw, cursor, wire, raw_at):
                 validate_sample(raw, cursor, wire, raw_at, state["ownedWorldGeneration"], begin, end)
 
+            def workout_release_rows(up, accepted):
+                for line, row in journal:
+                    if not up < line < accepted:
+                        continue
+                    args, result = row.get("args", {}), row.get("result", {})
+                    native = row.get("tool") == "inspect" and (args.get("kind") == PROVIDER or
+                             isinstance(result, dict) and result.get("provider") == PROVIDER)
+                    if native or row.get("kind") == "tool-error":
+                        yield retain(line, row)
+
             details = {}
             rows, previous_returned = collect_hold(state, step, wrapper, workout_sample, workout_row, same=same, integer=integer,
-                                                  producer_revision=producer["revision"], details=details)
+                                                  producer_revision=producer["revision"], details=details,
+                                                  release_rows=workout_release_rows if route_probe else None)
+            if route_probe:
+                require(same(journal[previous_returned-1][1]["scenarioStep"]["index"], index),
+                        "Post-release route evidence belongs to another declared hold")
+            if producer["revision"] == RECEIPT_REVISION:
+                context = journal[previous_returned - 1][1].get("scenarioStep")
+                selected_reads = movement_read_lines(journal[begin:end - 1], context, details["baselineLine"], wrapper,
+                                                     same=same, integer=integer)
+                for line in selected_reads:
+                    retain(line, journal[line - 1][1])
+                control_reads.extend(selected_reads)
             series_rows.extend(rows)
             series_groups.append(rows)
             details.update(stepIndex=index, resultLine=previous_returned)
@@ -382,9 +409,12 @@ def collect(manifest_path):
         for segment in segments:
             span = (segment["lastProducerNs"]-segment["firstProducerNs"])/1e9
             require(number(span, math.nextafter(0., math.inf), 86400), "Invalid bounded segment producer opportunity")
-            opportunities.append({"stepIndex": segment["stepIndex"], "baselineLine": segment["baselineLine"],
-                                  "settledLine": segment["settledLine"], "producerSeconds": span,
-                                  "leftEdgeSamplerAllowanceSeconds": 3*tick, "maximumEligibleSeconds": span+3*tick})
+            opportunity = {"stepIndex": segment["stepIndex"], "baselineLine": segment["baselineLine"],
+                           "settledLine": segment["settledLine"], "producerSeconds": span,
+                           "leftEdgeSamplerAllowanceSeconds": 3*tick, "maximumEligibleSeconds": span+3*tick}
+            if route_probe:
+                opportunity.update({key: segment[key] for key in ("upLine", "neutralLine", "movementCompletionLine")})
+            opportunities.append(opportunity)
         maximum = sum(row["maximumEligibleSeconds"] for row in opportunities)
     require(number(maximum, math.nextafter(0., math.inf), 86400), "Observation opportunity exceeds the supported bound")
     require(all(sha256(Path(path).read_bytes()).hexdigest() == value for path, value in inputs.items()),
@@ -409,6 +439,10 @@ def collect(manifest_path):
         report["segmentOpportunities"] = opportunities
         report["totalSamplerAllowanceSeconds"] = len(opportunities)*3*tick
         report["limits"].append("Segment opportunities exclude gaps; endpoint samples do not establish continuous swimming in those gaps")
+    if route_probe:
+        report["postReleaseSamples"] = [segment["postReleaseSamples"] for segment in segments]
+    if control_reads:
+        report["movementReadLines"] = control_reads
     return report
 
 

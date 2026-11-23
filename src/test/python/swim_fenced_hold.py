@@ -13,8 +13,42 @@ FENCE = {"version": 1, "rejectExpiredPress": True, "releaseGenerationArgument": 
 CONTROLS = {"forward": "Forward", "back": "Back", "left": "Strafe Left", "right": "Strafe Right"}
 
 
+def movement_read_lines(rows, context, baseline_line, record, *, same, integer):
+    """Allow only the exact typed read-only controls used by the fenced producer."""
+    reads = [(line, row) for line, row in rows if row.get("tool") == "papyrus"]
+    if not reads:
+        return []
+    require(len(reads) == 4 and all(line < baseline_line and row.get("kind") == "tool" and
+                                  same(row.get("scenarioStep"), context) for line, row in reads),
+            "Unexpected Papyrus calls in the original fenced hold phase")
+    exact = (("Game", "IsMovementControlsEnabled", [], "bool", [], True),
+             ("Input", "GetMappedKey", ["string", "int"], "int", [record["control"], 0], record["downRequest"]["key"]))
+    for (_, described), (_, called), (script, function, parameters, kind, values, expected) in zip(
+            reads[::2], reads[1::2], exact, strict=True):
+        metadata = described["result"]
+        entries = metadata.get("globalFunctions")
+        require(isinstance(entries, list), "Original fenced hold is missing native function metadata")
+        matches = [entry for entry in entries if isinstance(entry, dict) and
+                   str(entry.get("name", "")).casefold() == function.casefold()]
+        require(described["args"] == {"action": "describe", "script": script} and
+                str(metadata.get("name", "")).casefold() == script.casefold() and len(matches) == 1 and
+                matches[0].get("native") is True and str(matches[0].get("returnType", "")).casefold() == kind and
+                isinstance(matches[0].get("params"), list) and
+                [str(field.get("type", "")).casefold() for field in matches[0]["params"] if isinstance(field, dict)]
+                == parameters and len(matches[0]["params"]) == len(parameters),
+                "Original fenced hold lacks the exact native control metadata")
+        request, result = called["args"], called["result"]
+        timeout = request.get("timeoutMs")
+        require(integer(timeout) and timeout <= 6000 and
+                same(request, {"action": "call", "script": script, "function": function, "args": values,
+                               "timeoutMs": timeout}) and result.get("called") is True and
+                result.get("returnedType", "").casefold() == kind and same(result.get("returned"), expected),
+                "Original control readback differs from the accepted fenced input")
+    return [line for line, _ in reads]
+
+
 def collect_hold(state, step, record, check_sample, match, *, same, integer,
-                 producer_revision=FENCED_REVISION, details=None):
+                 producer_revision=FENCED_REVISION, details=None, release_rows=None):
     """Return original input and hold rows using the movement collector's shared validators."""
     require(producer_revision in (FENCED_REVISION, RECEIPT_REVISION), "Unreviewed fenced motion producer")
     modern = producer_revision == RECEIPT_REVISION
@@ -64,7 +98,7 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer,
                 type(result) is dict and same(result.get("contract"), INPUT) and result.get("device") == "keyboard" and
                 result.get("ready") is True and type(result.get("held")) is list)
 
-    completed, _ = match(lambda row: tool(row, "platform", step["args"], record), "fenced workout result")
+    completed, completed_row = match(lambda row: tool(row, "platform", step["args"], record), "fenced workout result")
     down_at, down, press = edge("down")
     up_at, up, release = edge("up")
     generation = press["generation"]
@@ -75,23 +109,28 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer,
             record["downIntentHostNs"] <= record["downAcknowledgedHostNs"] < record["upIntentHostNs"] and down_at < up_at < completed,
             "Keyboard release did not fence the same original owner, key and generation")
 
-    def sample(summary):
-        nonce = summary.get("nonce")
-        line, uncooked = match(lambda row: row.get("kind") == "tool" and row.get("tool") == "inspect" and
-                              row.get("args", {}).get("requestNonce") == nonce, "nonce-bound fenced sample")
+    def native_sample(line, uncooked):
         raw = uncooked["result"]
         player, cell, motion, native = raw["player"], raw["cell"], raw["locomotion"], raw["sample"]
         shape = {"player": player["formId"], "base": player["baseFormId"], "handle": player["runtimeHandle"],
                  "cell": cell["formId"], "worldspace": cell["worldspaceFormId"], "position": player["position"],
                  "moving": motion["moving"], "swimming": motion["swimming"], "producerNs": native["producerMonotonicNs"],
                  "sequence": native["sequence"], "epoch": native["lifecycleEpoch"], "nonce": native["requestNonce"]}
-        require(all(same(value, summary.get(key)) for key, value in shape.items()) and motion["swimming"] is True,
-                "Fenced motion ledger differs from the original native swimming sample")
+        require(motion["swimming"] is True, "Fenced motion ledger differs from the original native swimming sample")
         cursor = {"game": world["game"], "worldGeneration": world["worldGeneration"], "session": capability["observer"]["session"],
                   "sequence": native["sequence"], "epoch": native["lifecycleEpoch"], "clock": native["producerMonotonicNs"],
                   "clockId": native["clock"]}
         check_sample(raw, cursor, uncooked["args"], line)
-        return line, {"result": raw, "sample": cursor}
+        return shape, {"result": raw, "sample": cursor}
+
+    def sample(summary):
+        nonce = summary.get("nonce")
+        line, uncooked = match(lambda row: row.get("kind") == "tool" and row.get("tool") == "inspect" and
+                              row.get("args", {}).get("requestNonce") == nonce, "nonce-bound fenced sample")
+        shape, item = native_sample(line, uncooked)
+        require(all(same(value, summary.get(key)) for key, value in shape.items()),
+                "Fenced motion ledger differs from the original native swimming sample")
+        return line, item
 
     held, settled = record["heldSamples"], record["settled"]
     require(type(held) is list and 3 <= len(held) <= 120 and type(settled) is list and len(settled) == 2,
@@ -140,12 +179,32 @@ def collect_hold(state, step, record, check_sample, match, *, same, integer,
                             (not modern or same(row["result"], record.get("releaseKeyboardStatus"))),
                             "post-release neutral keyboard", start=up_at, stop=movement_line)
     previous_line = neutral_line
-    for observation in settled:
-        raw_line, _ = sample(observation)
-        require(observation.get("moving") is False and previous_line < raw_line < movement_line,
-                "Fenced swim lacks ordered stationary samples after key release")
-        previous_line = raw_line
-    require(math.dist(settled[0]["position"][:2], settled[1]["position"][:2]) <= 3 and movement_line < completed,
+    if release_rows is None:
+        for observation in settled:
+            raw_line, _ = sample(observation)
+            require(observation.get("moving") is False and previous_line < raw_line < movement_line,
+                    "Fenced swim lacks ordered stationary samples after key release")
+            previous_line = raw_line
+    else:
+        context = completed_row.get("scenarioStep")
+        require(modern and details is not None and type(context) is dict and context.get("section") == "steps" and
+                type(context.get("receiptId")) is str and re.fullmatch(r"[0-9a-f]{32}", context["receiptId"]) and
+                integer(context.get("index"), 0) and integer(context.get("requestAttempt")),
+                "Post-release route evidence requires the exact accepted movement step context")
+        observations, evidence = [], []
+        for raw_line, raw_row in release_rows(up_at, completed):
+            require(raw_row.get("kind") == "tool", "Post-release route sampling contains a failed native transport")
+            require(previous_line < raw_line < movement_line and same(raw_row.get("scenarioStep"), context),
+                    "Original post-release route sample crossed its neutral keyboard or movement receipt scope")
+            observation, _ = native_sample(raw_line, raw_row)
+            observations.append(observation)
+            evidence.append({"line": raw_line, **{key: observation[key] for key in
+                             ("position", "producerNs", "sequence", "epoch", "nonce", "moving", "swimming")}})
+            previous_line = raw_line
+        require(same(observations[-2:], settled), "The final raw post-release route samples differ from the settled pair")
+        details.update(neutralLine=neutral_line, movementCompletionLine=movement_line, postReleaseSamples=evidence)
+    require(all(observation.get("moving") is False for observation in settled) and
+            math.dist(settled[0]["position"][:2], settled[1]["position"][:2]) <= 3 and movement_line < completed,
             "Post-release swimming position did not settle")
     claims = record["movement"]
     bound = {item["producerNs"]: index for index, item in enumerate(held)}

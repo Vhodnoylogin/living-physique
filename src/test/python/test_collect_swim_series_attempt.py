@@ -152,6 +152,32 @@ class SwimSeriesAttemptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unlisted native game operation"):
             self.collect()
 
+    def test_original_control_reads_are_bound_without_allowing_other_papyrus(self):
+        journal = self.fixture.journal
+        for record in self.records:
+            baseline = next(i for i, row in enumerate(journal) if row.get("args", {}).get("requestNonce") == record["baseline"]["nonce"])
+            reads = []
+            for script, function, types, kind, arguments, value in (
+                    ("Game", "IsMovementControlsEnabled", [], "bool", [], True),
+                    ("Input", "GetMappedKey", ["string", "int"], "int", [record["control"], 0], record["downRequest"]["key"])):
+                reads.extend([
+                    {"kind": "tool", "tool": "papyrus", "args": {"action": "describe", "script": script},
+                     "result": {"name": script, "globalFunctions": [{"name": function, "native": True, "returnType": kind,
+                                                                   "params": [{"type": value} for value in types]}]}},
+                    {"kind": "tool", "tool": "papyrus", "args": {"action": "call", "script": script, "function": function,
+                                                                "args": arguments, "timeoutMs": 6000},
+                     "result": {"called": True, "returnedType": kind, "returned": value}},
+                ])
+            journal[baseline:baseline] = reads
+        self.write_receipts()
+        evidence = self.collect()["movementEvidence"]
+        self.assertEqual(len(evidence["movementReadLines"]), 8)
+        native_map = next(row for row in journal if row.get("args", {}).get("function") == "GetMappedKey")
+        native_map["result"]["returned"] = 255
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Original control readback differs"):
+            self.collect()
+
     def test_wrong_image_admission_even_with_same_step_receipts_is_rejected(self):
         self.fixture.state["inspectDependencyAdmission"]["modules"]["livingphysique.dll"]["sha256"] = "c" * 64
         self.save()
