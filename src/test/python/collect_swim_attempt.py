@@ -115,11 +115,16 @@ def collect(manifest_path):
     require(nutrition == "standalone" or nutrition == "survival" and modern and series,
             "Survival swim evidence requires the reviewed fenced-series subject")
     series_floor = spec.get("minimumRequiredAdmittedSeconds")
+    if "minimumRequiredAdmittedSeconds" in scenario:
+        declared_floor = scenario["minimumRequiredAdmittedSeconds"]
+        require(type(declared_floor) in (int, float) and declared_floor == series_floor,
+                "Manifest admitted-time floor differs from the original swim declaration")
     if series:
         require(modern and number(series_floor, math.nextafter(0., math.inf), movement["maximumEligibleSeconds"]),
                 "Series needs a separate positive admitted-time coverage floor within the recorded opportunity")
     else:
-        require(series_floor is None, "The admitted-time coverage floor applies to a swim series")
+        require(series_floor is None and "minimumRequiredAdmittedSeconds" not in scenario,
+                "The admitted-time coverage floor applies to a swim series")
     if modern:
         require(state_path.name == "state.json" and journal_path == state_path.parent / "steps.jsonl",
                 "Step receipts require the original attempt directory")

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import unittest
 
-from build_swim_series_steps import build
+from build_swim_series_steps import EXTENDED_MINIMUM_ADMITTED_SECONDS, EXTENDED_MINIMUM_MORPH, build
 from compare_survival_swim import sample
 from compare_swimming_capture import compare
 from live_modes.projection_oracle import f32
@@ -28,6 +28,25 @@ class SurvivalSwimScopeTests(unittest.TestCase):
                 self.assertIn({"path": "officialSurvivalGlobals.enabled", "equals": 1}, linked["assert"])
             else:
                 self.assertEqual(stock, linked)
+
+    def test_extended_series_retains_the_seed_and_uses_eight_bounded_alternating_holds(self):
+        fixture = {"saveStem": "STATIC_WATER", "essSha256": "1" * 64, "skseSha256": "2" * 64}
+        for mode in ("standalone", "survival"):
+            short = build("StaticWater", fixture, mode)
+            extended = build("StaticWater", fixture, mode, extended=True)
+            self.assertEqual(len(short["steps"]), 17)
+            self.assertEqual(len(extended["steps"]), 21)
+            self.assertEqual(extended["fixture"], fixture)
+            self.assertEqual(extended["minimumRequiredAdmittedSeconds"], EXTENDED_MINIMUM_ADMITTED_SECONDS)
+            self.assertEqual(short["steps"][:5], extended["steps"][:5])
+            self.assertEqual(short["steps"][9:-3], extended["steps"][13:-3])
+            for index, hold in enumerate(extended["steps"][5:13], 1):
+                self.assertEqual(hold["name"], f"lp-swim-{index}")
+                self.assertEqual(hold["args"]["request"]["direction"], "forward" if index % 2 else "back")
+                self.assertEqual(hold["args"]["request"]["durationSeconds"], 40)
+                self.assertEqual(hold["timeout"], 58)
+            for step in extended["steps"][-3:]:
+                self.assertIn({"path": "morph.value", "min": EXTENDED_MINIMUM_MORPH}, step["assert"])
 
 
 @unittest.skipUnless(os.environ.get("LP_SWIMMING_NATIVE"), "explicit native CLI required")

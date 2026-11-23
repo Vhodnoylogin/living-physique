@@ -102,6 +102,15 @@ class SwimSeriesAttemptTests(unittest.TestCase):
         self.assertLess(report["checkpointPositions"]["workout1"]["resultLine"],
                         report["checkpointPositions"]["workout2"]["phaseLine"])
 
+    def test_declared_admission_floor_cannot_be_lowered_after_capture(self):
+        self.fixture.scenario["minimumRequiredAdmittedSeconds"] = 4
+        self.save()
+        with self.assertRaisesRegex(ValueError, "floor differs from the original swim declaration"):
+            self.collect()
+        self.spec["minimumRequiredAdmittedSeconds"] = 4.
+        self.write_receipts()
+        self.assertEqual(self.collect()["capture"]["minimumRequiredAdmittedSeconds"], 4)
+
     def test_final_response_must_equal_original_receipt_bytes(self):
         hold_name = self.fixture.scenario["steps"][self.case.workout_index + 1]["name"]
         path = self.root / self.receipts[hold_name]["path"]

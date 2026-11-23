@@ -271,6 +271,21 @@ attempts, and excludes other writes and reloads in this interval. The Workbench
 compares each value to the native projection within the configured application
 deadband.
 
+### Eight 40-second holds for stronger growth
+
+Pass `--extended` with a checked stationary afloat fixture. This builds
+eight alternating 40-second holds and sets the scenario's admitted-time
+floor to 300 seconds. Copy that exact floor to the attempt manifest. The
+collector ties the value to the original executed scenario before the
+native comparator checks the six saved loads. The three original RaceMenu
+reads each require a value of at least 0.02 in the stock HIMBO profile.
+
+Measure room for a complete 40-second hold in each direction, including
+the stopping interval. Record the actual swim and frames before and after
+with the same pose, camera and lighting. Keep the short series for the
+four-day dry-idle case below. A dry-idle case after the extended series
+needs a separately checked interval for a decline below baseline.
+
 ### Swimming with Bethesda Survival enabled
 
 Pass `--nutrition survival` to the series builder and stage the same LP
@@ -376,6 +391,8 @@ with the original PNGs, portable metadata and separate LP and RaceMenu
 brackets. Keep the gameplay evidence and verified deployment with the run.
 The 21-day Morphbench pacing reference uses eleven
 scheduled sessions of 300 swim seconds, 30 melee hits, 12 power hits and
-120 run seconds. Its rendered sequence follows those sessions with 21 days
-of idle from the same trained state. Keep the short live swim caption tied
-to the observed delivery and the captured outcome.
+120 run seconds. The stock gallery's idle branch advances 21 days from
+neutral. To depict loss of earned form, start the 21-day idle interval
+from the trained state and render its result with the same camera, pose
+and lighting. Keep the short live swim caption tied to the observed
+delivery and the captured outcome.

@@ -372,6 +372,60 @@ SKEE application and visual changes require separate game observations. Syntheti
 co-saves exercise these tools and historical disabled Survival co-saves exercise
 format compatibility.
 
+## Food accumulation, depletion and persistence in one owned attempt
+
+Generate the stock HIMBO food-reserve scenario separately for standalone
+and Survival. Use the Inventory route once it is qualified on the effective
+SkyUI profile. Supply the independently observed
+Food category flag. The fixture descriptor contains `cell`, its exact
+`fixture` object with `saveStem`, `essSha256`, and `skseSha256`, and
+optionally the original observed `fixtureDay`. Choose a dry quiet saved
+location where Skyrim permits waiting. For Survival, prepare the player
+below the official first hunger threshold through ordinary play. Keep
+the mode fixed through both reloads.
+
+```powershell
+python src/test/python/build_food_reserve_series.py --fixture <fixture.json> `
+  --nutrition standalone --skyui-category-flag <observed-flag> `
+  --output <scenario.json>
+```
+
+The scenario supplies eight apples in the disposable fixture and consumes
+them individually through the open Inventory. Each input must change the
+exact count by one and each paused LP checkpoint must report one additional
+committed meal. After closing Inventory, the fed checkpoint requires an
+ordinary `TorsoBellyChub` write. Seven independent 24-hour waits bracket
+the later reserve and lean observations. The phase passes only on observed
+depletion below baseline, removal of the fat contribution within the
+normal deadband and an applied `Lean` contribution. Survival hunger governs
+whether ordinary waiting reaches this endpoint. The scenario also saves
+and reloads both milestones and checks their state bands and ordinary
+owned storage reads in the restored world.
+
+```powershell
+python src/test/python/collect_food_reserve_attempt.py --run <run-directory> `
+  --scenario <submitted-scenario.json> --resources <installed-mode-resources> `
+  --initial-ess <fixture.ess> --initial-skse <fixture.skse> `
+  --fed-ess <fed.ess> --fed-skse <fed.skse> --lean-ess <lean.ess> --lean-skse <lean.skse> `
+  --devbench <DevBench.dll> --lp-dll <LivingPhysique.dll> `
+  --lp-reader <LivingPhysiqueReadbackSE.dll> --executor-archive <checked-source.zip> `
+  --output <capture.json>
+python src/test/python/compare_food_reserve_series.py --capture <capture.json> `
+  --resources <installed-mode-resources> --native <workbench.exe> `
+  --inspector <living-physique-cosave-inspect.exe> --output <report.json>
+```
+
+The collector binds the original 4b29 step receipts, paused input,
+native calendar, three reader admissions, owned file pairs and RaceMenu
+calls. The numerical comparison verifies the observed clock for standalone.
+In Survival it checks each frozen fed sample and retains reserve bounds
+for the unobserved hunger history during waits. With the inspector, it decodes
+both original co-saves and replays the saved player to the first restored
+checkpoint, comparing reserve, muscle conditions and keyed RaceMenu storage.
+The report records whether co-save replay passed. Use the inspector from the
+same native build as the workbench. Capture in-game geometry and animation
+separately.
+
 ## C. Admission pressure and form provenance
 
 Offline production inbox/core tests cover first hungry/fed/unavailable/disabled/
