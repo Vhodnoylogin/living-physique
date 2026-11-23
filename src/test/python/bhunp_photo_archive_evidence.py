@@ -22,19 +22,24 @@ STRICT_EXECUTORS = {PHOTO_ARCHIVE_SHA: PHOTO_ARCHIVE_EXECUTOR_REVISION,
 
 
 def verify(run, archive_bytes, binding):
-    require(sha256(archive_bytes).hexdigest() in STRICT_EXECUTORS, "Expected a reviewed strict photo executor")
-    with TemporaryDirectory(prefix="lp-bhunp-photo-") as directory:
+    return bind(verified_group(run, archive_bytes, PHOTO_GROUP), **binding)
+
+
+def verified_group(run, archive_bytes, group, *, reviewed_hashes=STRICT_EXECUTORS):
+    """Run the exact reviewed producer's independent verifier for one group."""
+    require(sha256(archive_bytes).hexdigest() in reviewed_hashes, "Expected a reviewed strict photo executor")
+    with TemporaryDirectory(prefix="lp-photo-proof-") as directory:
         archive = Path(directory) / "executor.zip"
         archive.write_bytes(archive_bytes)
         process = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", CLI, str(archive),
-                                  "verify-photo", "--run-directory", str(run), "--group", PHOTO_GROUP],
+                                  "verify-photo", "--run-directory", str(run), "--group", group],
                                  capture_output=True, timeout=60)
     try:
         proof = json.loads(process.stdout)
     except ValueError as error:
         raise ValueError("The reviewed photo verifier returned no verdict") from error
     require(process.returncode == 0, "Official photo archive verification failed: " + str(proof.get("reason")))
-    return bind(proof, **binding)
+    return proof
 
 
 def bind(proof, state, scenario_sha, journal_sha, captures, framing, observations, scopes, contexts, original):

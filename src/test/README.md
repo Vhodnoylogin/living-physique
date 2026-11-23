@@ -131,6 +131,10 @@ The [BHUNP idle photo subject](docs/player-bhunp-idle-photo-checkpoints.md)
 binds two same-player originals to fourteen ordinary waits, a neutral co-save
 and the native passive model.
 
+The [four-body photo matrix](docs/four-body-photo-checkpoints.md) binds front
+and side captures for each of three shapes to the original calendar, player,
+wardrobe and Living Physique observations.
+
 No test order, profile installation or launch is performed by these sources.
 When requested, prepare a Skyrim-Polygon order with exact DLL/PEX/config hashes,
 runtime/SKSE/Address Library/RaceMenu/body/TRI and equipped-outfit identities.
