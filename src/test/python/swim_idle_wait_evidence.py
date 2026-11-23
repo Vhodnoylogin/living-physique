@@ -1,4 +1,4 @@
-"""Bind one 4b29 ordinary 24-hour wait to its original scenario journal.
+"""Bind one ordinary wait to its original scenario journal.
 
 The caller pins the run files and verifies the accepted StepReceipt. This helper
 checks its request-attempt context against the producer's durable intent,
@@ -55,12 +55,12 @@ def _ready(scene, menus):
     return True
 
 
-def verify_wait(rows, state, args, response, context, expected_cell):
+def verify_wait(rows, state, args, response, context, expected_cell, *, expected_hours=HOURS, world_generation=None):
     """Return measured calendar/monotonic bounds for one original accepted wait.
 
     ``rows`` contains (one-based line, original row) pairs; ``context`` is the
     final StepReceipt request context from scenario_receipts.accepted_response.
-    The exact 4b29 source pin is an input-custody responsibility of the caller.
+    The caller independently pins the reviewed producer and requested duration.
     """
     rows = list(rows)
     require(rows and all(type(line) is int and line > 0 and type(row) is dict for line, row in rows) and
@@ -77,19 +77,24 @@ def verify_wait(rows, state, args, response, context, expected_cell):
     require(step.get("tool") == "platform" and same(step.get("args"), args) and step.get("poll") in (None, False) and
             type(step.get("assert")) is list and step["assert"], "Wait differs from the asserted nonpolling original step")
     request = args.get("request", {})
+    require(type(expected_hours) is int and 1 <= expected_hours <= 100_000, "Expected an explicit valid native wait duration")
     require(set(args) == {"operation", "request"} and args.get("operation") == "input.perform" and
             type(request) is dict and set(request) == {"action", "actionId", "hours", "toleranceGameHours"} and
             request.get("action") == "wait_game_hours" and type(request.get("actionId")) is str and
             re.fullmatch(r"[a-z][a-z0-9-]{0,63}", request["actionId"]) and type(request.get("hours")) is int and
-            request["hours"] == HOURS and number(request.get("toleranceGameHours"), TOLERANCE_GAME_HOURS, TOLERANCE_GAME_HOURS),
-            "Expected the exact ordinary 24-hour wait request")
+            request["hours"] == expected_hours and number(request.get("toleranceGameHours"), TOLERANCE_GAME_HOURS, TOLERANCE_GAME_HOURS),
+            f"Expected the exact ordinary {expected_hours}-hour wait request")
     require(type(expected_cell) is str and re.fullmatch(r"0x[0-9A-F]{8}", expected_cell) and int(expected_cell, 16) != 0,
             "Expected a canonical nonzero waiting cell")
     action_id = request["actionId"]
     identity = {"section": "steps", "index": index, "name": step["name"],
                 "argsSha256": sha256(canonical(args)).hexdigest()}
     command_id = "scenario-" + sha256(canonical(identity)).hexdigest()
-    world = {"runId": state["id"], "game": state["game"], "worldGeneration": state["ownedWorldGeneration"], "port": state["port"]}
+    final_generation = state["ownedWorldGeneration"]
+    generation = final_generation if world_generation is None else world_generation
+    require(type(final_generation) is int and type(generation) is int and 1 <= generation <= final_generation,
+            "Expected an owned waiting world in the original run")
+    world = {"runId": state["id"], "game": state["game"], "worldGeneration": generation, "port": state["port"]}
     require(type(world["runId"]) is str and world["runId"] and type(world["game"]) is dict and
             type(world["game"].get("pid")) is int and world["game"]["pid"] > 0 and
             type(world["worldGeneration"]) is int and world["worldGeneration"] > 0 and
@@ -98,7 +103,7 @@ def verify_wait(rows, state, args, response, context, expected_cell):
             "Wait belongs to another run, owned game, world, endpoint or command")
     wait = response["wait"]
     require(wait.get("completed") is True and wait.get("nativeCompleted") is True and
-            type(wait.get("requestedGameHours")) is int and wait["requestedGameHours"] == HOURS and
+            type(wait.get("requestedGameHours")) is int and wait["requestedGameHours"] == expected_hours and
             same(wait.get("toleranceGameHours"), request["toleranceGameHours"]), "Incomplete native wait completion")
     before, after = wait["before"], wait["after"]
     for sample in (before, after):
@@ -110,13 +115,14 @@ def verify_wait(rows, state, args, response, context, expected_cell):
     elapsed = (after["daysPassed"] - before["daysPassed"]) * 24
     error = abs((elapsed - (after["gameHour"] - before["gameHour"]) + 12) % 24 - 12)
     require(before["receivedAtMonotonic"] <= after["requestedAtMonotonic"] and elapsed > 0 and
-            abs(elapsed - HOURS) <= TOLERANCE_GAME_HOURS and error <= TOLERANCE_GAME_HOURS and
-            number(wait.get("elapsedGameHours"), 0, 2*HOURS) and abs(wait["elapsedGameHours"]-elapsed) <= 1e-9 and
+            abs(elapsed - expected_hours) <= TOLERANCE_GAME_HOURS and error <= TOLERANCE_GAME_HOURS and
+            number(wait.get("elapsedGameHours"), 0, 2 * expected_hours) and abs(wait["elapsedGameHours"]-elapsed) <= 1e-9 and
             number(wait.get("clockDisagreementGameHours"), 0, 12) and abs(wait["clockDisagreementGameHours"]-error) <= 1e-9,
             "Wait elapsed days, hour clock or monotonic brackets disagree")
     entry = state["gameWaitAttempts"][action_id]
     receipt = entry.get("receipt")
-    require(type(receipt) is dict and receipt.get("completed") is True and type(receipt.get("hours")) is int and receipt["hours"] == HOURS,
+    require(type(receipt) is dict and receipt.get("completed") is True and type(receipt.get("hours")) is int
+            and receipt["hours"] == expected_hours,
             "Missing original native completion receipt")
     intent = {"commandId": command_id, "actionId": action_id, "world": world,
               "phase": "scenario: " + step["name"], "request": request, "before": before, "status": "intent"}
@@ -141,12 +147,12 @@ def verify_wait(rows, state, args, response, context, expected_cell):
                                      "durable wait intent", global_rows=True)
     require(all(same(intent_row.get(key), value) for key, value in intent.items()), "Durable wait intent differs from saved command")
     native_line, _ = unique(lambda row: row.get("kind") in {"tool", "tool-error"} and row.get("tool") == "wait", "native wait call")
-    require(any(line == native_line and tool(row, "wait", {"hours": HOURS}, receipt) for line, row in scoped),
+    require(any(line == native_line and tool(row, "wait", {"hours": expected_hours}, receipt) for line, row in scoped),
             "Native wait call differs from its exact hours-only completion")
     outcome_line, outcome = unique(lambda row: row.get("kind") == "game-wait-outcome" and row.get("actionId") == action_id,
                                    "durable wait outcome", global_rows=True)
     require(outcome.get("status") == "verified" and outcome.get("reasonCode") == "elapsed-time-observed" and
-            type(outcome.get("requestedGameHours")) is int and outcome["requestedGameHours"] == HOURS and
+            type(outcome.get("requestedGameHours")) is int and outcome["requestedGameHours"] == expected_hours and
             same(outcome.get("elapsedGameHours"), wait["elapsedGameHours"]), "Durable wait outcome differs from measured passage")
     platform_line, _ = unique(lambda row: tool(row, "platform", args, response), "accepted wait platform result")
     scenes = [(line, row) for line, row in scoped if row.get("kind") == "tool" and row.get("tool") == "inspect" and

@@ -11,7 +11,7 @@ from compare_live_meal import require, stationary_scenes, validate_checkpoint, v
 from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from inventory_checkpoint_replay import verify_checkpoints
 from inventory_load_archive_evidence import verify_loads
-from inventory_movie_evidence import JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVE_SHA, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
+from inventory_movie_evidence import JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVES, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
 from scenario_receipts import canonical, collect_accepted_steps
 
 
@@ -108,7 +108,7 @@ def collect(run, scenario, pairs, *, executor_archive=None, inspector=None, nati
                 "Movie-enabled Inventory attempts require the reviewed portable executor archive and movie pin")
         report["inventoryMovieEvidence"] = collect_movie(
             executor_archive, run, state, steps, observations, journal_rows, journals, accepted_contexts, original)
-        if report["inventoryMovieEvidence"]["archiveSha256"] == LOAD_PROVENANCE_ARCHIVE_SHA:
+        if report["inventoryMovieEvidence"]["archiveSha256"] in LOAD_PROVENANCE_ARCHIVES:
             report["ownedLoadArchive"] = verify_loads(run, state, executor_archive, original, pairs)
     if "consume-exact-selected-potion" in observations:
         potion_action, potion_tap = consumption("potion", POTION, False)

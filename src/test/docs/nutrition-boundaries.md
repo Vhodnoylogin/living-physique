@@ -271,6 +271,27 @@ post-`MQ101` save, or first activate Survival outdoors through its own UI and
 return through an independently qualified route. Verify current values in game.
 The `hungry` role below denotes LP's surplus gate at the first threshold.
 
+To capture both branches from an enabled well-fed donor, generate the
+acquisition scenario with
+`python -B src/test/python/build_survival_fixture_acquisition.py --donor <descriptor> --output <scenario.json>`.
+The descriptor contains the same exact `cell` and `fixture` pair, the
+observed `survivalCalibration` with `maximum` and `stage1`, and the
+ordinary native `waitHours`. Choose a comfortably fed source and a duration
+that can cross the threshold without losing the neutral LP starting
+condition. On stock Bethesda data the threshold is 80 out of 1000. An
+ordinary wait of four game hours is a starting probe. Admit the two roles
+using the original readings.
+
+The acquisition saves the fed and hungry pairs in the first world and reloads
+both in order in the same process. Retain the original archived
+`test-profile/saves` directory and the declared starting donor pair. Run
+`collect_survival_fixture_acquisition.py` with the reviewed `995a080`
+portable, original inputs and observed SkyUI category. It checks the startup,
+original wait, both guarded reload readbacks and the native co-save records.
+Successful collection emits two exact descriptors and their ready-to-check
+meal scenarios. This route starts with a Survival-enabled source and requires
+the normal Bethesda UI for the initial activation.
+
 For each fixture, capture mode/source/conditions/reserve/day and all four globals,
 consume one verified food through Inventory, and retain a bounded timeline of
 Bethesda hunger relief and LP observations. Above-threshold ordinary relief must

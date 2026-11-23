@@ -210,7 +210,7 @@ class SwimIdleWaitEvidenceTests(unittest.TestCase):
             data = deepcopy(self.inputs); data[4][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError): self.verify(data)
 
-    def test_exact_4b29_producer_runs_four_waits_with_real_receipts_and_journal(self):
+    def test_exact_4b29_producer_runs_full_and_short_waits_with_original_receipts(self):
         configured = os.environ.get("LP_AUTOTEST_WAIT_SOURCE")
         root = Path(configured) if configured else Path(__file__).resolve().parents[5]/"Builds/lp-se-inventory-0401083-4b29fadc-20261122/executor"
         package_root = root/"skyrim_autotest"
@@ -240,7 +240,11 @@ class SwimIdleWaitEvidenceTests(unittest.TestCase):
                     "gameplayBootstrap": {"completed": True}, "checks": [],
                     "initialWorldTransition": {"completed": True, "afterGame": deepcopy(GAME), "worldGeneration": 7, "cursor": 0},
                     "readinessApi": {"contract": "official-menu-blockedBy"}}
-                scenario = {"schemaVersion": 1, "cell": "QASmoke", "steps": [wait_step(f"lp-swim-idle-day-{n}") for n in range(1, 5)]}
+                short = wait_step("lp-survival-short-wait")
+                short["args"]["request"]["hours"] = 4
+                scenario = {"schemaVersion": 1, "cell": "QASmoke",
+                            "steps": [*(wait_step(f"lp-swim-idle-day-{n}") for n in range(1, 5)), short]}
+                hours = [24, 24, 24, 24, 4]
                 session.state["scenario"] = scenario
                 clock, day, native = [1000.], [100.25], []
                 def monotonic():
@@ -252,15 +256,17 @@ class SwimIdleWaitEvidenceTests(unittest.TestCase):
                     if route == "api/tools": return {"tools": [{"name": "wait", "readOnly": False, "inputSchema": {
                         "type": "object", "properties": {"hours": {"type": "integer", "minimum": 1, "maximum": 100000}}}}]}
                     if route.startswith("api/events?since="): return {"headSeq": 0, "events": []}
-                    if route == "api/tool/inspect" and body == {"kind": "scene"}: return scene(day[0])
+                    if route == "api/tool/inspect" and body == {"kind": "scene"}:
+                        return {**scene(day[0]), "gameHour": day[0] * 24 % 24}
                     if route == "api/tool/menu" and body == {"action": "list"}:
                         return {"messageBoxOpen": False, "openMenus": ["HUD Menu"], "blockedBy": []}
                     if route == "api/tool/wait":
-                        self.assertEqual(body, {"hours": 24})
+                        amount = hours[len(native)]
+                        self.assertEqual(body, {"hours": amount})
                         saved = json.loads((session.dir/"state.json").read_text(encoding="utf-8"))
                         self.assertEqual(sum(row["status"] == "intent" for row in saved["gameWaitAttempts"].values()), 1)
-                        native.append(deepcopy(body)); day[0] += 1.; clock[0] += 2.
-                        return {"completed": True, "hours": 24}
+                        native.append(deepcopy(body)); day[0] += amount / 24; clock[0] += 2.
+                        return {"completed": True, "hours": amount}
                     raise AssertionError((route, body))
                 with patch.object(runner, "request", side_effect=request), patch.object(runner.native, "alive", return_value=True), \
                         patch.object(game_wait.time, "monotonic", side_effect=monotonic):
@@ -269,13 +275,21 @@ class SwimIdleWaitEvidenceTests(unittest.TestCase):
                     scenarios.execute(session, scenario)
                 rows = [(index, json.loads(line)) for index, line in enumerate((session.dir/"steps.jsonl").read_text(encoding="utf-8").splitlines(), 1)]
                 reports = []
-                for index, step in enumerate(scenario["steps"]):
+                for index, (step, amount) in enumerate(zip(scenario["steps"], hours, strict=True)):
                     response, context, _, _ = accepted_response(session.dir, session.state, index, lambda path: path.read_bytes())
-                    reports.append(verify_wait(rows, session.state, step["args"], response, context, CELL))
-                self.assertEqual(native, [{"hours": 24}]*4)
-                self.assertEqual([(row["startDay"], row["endDay"]) for row in reports],
+                    if amount == 24:
+                        reports.append(verify_wait(rows, session.state, step["args"], response, context, CELL))
+                    else:
+                        after_reloads = {**session.state, "ownedWorldGeneration": 9}
+                        reports.append(verify_wait(rows, after_reloads, step["args"], response, context, CELL,
+                                                   expected_hours=amount, world_generation=7))
+                        with self.assertRaisesRegex(ValueError, "another run"):
+                            verify_wait(rows, after_reloads, step["args"], response, context, CELL, expected_hours=amount)
+                self.assertEqual(native, [{"hours": count} for count in hours])
+                self.assertEqual([(row["startDay"], row["endDay"]) for row in reports[:4]],
                                  [(100.25+n, 101.25+n) for n in range(4)])
-                self.assertEqual(len({row["commandId"] for row in reports}), 4)
+                self.assertAlmostEqual(reports[-1]["elapsedGameHours"], 4)
+                self.assertEqual(len({row["commandId"] for row in reports}), 5)
                 self.assertTrue(all(left["afterReceivedAtMonotonic"] < right["beforeRequestedAtMonotonic"]
                                     for left, right in zip(reports, reports[1:])))
         finally:

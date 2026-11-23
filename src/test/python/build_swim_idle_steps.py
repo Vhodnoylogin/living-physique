@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 
 from build_checkpoint_steps import PLAYER, equals
-from build_player_activity_steps import NATIVE_WAIT_TOLERANCE_HOURS, STOCK_MORPH_EPSILON, native_wait
+from build_player_activity_steps import NATIVE_WAIT_HOURS, NATIVE_WAIT_TOLERANCE_HOURS, STOCK_MORPH_EPSILON, native_wait
 from build_swim_series_steps import WITNESSES, outer, player, scene, step
 from compare_live_meal import number, require
 
@@ -56,10 +56,10 @@ def storage(name, morph, positive):
         checks + [("morph.value", operator, threshold)], timeout=30, poll=True)
 
 
-def wait(action_id):
-    # Reuse the existing ordinary 24h / independent-hour-clock contract; only
+def wait(action_id, hours=NATIVE_WAIT_HOURS):
+    # Reuse the existing ordinary wait / independent-hour-clock contract; only
     # translate its operation-fragment spelling into a raw executor main step.
-    legacy = native_wait(action_id)
+    legacy = native_wait(action_id, hours)
     checks = [(rule["field"], operator, value) for rule in legacy["assert"]
               for operator, value in rule.items() if operator != "field"]
     return step(legacy["name"], "platform", {"operation": legacy["operation"],

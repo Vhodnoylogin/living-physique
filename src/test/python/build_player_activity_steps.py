@@ -113,14 +113,14 @@ def storage(name, morph, value=None, *, minimum=None, maximum=None):
                                    "morph": morph, "key": "LivingPhysique.Morphs"}, checks, poll=True)
 
 
-def native_wait(action_id):
+def native_wait(action_id, hours=NATIVE_WAIT_HOURS):
     return step(action_id, "input.perform",
-                {"action": "wait_game_hours", "hours": NATIVE_WAIT_HOURS,
+                {"action": "wait_game_hours", "hours": hours,
                  "toleranceGameHours": NATIVE_WAIT_TOLERANCE_HOURS, "actionId": action_id},
                 equals({"wait.completed": True, "wait.nativeCompleted": True,
-                        "wait.requestedGameHours": NATIVE_WAIT_HOURS}) +
-                [("wait.elapsedGameHours", "min", NATIVE_WAIT_HOURS - NATIVE_WAIT_TOLERANCE_HOURS),
-                 ("wait.elapsedGameHours", "max", NATIVE_WAIT_HOURS + NATIVE_WAIT_TOLERANCE_HOURS),
+                        "wait.requestedGameHours": hours}) +
+                [("wait.elapsedGameHours", "min", hours - NATIVE_WAIT_TOLERANCE_HOURS),
+                 ("wait.elapsedGameHours", "max", hours + NATIVE_WAIT_TOLERANCE_HOURS),
                  ("wait.clockDisagreementGameHours", "min", 0),
                  ("wait.clockDisagreementGameHours", "max", NATIVE_WAIT_TOLERANCE_HOURS)], timeout=75)
 
