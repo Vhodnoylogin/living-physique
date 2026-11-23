@@ -203,6 +203,10 @@ waiting for the numerical worker; it still pays bounded snapshot/encoding cost.
 inbox, its observed form origins, captured food rules and frozen food samples.
 Both records have
 length/schema/checksum validation; actor and event limits are enforced on load.
+The optional LPNM version 1 record stores one byte of applied nutrition mode
+authority. Values 0–2 store an explicit choice and 255 follows the configuration
+file. An absent record retains legacy MCM migration. The selection is restored
+before the first safe task can admit observations.
 Schema 2 accepts a 4097th row only when a player record is present. A schema 2
 co-save using this extra slot requires an updated DLL to load it. Existing saves
 within the previous bounds remain readable, including full NPC-only checkpoints.

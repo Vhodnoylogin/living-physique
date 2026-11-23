@@ -43,6 +43,9 @@ bool registerPapyrus(RE::BSScript::IVirtualMachine* vm) {
     vm->RegisterFunction("SetNutritionMode", "LivingPhysique", +[](RE::StaticFunctionTag*, std::int32_t choice) {
         return Runtime::get().queueNutritionMode(choice);
     });
+    vm->RegisterFunction("RestoreLegacyNutritionMode", "LivingPhysique", +[](RE::StaticFunctionTag*, std::int32_t choice) {
+        (void)Runtime::get().queueNutritionMode(choice, true);
+    });
     vm->RegisterFunction("SubmitActivityFor", "LivingPhysique", +[](RE::StaticFunctionTag*, RE::Actor* actor, std::string name, float units) {
         return Runtime::get().submit(std::move(name), units, actor ? actor->GetFormID() : 0);
     });

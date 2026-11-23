@@ -1,4 +1,5 @@
 #include "living_physique/Deferred.hpp"
+#include "living_physique/ModeSelection.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/SessionClock.hpp"
 #include <nlohmann/json.hpp>
@@ -48,7 +49,8 @@ std::map<std::uint32_t, Record> lpRecords(Bytes data, std::uint32_t count) {
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto id = u32(data), version = u32(data), size = u32(data);
         require(id != invalidId, "Living Physique marked the saved state invalid");
-        require(id == actorsId || id == inboxId || id == clockId || id == legacyId, "Unsupported LP co-save record");
+        require(id == actorsId || id == inboxId || id == clockId || id == legacyId || id == lp::nutritionModeRecordId,
+            "Unsupported LP co-save record");
         require(records.emplace(id, Record{version, take(data, size)}).second, "Duplicate LP co-save record");
     }
     require(data.empty(), "Unexpected trailing bytes in LP plugin block");
@@ -135,6 +137,14 @@ Json inspect(Bytes data, bool playerReplay) {
         const std::uint64_t low = u32(bytes), high = u32(bytes);
         require(clock.restoreOffset(std::bit_cast<double>(low | (high << 32))), "Invalid LPCK clock offset");
     }
+    Json nutritionSelection = nullptr;
+    if (const auto entry = records->find(lp::nutritionModeRecordId); entry != records->end()) {
+        lp::NutritionSelection selection;
+        require(selection.restore(entry->second.version, entry->second.bytes), "Invalid LPNM nutrition selection");
+        if (const auto mode = selection.overrideMode())
+            nutritionSelection = {{"authority", "explicit"}, {"mode", static_cast<unsigned>(*mode)}};
+        else nutritionSelection = {{"authority", "file"}};
+    }
 
     auto rows = Json::array();
     for (const auto& actor : checkpoint.actors) {
@@ -155,7 +165,7 @@ Json inspect(Bytes data, bool playerReplay) {
     return {{"contract", "living_physique.cosave_inspection"}, {"schemaVersion", 1},
         {"skseVersion", skse}, {"runtimeVersion", runtime}, {"actorFormat", deferred ? "LPDF" : "LPST"},
         {"actorCodecVersion", codec}, {"inboxVersion", inboxVersion}, {"pendingReceipts", receipts.size()},
-        {"clockOffset", clock.offset()}, {"actors", std::move(rows)}};
+        {"clockOffset", clock.offset()}, {"nutritionSelection", std::move(nutritionSelection)}, {"actors", std::move(rows)}};
 }
 }
 

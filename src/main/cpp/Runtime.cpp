@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -130,6 +131,7 @@ struct Runtime::Impl {
     mutable std::mutex mutex;
     std::shared_ptr<const Configuration> fileConfig;
     std::shared_ptr<const Configuration> config;
+    NutritionSelection nutritionSelection;
     Deferred calculation{DeferredOptions{.reservePlayer = true}};
     Skee skee;
     MorphQueue applications{maxOrdinaryActors + 1};
@@ -281,7 +283,10 @@ struct Runtime::Impl {
         lastPlayerMeal = {};
         views.clear(); tracked.clear(); trackedCursor = highCursor = 0;
         companions.clear(); companionCursor = 0;
-        if (discard) { calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear(); sessionClock = {}; corrupt = runtimeFault = false; }
+        if (discard) {
+            calculation.clear(); inbox.clear(); loaded.reset(); loadedRecords.clear();
+            sessionClock = {}; nutritionSelection = {}; corrupt = runtimeFault = false;
+        }
     }
     void transition(ActorId id, View& view, ActorEligibility policy, double day) {
         const bool active = policy == ActorEligibility::active;
@@ -573,6 +578,15 @@ struct Runtime::Impl {
         return ApplyDisposition::applied;
     }
     void startSession() {
+        if (const auto mode = nutritionSelection.overrideMode(); mode && *mode != config->settings.nutrition.mode) {
+            try {
+                auto resolved = std::make_shared<Configuration>(*config);
+                resolved->settings.nutrition.mode = *mode;
+                config = std::move(resolved);
+            } catch (const std::bad_alloc&) {
+                return; // Retry startup before accepting observations under any mode.
+            }
+        }
         starting = false;
         auto checkpointDay = sessionClock.day();
         if (loaded) {
@@ -764,6 +778,7 @@ bool Runtime::configure() {
         std::scoped_lock lock(impl_->mutex);
         if (!impl_->replaceConfiguration(candidate)) return false;
         impl_->fileConfig = std::move(candidate);
+        impl_->nutritionSelection.useFile();
         return true;
     } catch (const std::exception& e) {
         SKSE::log::error("Configuration rejected; previous retained: {}", e.what()); return false;
@@ -796,8 +811,8 @@ void Runtime::revert() { suspend(); }
 void Runtime::beginSession(bool fresh) {
     std::scoped_lock lock(impl_->mutex);
     impl_->invalidate(fresh);
-    // Start with the last accepted file settings. A saved MCM choice is
-    // restored by that save's quest after load.
+    if (fresh) impl_->nutritionSelection.useFile();
+    // The first safe startup applies the staged override before the queue runs.
     impl_->config = impl_->fileConfig;
     impl_->starting = !impl_->corrupt;
 }
@@ -827,6 +842,9 @@ void Runtime::save(SKSE::SerializationInterface* serial) {
         const auto offset = impl_->sessionClock.offset();
         if (offset > 0 && (!serial->OpenRecord(clockRecord, 1) || !serial->WriteRecordData(&offset, sizeof(offset))))
             failed = true;
+        if (const auto value = impl_->nutritionSelection.recordValue(); value &&
+            (!serial->OpenRecord(nutritionModeRecordId, nutritionModeRecordVersion) ||
+             !serial->WriteRecordData(&*value, sizeof(*value)))) failed = true;
         if (impl_->runtimeFault || failed) serial->OpenRecord(invalidRecord, 1);
     } catch (const std::exception& e) {
         serial->OpenRecord(invalidRecord, 1);
@@ -840,14 +858,21 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
     bool seen = false, seenInbox = false, seenClock = false, requiresInbox = false;
     std::size_t retained{};
     DeferredCheckpoint candidate;
+    NutritionSelection nutritionSelection;
     std::vector<Observation> receipts;
     while (serial->GetNextRecordInfo(type, version, length)) {
         if (type == invalidRecord) { impl_->corrupt = true; continue; }
-        if (type != actorRecord && type != legacyRecord && type != inboxRecord && type != clockRecord) continue;
+        if (type != actorRecord && type != legacyRecord && type != inboxRecord && type != clockRecord &&
+            type != nutritionModeRecordId) continue;
         if (length > maximumRecord || retained + length > maximumRecord + 1024*1024) { impl_->corrupt = true; continue; }
         std::vector<std::uint8_t> bytes(length);
         const bool read = serial->ReadRecordData(bytes.data(), length) == length;
         if (read) { impl_->loadedRecords.push_back({type, version, bytes}); retained += length; }
+        if (type == nutritionModeRecordId) {
+            if (!nutritionSelection.needsLegacyRestore() || !read || !nutritionSelection.restore(version, bytes))
+                impl_->corrupt = true;
+            continue;
+        }
         if (type == clockRecord) {
             double offset{};
             if (seenClock || !read || version != 1 || bytes.size() != sizeof(offset)) impl_->corrupt = true;
@@ -873,7 +898,8 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
             else { ActorCheckpoint actor; actor.id = playerID; actor.state = state; candidate.actors.push_back(actor); }
         }
     }
-    if (((seenInbox || seenClock) && !seen) || (requiresInbox && !seenInbox)) impl_->corrupt = true;
+    if (((seenInbox || seenClock || !nutritionSelection.needsLegacyRestore()) && !seen) ||
+        (requiresInbox && !seenInbox)) impl_->corrupt = true;
     if (impl_->corrupt) { SKSE::log::error("Invalid/duplicate/incomplete/unsupported co-save; simulation disabled"); return; }
     DeferredCheckpoint remapped;
     std::unordered_set<ActorId> identities;
@@ -900,6 +926,7 @@ void Runtime::load(SKSE::SerializationInterface* serial) {
     });
     if (unknown) SKSE::log::warn("Restored {} raw receipts without observed form provenance; unknown participants cannot receive credit", unknown);
     if (!impl_->inbox.restore(remappedReceipts)) impl_->corrupt = true;
+    else impl_->nutritionSelection = nutritionSelection;
 }
 bool Runtime::submit(std::string name, double units, RE::FormID actor) {
     const auto epoch = impl_->generation.load();
@@ -954,20 +981,27 @@ std::int32_t Runtime::nutritionMode() const {
     std::scoped_lock lock(impl_->mutex);
     return impl_->config ? static_cast<std::int32_t>(impl_->config->settings.nutrition.mode) : -1;
 }
-bool Runtime::queueNutritionMode(std::int32_t choice) {
+bool Runtime::queueNutritionMode(std::int32_t choice, bool legacyRestore) {
     const auto selected = selectedNutritionMode(choice);
     auto* tasks = SKSE::GetTaskInterface();
     if (!selected || !tasks) return false;
     const auto epoch = impl_->generation.load();
     try {
-        tasks->AddTask([this, epoch, mode = *selected] {
+        tasks->AddTask([this, epoch, mode = *selected, legacyRestore] {
             std::scoped_lock lock(impl_->mutex);
             if (epoch != impl_->generation || !impl_->config) return;
-            if (impl_->config->settings.nutrition.mode == mode) return;
+            if (legacyRestore && (!impl_->nutritionSelection.needsLegacyRestore() ||
+                (!impl_->ready && !impl_->starting))) return;
+            if (impl_->config->settings.nutrition.mode == mode) {
+                impl_->nutritionSelection.choose(mode);
+                return;
+            }
             try {
                 auto candidate = std::make_shared<Configuration>(*impl_->config);
                 candidate->settings.nutrition.mode = mode;
-                if (!impl_->replaceConfiguration(std::move(candidate)))
+                if (impl_->replaceConfiguration(std::move(candidate)))
+                    impl_->nutritionSelection.choose(mode);
+                else
                     SKSE::log::warn("Nutrition mode request was not applied; current configuration retained");
             } catch (const std::exception& e) {
                 SKSE::log::error("Nutrition mode rejected; current configuration retained: {}", e.what());

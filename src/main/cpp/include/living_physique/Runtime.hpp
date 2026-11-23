@@ -24,7 +24,7 @@ public:
     float nutritionReserve(RE::FormID actor = 0x14);
     std::string nutritionStatus(RE::FormID actor = 0x14);
     std::int32_t nutritionMode() const;
-    bool queueNutritionMode(std::int32_t choice);
+    bool queueNutritionMode(std::int32_t choice, bool legacyRestore = false);
     bool hasState(RE::FormID actor) const;
     bool isReady() const;
     bool copyReadback(RE::FormID actor, ReadbackV1& output) const;

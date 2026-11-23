@@ -18,6 +18,8 @@ Int Function GetNutritionMode() Global Native
 ; Queue one of the three menu choices (0..2) on the configuration owner.
 ; True means queued; GetNutritionMode reads the applied configuration.
 Bool Function SetNutritionMode(Int choice) Global Native
+; Compatibility request from an older save's MCM quest. Native state takes priority.
+Function RestoreLegacyNutritionMode(Int choice) Global Native
 
 ; Actor-targeted equivalents. None is rejected; the old calls target the player.
 ; Submission queues an actual action, including a craft in a paused menu.

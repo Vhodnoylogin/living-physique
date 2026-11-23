@@ -33,7 +33,7 @@ Event OnGameReload()
     _menuOpen = False
     Parent.OnGameReload()
     If _selectedMode >= 0 && _selectedMode <= 2
-        ; Ordinary post-load script update; no default mode is applied on load.
+        ; Only a legacy save without native mode state can use this request.
         _restorePending = True
         RegisterForSingleUpdate(1.0)
     EndIf
@@ -42,7 +42,7 @@ EndEvent
 Event OnUpdate()
     If _restorePending
         _restorePending = False
-        RequestMode(_selectedMode)
+        LivingPhysique.RestoreLegacyNutritionMode(_selectedMode)
     EndIf
 EndEvent
 
