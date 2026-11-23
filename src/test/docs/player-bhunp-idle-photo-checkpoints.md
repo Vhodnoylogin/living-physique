@@ -11,6 +11,8 @@ load, no pending observations or commands and no clock offset.
 
 Generate the two-capture subject with
 `python -B src/test/python/build_bhunp_idle_photo_steps.py --fixture <descriptor> --output <new-file>`.
+Pass `--framing calf` to generate the calibrated calf pair and
+`--config <file>` to validate the two-photo budget before writing a scenario.
 The descriptor contains `saveStem`, `essSha256` and `skseSha256` for the
 owned pair. The scenario frames a full-body side view, captures the neutral
 original with independent LP and RaceMenu witnesses, and restores camera and
@@ -27,9 +29,14 @@ Pass `--help` for arguments. Inspect the visible contour and effective game
 assets separately.
 
 A measurable calf view needs higher native magnification than the standard
-full-body frame. The 2bf8edc photographic action accepts only the full-body
-policy. Its strict provider event check also requires a capture field absent
-from the current DevBench 1.39 SE combined module. Keep the original
-full-body image for context and qualify the native calf close-up separately.
-The static scenario check exercises neither provider admission nor live
-photography.
+full-body frame. The calf pair uses the regional observer and two native
+1920×1080 originals. The left calf and foot anchors must span at least
+400 pixels and drift by at most 0.5 pixels. Use the full-body pair for context.
+
+With the exact `1939278` portable, the collector runs the vendor
+`verify-photo` command and binds its two frames and originals to the
+same accepted LP steps, source lines and comparison group. That route
+requires a passed terminal result, the strict capture provider and the
+reviewed pose policy. The existing `2bf8edc` path accepts its full-body
+declaration. Static checks do not exercise provider admission or live
+photography. The collector reports visual and MO2 asset assessment as pending.

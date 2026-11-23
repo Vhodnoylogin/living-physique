@@ -1,13 +1,18 @@
 """Exercise the BHUNP paired subject with modeled waits and the native Workbench."""
 
 from copy import deepcopy
+from hashlib import sha256
 import os
 from pathlib import Path
 import unittest
 
-from build_bhunp_idle_photo_steps import CELL_FORM, MORPHS, OUTFIT_EDITOR_ID, PHOTO_IDS, WAIT_IDS, build
+from bhunp_photo_archive_evidence import bind
+from build_bhunp_idle_photo_steps import (
+    CALF_REGION, CELL_FORM, MORPHS, OUTFIT_EDITOR_ID, PHOTO_GROUP, PHOTO_IDS, WAIT_IDS, build, verify_photo_budget,
+)
 from collect_bhunp_idle_photo_attempt import equipped, replay_elapsed
 from compare_player_photo_series import stock_config
+from scenario_receipts import canonical
 from stock_pacing import ROOT, exchange
 from test_compare_swim_idle import player, saved
 
@@ -31,6 +36,24 @@ class BhunpPhotoSubjectTests(unittest.TestCase):
             self.assertEqual(request["photoId"], identifier)
             self.assertEqual(request["configuration"]["morphs"], list(MORPHS))
 
+    def test_calibrated_regional_pair_replaces_only_two_frame_requests(self):
+        fixture = {"saveStem": "synthetic-only", "essSha256": "a"*64, "skseSha256": "b"*64}
+        whole, regional = build(fixture), build(fixture, "calf")
+        changed = [after for before, after in zip(whole["steps"], regional["steps"], strict=True) if before != after]
+        self.assertEqual([step["name"] for step in changed], ["neutral-frame", "rested-frame"])
+        for step in changed:
+            policy = step["args"]["request"]["framing"]
+            self.assertEqual(policy["targetRegion"], "bone-segment")
+            self.assertEqual(policy["region"], CALF_REGION)
+        changed[0]["args"]["request"]["framing"]["region"]["bones"].clear()
+        self.assertEqual(len(changed[1]["args"]["request"]["framing"]["region"]["bones"]), 2)
+
+    def test_two_originals_require_two_slots(self):
+        verify_photo_budget({"photography": {"maximumPhotos": 2}})
+        for maximum in (None, True, 1, 2., 33):
+            with self.subTest(maximum=maximum), self.assertRaisesRegex(ValueError, "two available"):
+                verify_photo_budget({"photography": {"maximumPhotos": maximum}})
+
     def test_equipped_armor_requires_the_pinned_item_and_complete_observation(self):
         pants = {"formId": "0xE1000815", "editorId": OUTFIT_EDITOR_ID, "equipped": True}
         response = {"owner": {"formId": "0x00000014"}, "truncated": False, "returned": 1, "count": 1, "items": [pants]}
@@ -39,6 +62,76 @@ class BhunpPhotoSubjectTests(unittest.TestCase):
             equipped({**response, "truncated": True})
         with self.assertRaisesRegex(ValueError, "Pants"):
             equipped({**response, "items": [{**pants, "equipped": False}]})
+
+
+class OfficialBhunpPhotoBindingTests(unittest.TestCase):
+    def modeled(self, framing):
+        fixture = {"saveStem": "modeled", "essSha256": "a"*64, "skseSha256": "b"*64}
+        scenario = build(fixture, framing)
+        state = {"id": "modeled", "game": {"pid": 1}, "port": 2, "scenario": scenario}
+        proof = {"schemaVersion": 1, "scope": "native-se-strict-photography", "status": "verified",
+                 "terminalRunResult": "passed", "runId": state["id"], "section": "steps", "group": PHOTO_GROUP,
+                 "scenarioSha256": "scenario", "journalSha256": "journal", "pairedComparison": True,
+                 "renderedContentVerified": False, "world": {"game": state["game"], "port": 2, "worldGeneration": 1},
+                 "frames": [], "photographs": []}
+        observations, scopes, contexts, inputs, captures = {}, {}, {}, {}, []
+        region = {"contract": "bone-segment-aabb/1", "declaredRasterPixels": [1920, 1080],
+                  "anchorSpanPixels": 400, "maximumObservedDriftPixels": .5}
+        for stage, photo_id in PHOTO_IDS.items():
+            for operation, kind in (("frame", "photography-frame-ready"), ("original", "tool")):
+                name = f"{stage}-{operation}"
+                index, step = next((i, step) for i, step in enumerate(scenario["steps"]) if step["name"] == name)
+                line = index * 10 + 1
+                context = {"receiptId": f"{index:032x}", "section": "steps", "index": index, "requestAttempt": 1}
+                contexts[name] = context
+                observations[name] = {"line": line + 3}
+                row = {"kind": kind, "scenarioStep": context}
+                scopes[name] = [(line, row)]
+                receipt = {"receiptId": context["receiptId"], "step": {"section": "steps", "index": index, "name": name,
+                           "argsSha256": sha256(canonical(step["args"])).hexdigest()}}
+                for source, key in (("receipt", "receipt"), ("file", "response")):
+                    filename = f"{name}-{key}.json"
+                    inputs[filename] = filename.encode()
+                    observations[name][source] = filename
+                    receipt[key] = {"file": filename, "sha256": sha256(inputs[filename]).hexdigest()}
+                if operation == "frame":
+                    proof["frames"].append({"line": line, "receipt": receipt,
+                        "region": deepcopy(region) if framing == "calf" else None,
+                        "framing": deepcopy(step["args"]["request"]["framing"])})
+                else:
+                    row.update(tool="capture", args={"checkpointId": photo_id, "requireProviderEvent": True})
+                    capture = {"stage": stage, "original": {"sha256": "original"}, "metadata": {"sha256": "metadata"}}
+                    captures.append(capture)
+                    proof["photographs"].append({"photoId": photo_id, "captureLine": line, "cellFormId": CELL_FORM,
+                        "receipt": receipt, "original": {"width": 1920, "height": 1080},
+                        "artifact": {"file": f"photography-artifacts/photography/original/{photo_id}.png",
+                                     "sha256": "original", "metadataFile": f"photo-{photo_id}.json",
+                                     "metadataSha256": "metadata"},
+                        "region": {"before": deepcopy(region), "after": deepcopy(region), "acrossCaptureDriftPixels": .5}
+                                  if framing == "calf" else {}})
+        return proof, {"state": state, "scenario_sha": "scenario", "journal_sha": "journal", "captures": captures,
+                       "framing": framing, "observations": observations, "scopes": scopes, "contexts": contexts,
+                       "original": lambda path: inputs[path.name]}
+
+    def test_binds_paired_full_body_and_calf_archives(self):
+        for mode in ("full-body", "calf"):
+            proof, arguments = self.modeled(mode)
+            self.assertEqual([stage["stage"] for stage in bind(proof, **arguments)["boundStages"]], list(PHOTO_IDS))
+
+    def test_rejects_other_group_failed_subject_unbound_lines_and_degraded_crop(self):
+        baseline, arguments = self.modeled("calf")
+        for mutation, message in (
+                (lambda p: p.update(group="other"), "different run, group"),
+                (lambda p: p.update(terminalRunResult="failed"), "different run, group"),
+                (lambda p: p["frames"][1].update(line=p["frames"][0]["line"]), "source line"),
+                (lambda p: p["photographs"][1]["receipt"]["response"].update(sha256="other"), "different rested-original"),
+                (lambda p: p["photographs"][1]["artifact"].update(sha256="other"), "LP PNG or sidecar"),
+                (lambda p: p["photographs"][1]["region"]["after"].update(anchorSpanPixels=399.9), "reviewed span"),
+                (lambda p: p["photographs"][1]["region"].update(acrossCaptureDriftPixels=.51), "reviewed calibration")):
+            proof = deepcopy(baseline)
+            mutation(proof)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                bind(proof, **arguments)
 
 
 @unittest.skipUnless(os.environ.get("LP_PHOTO_NATIVE"), "set the exact native Workbench")

@@ -162,6 +162,24 @@ class PlayerPhotoSeriesTests(unittest.TestCase):
         self.assertEqual([entry["stage"] for entry in report["checkpoints"]], list(photo.IDLE_STAGES))
         self.assertFalse(report["photographsAccepted"])
 
+    def test_calibrated_calf_can_crop_body_and_still_checks_owned_morph(self):
+        self.series = self.fixture("bhunp")
+        self.series["captures"].pop(1)
+        for index in (0, 1):
+            for side in ("before", "after"):
+                self.change_metadata(index, (side, "nativePhotography", "camera", "projectedBoundCorners"), [])
+        native = [str((self.root / self.series["native"]["path"]).resolve())]
+        with patch.object(photo, "exchange", side_effect=self.oracle):
+            with self.assertRaisesRegex(ValueError, "Actor enclosing bound"):
+                photo.compare(self.series, self.config, native, root=self.root, stock=self.stock, idle_pair=True)
+            report = photo.compare(self.series, self.config, native, root=self.root, stock=self.stock,
+                                   idle_pair=True, calf_frame=True)
+            self.assertEqual(report["checkpoints"][-1]["morphs"]["Soleus"]["native"], [-.25, -.25])
+            self.series["captures"][-1]["keyedReadsBefore"]["Soleus"]["result"]["morph"]["value"] = .25
+            with self.assertRaisesRegex(ValueError, "native condition projection"):
+                photo.compare(self.series, self.config, native, root=self.root, stock=self.stock,
+                              idle_pair=True, calf_frame=True)
+
     def test_four_families_use_the_real_stock_witness_selection(self):
         for family in photo.WITNESSES:
             with self.subTest(family=family):

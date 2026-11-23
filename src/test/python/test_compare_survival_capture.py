@@ -46,6 +46,14 @@ class SurvivalCaptureTests(unittest.TestCase):
         self.assertEqual(report["classification"], "transition-before-admission")
         self.assertEqual(report["admittedBand"], "well-fed")
 
+    def test_hunger_crossing_reports_exact_matches_to_bracketing_reads(self):
+        for admitted, after, expected in ((90, 72, (True, False)), (72, 72, (False, True)),
+                                          (85, 72, (False, False)), (90, 90, (True, True))):
+            with self.subTest(admitted=admitted, after=after):
+                report = classify_capture(*case(90, admitted, after), APPLE, "hungry")
+                self.assertEqual(report["admittedHungerMatches"],
+                                 dict(zip(("beforeConsumption", "afterConsumption"), expected, strict=True)))
+
     def test_prepared_well_fed_and_unusable_fixtures(self):
         self.assertTrue(classify_capture(*case(60, 58, 50), APPLE, "well-fed")["coversDeclaredBand"])
         with self.assertRaisesRegex(ValueError, "measurable Survival band"):

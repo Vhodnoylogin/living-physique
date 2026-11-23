@@ -55,6 +55,8 @@ def classify_capture(before, after, consume, item, role):
     actual = band(frozen["hunger"], frozen["wellFedThreshold"])
     return {"declaredBand": role, "admittedBand": actual, "coversDeclaredBand": actual == role,
             "classification": "same-band" if actual == role else "transition-before-admission",
+            "admittedHungerMatches": {"beforeConsumption": frozen["hunger"] == initial["hunger"],
+                                      "afterConsumption": frozen["hunger"] == later["hunger"]},
             "beforeOfficial": initial, "laterOfficial": later, "admittedSample": frozen}
 
 

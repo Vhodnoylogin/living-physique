@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from collect_inventory_attempt import collect
-from inventory_movie_evidence import JOURNAL_EXECUTORS, REGIONAL_PHOTO_ARCHIVE_SHA, ROUTE, WORLD_EVENTS
+from inventory_movie_evidence import JOURNAL_EXECUTORS, PHOTO_ARCHIVE_SHA, REGIONAL_PHOTO_ARCHIVE_SHA, ROUTE, WORLD_EVENTS
 from test_collect_inventory_attempt import InventoryFixture, SCENARIO_SHA, digest, read, write
 from test_inventory_movie_evidence import CELL, SWF, movie
 
@@ -174,13 +174,21 @@ def emit(archive, scenario, output, contradiction=None):
     fixture.save()
 
 
-@unittest.skipUnless(os.environ.get("LP_INVENTORY_REGIONAL_ARCHIVE") and os.environ.get("LP_INVENTORY_MOVIE_SCENARIO"),
-                     "set the exact regional photo portable and frozen Inventory scenario")
 class InventoryModernArchiveTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("LP_INVENTORY_REGIONAL_ARCHIVE") and os.environ.get("LP_INVENTORY_MOVIE_SCENARIO"),
+                         "set the exact regional photo portable and frozen Inventory scenario")
     def test_current_ui_journal_requires_current_owned_load_evidence(self):
-        archive = Path(os.environ["LP_INVENTORY_REGIONAL_ARCHIVE"]).resolve()
+        self.check_archive("LP_INVENTORY_REGIONAL_ARCHIVE", REGIONAL_PHOTO_ARCHIVE_SHA)
+
+    @unittest.skipUnless(os.environ.get("LP_INVENTORY_PHOTO_ARCHIVE") and os.environ.get("LP_INVENTORY_MOVIE_SCENARIO"),
+                         "set the exact photo archive portable and frozen Inventory scenario")
+    def test_photo_archive_ui_journal_requires_current_owned_load_evidence(self):
+        self.check_archive("LP_INVENTORY_PHOTO_ARCHIVE", PHOTO_ARCHIVE_SHA)
+
+    def check_archive(self, variable, archive_sha):
+        archive = Path(os.environ[variable]).resolve()
         scenario = Path(os.environ["LP_INVENTORY_MOVIE_SCENARIO"]).resolve()
-        self.assertEqual(digest(archive), REGIONAL_PHOTO_ARCHIVE_SHA)
+        self.assertEqual(digest(archive), archive_sha)
         root = Path(self.enterContext(TemporaryDirectory())) / "run"
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()),
                                  "--emit", str(archive), str(scenario), str(root)],

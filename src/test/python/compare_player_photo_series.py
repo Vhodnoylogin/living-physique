@@ -218,7 +218,7 @@ def same_pose(first, current, policy):
                     abs(a["scale"]-b["scale"]) <= policy["scaleTolerance"], "Named-bone pose changed")
 
 
-def measurement(raw, player, family):
+def measurement(raw, player, family, *, calf_frame=False):
     actor, native = raw["actor"], raw["nativePhotography"]
     require(actor.get("reference") == player["reference"] and actor.get("base") == player["base"] and
             actor.get("loaded3D") is True and actor.get("sex") == ("male" if family == "himbo" else "female") and
@@ -246,11 +246,13 @@ def measurement(raw, player, family):
             all(number(camera["frustum"].get(k)) for k in ("left", "right", "top", "bottom", "near", "far")) and
             type(camera["frustum"].get("orthographic")) is bool,
             "Missing finite camera world transform or frustum")
-    corners = camera.get("projectedBoundCorners")
-    require(type(corners) is list and len(corners) == 8 and all(p.get("projected") is True and
-            type(p.get("uvDepth")) is list and len(p["uvDepth"]) == 3 and
-            all(number(x) for x in p["uvDepth"]) and 0 < p["uvDepth"][0] < 1 and
-            0 < p["uvDepth"][1] < 1 and p["uvDepth"][2] > 0 for p in corners), "Actor enclosing bound outside original frame")
+    if not calf_frame:
+        corners = camera.get("projectedBoundCorners")
+        require(type(corners) is list and len(corners) == 8 and all(p.get("projected") is True and
+                type(p.get("uvDepth")) is list and len(p["uvDepth"]) == 3 and
+                all(number(x) for x in p["uvDepth"]) and 0 < p["uvDepth"][0] < 1 and
+                0 < p["uvDepth"][1] < 1 and p["uvDepth"][2] > 0 for p in corners),
+                "Actor enclosing bound outside original frame")
     for key in ("position", "angles"):
         require(type(native["actor"].get(key)) is list and len(native["actor"][key]) == 3 and
                 all(number(x) for x in native["actor"][key]), "Missing native player location or angles")
@@ -276,16 +278,18 @@ def keyed(row, player, incarnation, name):
     return result["morph"]["value"]
 
 
-def compare(series, config, native, *, root=Path.cwd(), stock=None, idle_pair=False):
+def compare(series, config, native, *, root=Path.cwd(), stock=None, idle_pair=False, calf_frame=False):
     """Validate pinned artifacts and project recorded conditions through real C++."""
+    require(not calf_frame or idle_pair and series["family"] == "bhunp",
+            "Calf framing belongs to the reviewed BHUNP idle comparison")
     try:
         return _compare(series, config, native, root=Path(root), stock=stock or stock_config(ROOT / "src/main/resources"),
-                        expected_stages=IDLE_STAGES if idle_pair else STAGES)
+                        expected_stages=IDLE_STAGES if idle_pair else STAGES, calf_frame=calf_frame)
     except (KeyError, TypeError, IndexError, zlib.error) as error:
         raise ValueError("Incomplete or malformed photo-series evidence: " + str(error)) from error
 
 
-def _compare(series, config, native, *, root, stock, expected_stages):
+def _compare(series, config, native, *, root, stock, expected_stages, calf_frame):
     require(type(series.get("schemaVersion")) is int and series["schemaVersion"] == 1 and series["player"]["reference"] == "0x00000014" and
             re.fullmatch(r"0x[0-9A-F]{8}", series["player"]["base"]) and series["player"]["base"] != "0x00000000",
             "One exact existing player is required")
@@ -347,7 +351,7 @@ def _compare(series, config, native, *, root, stock, expected_stages):
                 metadata["rendererEvidence"].get("renderFrame") == ready["renderFrame"] and
                 metadata["rendererEvidence"].get("readySequence") == events[0]["seq"] and
                 metadata["rendererEvidence"].get("savedSequence") == events[1]["seq"], "Renderer frame/HUD/image binding differs")
-        a, b = (measurement(metadata[k], player, family) for k in ("before", "after"))
+        a, b = (measurement(metadata[k], player, family, calf_frame=calf_frame) for k in ("before", "after"))
         require(all(o["nativePhotography"]["process"].get("identityAvailable") is True and
                     o["nativePhotography"]["process"].get("pid") == game["pid"] and
                     o["nativePhotography"]["process"].get("createdFileTime100ns") == game["birth"] for o in (a, b)),

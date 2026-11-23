@@ -7,7 +7,10 @@ from pathlib import Path, PureWindowsPath
 import subprocess
 from zipfile import ZipFile
 
-from build_bhunp_idle_photo_steps import CALF_BONES, CELL, CELL_FORM, FAMILY, MORPHS, OUTFIT_EDITOR_ID, PHOTO_IDS, WAIT_IDS, build
+from bhunp_photo_archive_evidence import ARCHIVE_SHA as STRICT_ARCHIVE_SHA, REVISION as STRICT_REVISION, verify as verify_photo
+from build_bhunp_idle_photo_steps import (
+    CALF_BONES, CELL, CELL_FORM, FAMILY, MORPHS, OUTFIT_EDITOR_ID, PHOTO_IDS, WAIT_IDS, build, verify_photo_budget,
+)
 from build_checkpoint_steps import PLAYER
 from collect_actor_scope_attempt import verify_staged_resources
 from compare_live_meal import require, stationary_scenes
@@ -21,7 +24,7 @@ from swim_idle_wait_evidence import TOLERANCE_GAME_HOURS, verify_wait
 
 
 PRODUCERS = {"907f4f0fdbbc9019a5f2e47b3c22b7ee97a2c3593968568e531aa39b8ae5ea77":
-             "2bf8edceb0c30517bbc6e4a1fbda899197c0d8ad"}
+             "2bf8edceb0c30517bbc6e4a1fbda899197c0d8ad", STRICT_ARCHIVE_SHA: STRICT_REVISION}
 POSE = {"bones": sorted(REQUIRED_BONES | CALF_BONES), "translationTolerance": .5,
         "rotationTolerance": .01, "scaleTolerance": .005}
 
@@ -92,12 +95,22 @@ def collect(options):
     archive = pin(options.executor_archive)
     checksum = archive["sha256"]
     require(checksum in PRODUCERS, "Expect the reviewed Autotest photo producer archive")
+    strict = checksum == STRICT_ARCHIVE_SHA
     state = json.loads(original(run / "state.json"))
     scenario = json.loads(original(run / "scenario.json"))
+    calf = strict and same(scenario, build(scenario["fixture"], "calf"))
     require(pins[run / "scenario.json"] == state["scenarioHash"] and same(state["scenario"], scenario)
-            and same(scenario, build(scenario["fixture"])) and state["gameEdition"] == "se"
+            and (calf or same(scenario, build(scenario["fixture"]))) and state["gameEdition"] == "se"
             and state.get("ownedWorldGeneration") == 1 and not state.get("ownedLoadHistory"),
             "Attempt differs from the exact same-world BHUNP idle photo scenario")
+    if strict:
+        runtime_config = state["configuration"]
+        verify_photo_budget(runtime_config)
+        photo_config = runtime_config["photography"]
+        policy = photo_config.get("seReadback", {})
+        require(photo_config.get("captureProvider") == "openshaders" and same(policy.get("pose"), POSE)
+                and (not calf or policy.get("regionProjection") == "bone-segment-aabb/1"),
+                "Expected the reviewed strict renderer and calibrated BHUNP pose policy")
     with ZipFile(options.executor_archive) as vendor:
         sources = {Path(name).name: sha256(vendor.read(name)).hexdigest() for name in vendor.namelist()
                    if name.startswith("skyrim_autotest/") and name.count("/") == 1
@@ -206,12 +219,20 @@ def collect(options):
     decoded = json.loads(subprocess.run([inspector["path"], str(options.skse.resolve()), "--player-replay"],
                                         check=True, capture_output=True, timeout=20).stdout)
     timing = replay_elapsed(stages, decoded, waits, bounds, config, [native["path"]])
+    official = None
+    if strict:
+        official = verify_photo(run, original(options.executor_archive), {
+            "state": state, "scenario_sha": pins[run / "scenario.json"], "journal_sha": pins[run / "steps.jsonl"],
+            "captures": stages, "framing": "calf" if calf else "full-body", "observations": observations,
+            "scopes": scopes, "contexts": contexts, "original": original,
+        })
     photo = compare({"schemaVersion": 1, "family": FAMILY, "player": PLAYER, "native": native,
                      "producer": {"archive": archive, "revision": PRODUCERS[checksum]},
-                     "posePolicy": POSE, "captures": stages}, config, [native["path"]], idle_pair=True)
+                     "posePolicy": POSE, "captures": stages}, config, [native["path"]], idle_pair=True, calf_frame=calf)
     require(all(digest(path) == expected for path, expected in pins.items()), "Original photograph input changed")
     return {"runId": state["id"], "fixture": fixture, "initialLifecycleLines": lifecycle, "outfit": keeper,
             "appearanceEvidence": photo, "passiveReplay": timing,
+            **({"officialPhotoArchive": official} if strict else {}),
             "visualAssessmentPending": True, "mo2AssetWinnersPending": True,
             "inputs": {str(path): checksum for path, checksum in pins.items()}}
 

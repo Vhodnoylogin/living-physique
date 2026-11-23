@@ -11,7 +11,7 @@ import unittest
 
 from build_survival_fixture_acquisition import build
 from collect_survival_fixture_acquisition import verify_band, verify_guarded_read, verify_transition
-from inventory_movie_evidence import RESTART_ARCHIVE_SHA
+from inventory_movie_evidence import PHOTO_ARCHIVE_SHA, RESTART_ARCHIVE_SHA
 from scenario_receipts import canonical
 from test_compare_survival_capture import case
 
@@ -134,8 +134,15 @@ class SurvivalFixtureAcquisitionTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("LP_SURVIVAL_FIXTURE_EXECUTOR"), "set the exact 995a080 portable archive")
     def test_reviewed_executor_emits_the_guarded_readback_consumed_by_lp(self):
-        archive = Path(os.environ["LP_SURVIVAL_FIXTURE_EXECUTOR"]).resolve()
-        self.assertEqual(sha256(archive.read_bytes()).hexdigest(), RESTART_ARCHIVE_SHA)
+        self.check_guarded_readback("LP_SURVIVAL_FIXTURE_EXECUTOR", RESTART_ARCHIVE_SHA)
+
+    @unittest.skipUnless(os.environ.get("LP_SURVIVAL_FIXTURE_PHOTO_EXECUTOR"), "set the exact 1939278 portable archive")
+    def test_photo_archive_executor_emits_the_guarded_readback_consumed_by_lp(self):
+        self.check_guarded_readback("LP_SURVIVAL_FIXTURE_PHOTO_EXECUTOR", PHOTO_ARCHIVE_SHA)
+
+    def check_guarded_readback(self, variable, archive_sha):
+        archive = Path(os.environ[variable]).resolve()
+        self.assertEqual(sha256(archive.read_bytes()).hexdigest(), archive_sha)
         raw = player(74)
         state = {"game": {"pid": 88, "birth": 4096}, "port": 10151}
         context = {"receiptId": "2" * 32, "section": "steps", "index": 2, "requestAttempt": 1}

@@ -25,6 +25,11 @@ PHOTO_GROUP = "lp-bhunp-idle-side"
 PHOTO_IDS = {stage: f"{PHOTO_GROUP}-{stage}" for stage in IDLE_STAGES}
 RESTED_SOLEUS_MAXIMUM = -.10
 CALF_BONES = {"NPC L Calf [LClf]", "NPC R Calf [RClf]"}
+CALF_REGION = {
+    "bones": ["NPC L Calf [LClf]", "NPC L Foot [Lft ]"], "paddingGameUnits": 7,
+    "distanceGameUnits": 60, "imageWidthPixels": 1920, "imageHeightPixels": 1080,
+    "minimumAnchorSpanPixels": 400, "maximumAnchorDriftPixels": .5,
+}
 OUTFIT_INSPECT_ARGS = {"kind": "inventory", "formId": PLAYER["reference"], "formType": "Armor", "limit": 100}
 
 
@@ -56,7 +61,8 @@ def morph(stage, bracket, name):
                 [*checks, ("morph.value", *rule)], timeout=25, poll=True)
 
 
-def capture(stage):
+def capture(stage, framing):
+    region = {"region": deepcopy(CALF_REGION)} if framing == "calf" else {}
     return [
         scene(f"{stage}-scene-before"),
         step(f"{stage}-equipped", "inspect", dict(OUTFIT_INSPECT_ARGS),
@@ -66,10 +72,12 @@ def capture(stage):
             equals({"actor.reference": PLAYER["reference"], "actor.base": PLAYER["base"], "actor.loaded3D": True,
                     "actor.sex": "female", "actor.weight": 100})),
         perform(f"{stage}-frame", {"action": "frame_fixture_actor", "actor": deepcopy(PLAYER), "framing": {
-            "targetRegion": "full-body", "azimuthDegrees": 90, "azimuthBasis": "actor-front-clockwise",
+            "targetRegion": "bone-segment" if region else "full-body", "azimuthDegrees": 90,
+            "azimuthBasis": "actor-front-clockwise",
             "elevationDegrees": 0, "rollDegrees": 0, "comparisonGroup": PHOTO_GROUP,
             "framingPolicy": "fixed-camera-per-comparison-group", "includeWholeTarget": True,
-            "marginFraction": .1, "background": "existing-cell", "hud": "hidden"}}, {"camera.framing.completed": True}),
+            "marginFraction": .1, "background": "existing-cell", "hud": "hidden", **region}},
+            {"camera.framing.completed": True}),
         lp(stage, "before"),
         *(morph(stage, "before", name) for name in MORPHS),
         perform(f"{stage}-original", {"action": "capture_fixture_photo", "actor": deepcopy(PLAYER),
@@ -88,7 +96,8 @@ def capture(stage):
     ]
 
 
-def build(fixture):
+def build(fixture, framing="full-body"):
+    require(framing in ("full-body", "calf"), "Expected full-body or calibrated calf framing")
     require(type(fixture) is dict and set(fixture) == {"saveStem", "essSha256", "skseSha256"}
             and all(type(value) is str for value in fixture.values())
             and re.fullmatch(r"[A-Za-z0-9_-]{1,120}", fixture["saveStem"])
@@ -96,16 +105,26 @@ def build(fixture):
             "Pin the original BHUNP QASmoke ESS/SKSE fixture")
     return {"schemaVersion": 1, "name": "LP weight-100 BHUNP neutral and fourteen-day idle side photographs",
             "cell": CELL, "fixture": dict(fixture),
-            "steps": [*capture("neutral"), *(wait(action_id) for action_id in WAIT_IDS), *capture("rested")]}
+            "steps": [*capture("neutral", framing), *(wait(action_id) for action_id in WAIT_IDS),
+                      *capture("rested", framing)]}
+
+
+def verify_photo_budget(config):
+    maximum = config.get("photography", {}).get("maximumPhotos")
+    require(type(maximum) is int and 2 <= maximum <= 32, "Configure two available photograph slots")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, required=True, help="JSON descriptor for the owned QASmoke ESS/SKSE")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--framing", choices=("full-body", "calf"), default="full-body")
+    parser.add_argument("--config", type=Path, help="Check the configuration can reserve both photographs")
     args = parser.parse_args()
+    if args.config:
+        verify_photo_budget(json.loads(args.config.read_bytes()))
     with args.output.open("x", encoding="utf-8") as output:
-        json.dump(build(json.loads(args.fixture.read_bytes())), output, indent=2, allow_nan=False)
+        json.dump(build(json.loads(args.fixture.read_bytes()), args.framing), output, indent=2, allow_nan=False)
         output.write("\n")
 
 
