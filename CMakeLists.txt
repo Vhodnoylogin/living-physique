@@ -203,12 +203,8 @@ if(LP_BUILD_PLUGIN)
     endif()
 
     get_filename_component(skee_include "${LP_SKEE_HEADER}" DIRECTORY)
-    set(lp_entry_sources src/main/cpp/Plugin.cpp src/main/cpp/Runtime.cpp)
-    if(LP_REPRODUCIBLE_RELEASE)
-        # Prefer Runtime.obj's stable MSVC formatter instantiation at link time.
-        list(REVERSE lp_entry_sources)
-    endif()
-    add_library(LivingPhysique SHARED ${lp_entry_sources} src/main/cpp/Skee.cpp)
+    # Keep Plugin.obj first so MSVC links its stable formatter instantiation.
+    add_library(LivingPhysique SHARED src/main/cpp/Plugin.cpp src/main/cpp/Runtime.cpp src/main/cpp/Skee.cpp)
     target_include_directories(LivingPhysique PRIVATE "${skee_include}")
     target_link_libraries(LivingPhysique PRIVATE living-physique-deferred CommonLibSSE::CommonLibSSE)
     target_precompile_headers(LivingPhysique PRIVATE <RE/Skyrim.h> <SKSE/SKSE.h>)
