@@ -151,6 +151,17 @@ class PlayerPhotoSeriesTests(unittest.TestCase):
         self.assertFalse(result["activityDeliveryProven"])
         self.assertEqual([x["stage"] for x in result["checkpoints"]], list(photo.STAGES))
 
+    def test_explicit_idle_pair_reuses_pose_projection_and_original_checks(self):
+        self.series = self.fixture("bhunp")
+        self.series["captures"].pop(1)
+        with self.assertRaisesRegex(ValueError, "neutral, trained, rested"):
+            self.compare()
+        native = [str((self.root / self.series["native"]["path"]).resolve())]
+        with patch.object(photo, "exchange", side_effect=self.oracle):
+            report = photo.compare(self.series, self.config, native, root=self.root, stock=self.stock, idle_pair=True)
+        self.assertEqual([entry["stage"] for entry in report["checkpoints"]], list(photo.IDLE_STAGES))
+        self.assertFalse(report["photographsAccepted"])
+
     def test_four_families_use_the_real_stock_witness_selection(self):
         for family in photo.WITNESSES:
             with self.subTest(family=family):

@@ -55,6 +55,7 @@ from stock_pacing import ROOT, exchange, read
 METADATA_BASIS = "96f305bcff3740da8718ba8e46e2db82b00d6fd3"
 KEY = "LivingPhysique.Morphs"
 STAGES = ("neutral", "trained", "rested")
+IDLE_STAGES = ("neutral", "rested")
 MAX_DAY = math.nextafter(float(2**63), 0.)
 MAX_PIXELS = 16_777_216
 REQUIRED_BONES = {"NPC Pelvis [Pelv]", "NPC Spine2 [Spn2]", "NPC Head [Head]",
@@ -275,15 +276,16 @@ def keyed(row, player, incarnation, name):
     return result["morph"]["value"]
 
 
-def compare(series, config, native, *, root=Path.cwd(), stock=None):
+def compare(series, config, native, *, root=Path.cwd(), stock=None, idle_pair=False):
     """Validate pinned artifacts and project recorded conditions through real C++."""
     try:
-        return _compare(series, config, native, root=Path(root), stock=stock or stock_config(ROOT / "src/main/resources"))
+        return _compare(series, config, native, root=Path(root), stock=stock or stock_config(ROOT / "src/main/resources"),
+                        expected_stages=IDLE_STAGES if idle_pair else STAGES)
     except (KeyError, TypeError, IndexError, zlib.error) as error:
         raise ValueError("Incomplete or malformed photo-series evidence: " + str(error)) from error
 
 
-def _compare(series, config, native, *, root, stock):
+def _compare(series, config, native, *, root, stock, expected_stages):
     require(type(series.get("schemaVersion")) is int and series["schemaVersion"] == 1 and series["player"]["reference"] == "0x00000014" and
             re.fullmatch(r"0x[0-9A-F]{8}", series["player"]["base"]) and series["player"]["base"] != "0x00000000",
             "One exact existing player is required")
@@ -295,8 +297,8 @@ def _compare(series, config, native, *, root, stock):
                 (("translationTolerance", 1.), ("rotationTolerance", .02), ("scaleTolerance", .01))),
             "Explicit named pose policy within reviewed tolerances required")
     captures = series["captures"]
-    require(type(captures) is list and [c.get("stage") for c in captures] == list(STAGES),
-            "Expected chronological neutral, trained, rested stages")
+    require(type(captures) is list and [c.get("stage") for c in captures] == list(expected_stages),
+            "Expected chronological " + ", ".join(expected_stages) + " stages")
     inputs = {}
     native_path, _ = pinned(series["native"], root, inputs)
     require(Path(native[0]).resolve() == native_path and len(native) == 1, "Native command differs from the declared executable pin")

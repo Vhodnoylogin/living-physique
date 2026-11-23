@@ -127,6 +127,10 @@ The [SE ground movement and idle subject](docs/player-dry-motion-checkpoints.md)
 defines the short ordinary-input route, owned co-save, three waits and keyed
 leg morph evidence for stock HIMBO.
 
+The [BHUNP idle photo subject](docs/player-bhunp-idle-photo-checkpoints.md)
+binds two same-player originals to fourteen ordinary waits, a neutral co-save
+and the native passive model.
+
 No test order, profile installation or launch is performed by these sources.
 When requested, prepare a Skyrim-Polygon order with exact DLL/PEX/config hashes,
 runtime/SKSE/Address Library/RaceMenu/body/TRI and equipped-outfit identities.
