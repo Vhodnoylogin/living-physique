@@ -20,7 +20,7 @@ from compare_survival_swim import checkpoint as survival_checkpoint
 from compare_swimming_capture import continuous_scene_days
 from scenario_receipts import accepted_response, canonical
 from swim_fenced_hold import RECEIPT_REVISION
-from swim_morph_storage import STORAGE_READS, WITNESSES, verify_storage
+from swim_morph_storage import EXERCISE_FAT_MORPH, STORAGE_READS, WITNESSES, verify_storage
 from swim_save_evidence import LEGACY_SAVE_BASIS as SAVE_BASIS, verify_owned_save
 
 
@@ -29,6 +29,7 @@ ORDER = ("outerBefore", "sceneBefore", "beforePlayer", "beforeSave", "sceneSwimS
          "sceneSwimEnd", "afterSave", "afterPlayer", "sceneAfter", "outerAfter")
 PLAYER_ARGS = {"kind": "living_physique_actor", "actorFormId": "0x00000014", "readSurvivalGlobals": False}
 PLAYER_KINDS = ("living_physique_actor", "living_physique_actor_v1")
+SWIM_RESOURCE_PATHS = ("settings.json", "profiles/3ba.json", "profiles/bhunp.json", "profiles/cbbe.json", "profiles/himbo.json")
 
 
 def verify_inspect_admission(state, game, generation, modules):
@@ -81,8 +82,8 @@ def collect(manifest_path):
     inputs = {str(manifest_path): sha256(data).hexdigest()}
     paths = {}
 
-    def pinned(label, structured=True, limit=32*1024*1024):
-        pin = spec[label]
+    def pinned(label, structured=True, limit=32*1024*1024, *, entries=None):
+        pin = (spec if entries is None else entries)[label]
         require(type(pin) is dict and type(pin.get("path")) is str and type(pin.get("sha256")) is str and
                 re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]), "Missing exact attempt input pin: " + label)
         path = (root/pin["path"]).resolve()
@@ -134,6 +135,19 @@ def collect(manifest_path):
                    "livingphysiquereadbackse.dll": pinned("lpReaderDll", False)}
         require(digest(host) == host_spec["sha256"], "Changed original DevBench pin")
         admission = verify_inspect_admission(state, movement["game"], movement["worldGeneration"], modules)
+    exercise_fat = "exerciseFatWitness" in scenario
+    if exercise_fat:
+        require(modern and series and scenario["exerciseFatWitness"] == EXERCISE_FAT_MORPH,
+                "Exercise fat storage needs the original reviewed HIMBO swim series")
+        resource_entries = spec["swimResources"]
+        require(type(resource_entries) is dict and set(resource_entries) == set(SWIM_RESOURCE_PATHS),
+                "Exercise fat storage needs the exact staged settings and profile files")
+        resource_pins = {}
+        for name in SWIM_RESOURCE_PATHS:
+            path = pinned(name, False, 4*1024*1024, entries=resource_entries)
+            resource_pins[name] = inputs[str(path)]
+        from collect_actor_scope_attempt import verify_staged_resources
+        verify_staged_resources(state, resource_pins)
 
     def retain(index, row):
         retained[index] = {"line": index, "originalLine": lines[index-1], "row": row}
@@ -169,6 +183,18 @@ def collect(manifest_path):
         response, context = load_accepted(index)
         require(same(response, result), "Original scenario receipt response differs from the chosen checkpoint")
         return context
+
+    def storage_step(index, label, name):
+        step = scenario["steps"][index]
+        require(step["name"] == label and step["tool"] == "platform" and bool(step.get("assert")),
+                "Unexpected declared RaceMenu storage step")
+        start, end = phase(step)
+        result, context = load_accepted(index)
+        phase_rows = [(line, row) for line, row in journal if start < line < end]
+        line, row = verify_storage(phase_rows, context, step["args"], result, name, movement["actor"]["runtimeHandle"])
+        positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": line, "phaseEnd": end}
+        retain(line, row)
+        return row
 
     physical_rows = movement["originalJournalRows"]
     hold_positions = movement["checkpointPositions"]["workouts"] if series else [movement["checkpointPositions"]["workout"]]
@@ -255,6 +281,16 @@ def collect(manifest_path):
         positions[label] = {"stepIndex": index, "phaseLine": start, "resultLine": line, "phaseEnd": end}
 
     order = (*ORDER[:5], *hold_names, *ORDER[6:])
+    if exercise_fat:
+        fat_rows = {}
+        for tag, label, neighbor in (("before", "beforeFat", "beforePlayer"), ("after", "afterFat", "afterSave")):
+            index = positions[neighbor]["stepIndex"] + 1
+            fat_rows[tag] = storage_step(index, label, EXERCISE_FAT_MORPH)
+            pivot = order.index(neighbor) + 1
+            order = (*order[:pivot], label, *order[pivot:])
+        require(same(fat_rows["before"]["result"]["incarnation"], fat_rows["after"]["result"]["incarnation"]) and
+                same(fat_rows["before"]["result"]["actor"]["weight"], fat_rows["after"]["result"]["actor"]["weight"]),
+                "Fat storage reads crossed the original player incarnation or body weight")
     indices = [positions[label]["stepIndex"] for label in order]
     require(indices == sorted(set(indices)), "LP cache/save/calendar steps do not bracket the workout in the required order")
     if modern:
@@ -314,7 +350,7 @@ def collect(manifest_path):
         native_saves.add(native_requests[0][0])
         capture[key].update(ess=str(pair[0]), skse=str(pair[1]))
     if modern:
-        reject_extra_actions(interval, hold_edges, native_saves)
+        reject_extra_actions(interval, hold_edges, native_saves, storage_reads=exercise_fat)
     if series and any(step["name"].startswith("applied-") for step in scenario["steps"]):
         # The subject's ordinary writes are read after the observation bracket.
         # Any intervening reload or setter invalidates the storage evidence.
@@ -323,24 +359,25 @@ def collect(manifest_path):
         previous_line = positions["outerAfter"]["resultLine"]
         for index, name in enumerate(WITNESSES, first):
             require(index < len(scenario["steps"]), "Missing complete RaceMenu storage read sequence")
-            step = scenario["steps"][index]
-            require(step["name"] == "applied-" + name and step["tool"] == "platform" and bool(step.get("assert")),
-                    "Unexpected step in the post-swim RaceMenu storage sequence")
-            start, end = phase(step)
-            require(previous_line < start, "RaceMenu storage read escaped its scenario phase")
-            result, context = load_accepted(index)
-            phase_rows = [(line, row) for line, row in journal if start < line < end]
-            line, row = verify_storage(phase_rows, context, step["args"], result, name,
-                                       movement["actor"]["runtimeHandle"])
+            label = "applied-" + name
+            row = storage_step(index, label, name)
+            span = positions[label]
+            require(previous_line < span["phaseLine"], "RaceMenu storage read escaped its scenario phase")
+            line = span["resultLine"]
             reject_extra_actions([(n, item) for n, item in journal if previous_line < n <= line], set(), set(),
                                  storage_reads=True)
-            retain(line, row)
             storage_rows[name] = row
-            positions[step["name"]] = {"stepIndex": index, "phaseLine": start, "resultLine": line, "phaseEnd": end}
             previous_line = line
         require(len({canonical(row["result"]["incarnation"]) for row in storage_rows.values()}) == 1,
                 "Post-swim storage reads crossed a native player load")
         capture["appliedMorphStorage"] = storage_rows
+    if exercise_fat:
+        require("appliedMorphStorage" in capture and
+                all(same(row["result"]["incarnation"], fat_rows["after"]["result"]["incarnation"])
+                    for row in capture["appliedMorphStorage"].values()),
+                "Fat and muscle storage reads require the same original player incarnation")
+        capture.update(exerciseFatWitness=EXERCISE_FAT_MORPH, fatMorphStorage=fat_rows,
+                       swimResourceSha256=resource_pins)
     require(tags[0] != tags[1] and all(not paths["before"+ext].samefile(paths["after"+ext]) for ext in ("Ess", "Skse")),
             "Before and after must be distinct owned save tags and file pairs")
     require(all(digest(Path(path)) == expected for path, expected in inputs.items()), "An original changed during attempt collection")

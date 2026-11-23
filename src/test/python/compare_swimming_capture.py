@@ -8,11 +8,12 @@ import subprocess
 
 from compare_live_meal import number, require
 from compare_observed_activity import checkpoint, saved_player
+from compare_player_activity_capture import observed_keyed_value
 from compare_save_checkpoint import check_snapshot, digest, verify_pair
 import compare_survival_swim as survival
 from live_modes.projection_oracle import REGIONS, projection_state
 from scenario_receipts import canonical
-from swim_morph_storage import compare_storage
+from swim_morph_storage import EXERCISE_FAT_MORPH, FLOAT_TOLERANCE, anchor_identity, compare_storage
 from stock_pacing import exchange, read
 
 
@@ -83,10 +84,94 @@ def positive_reserve_comparison(reserves, conditions, seed, native, common, epsi
                      "to the configured write threshold, not proof of applied RaceMenu storage, visible fat loss or a rendered mesh."}
 
 
+def validate_exercise_fat_profile(common):
+    config = common["config"]
+    require(common["profile"] == config["settings"]["maleProfile"] == "himbo",
+            "The exercise fat witness requires the stock HIMBO belly projection")
+    profile, = (row for row in config["profiles"] if row["id"] == "himbo")
+    morph = EXERCISE_FAT_MORPH
+    matrices = profile["matrices"]
+    nutrition = matrices["nutrition"]
+    require(profile["schema"] == 2 and nutrition["response"] == "signedSmoothstep" and
+            [row for row in nutrition["rows"] if row["output"] == morph] == [{"output": morph, "above": {"reserve": .9}}] and
+            all(row["output"] != morph for row in matrices["athletic"]["rows"]) and
+            [row for row in profile["outputs"] if row["name"] == morph] == [{"name": morph, "minimum": 0., "maximum": .9}],
+            "The exercise fat witness requires an unchanged monotone nutrition-only HIMBO belly target")
+
+
+def exercise_fat_comparison(rows, reserves, passive_save, passive_cache, cost, live, native, common, sample):
+    """Relate independent keyed reads to elapsed-clock and activity-only reserve evidence."""
+    validate_exercise_fat_profile(common)
+    require(set(rows) == {"before", "after"} and
+            all(number(value, math.nextafter(0., math.inf), math.nextafter(1., 0.))
+                for value in (*reserves, *passive_save, *passive_cache)), "Fat storage needs two keyed reads with positive unsaturated reserves")
+    before_cache, before_save, after_save, after_cache = reserves
+    require(before_cache + survival.TOLERANCE >= before_save and before_save + survival.TOLERANCE >= after_save and
+            after_save + survival.TOLERANCE >= after_cache,
+            "Exercise-only reserve must remain non-increasing across the keyed storage brackets")
+    # All activity occurred before both observations, so both reserve windows
+    # constrain the same expenditure. Include the native full-source maximum.
+    lower = max(0., passive_save[0] - after_save, passive_cache[0] - after_cache)
+    upper = min(cost, max(0., passive_save[1] - after_save), max(0., passive_cache[1] - after_cache))
+    require(lower <= upper + survival.TOLERANCE,
+            "Observed reserve differs from the possible activity and elapsed-time costs")
+    # A near-boundary floating-point residual can invert otherwise equal bounds.
+    cost_bounds = [min(lower, upper), upper]
+    numeric = cost_bounds[0] > survival.TOLERANCE
+
+    morph = EXERCISE_FAT_MORPH
+    stored = {name: observed_keyed_value(row, morph) for name, row in rows.items()}
+    anchors, weights = [], []
+    for row in (rows["before"], rows["after"]):
+        result = row["result"]
+        actor, incarnation = result["actor"], result.get("incarnation", {})
+        handle = incarnation.get("runtimeHandle")
+        require(actor.get("sex") == "male" and number(actor.get("weight"), 0, 100) and type(handle) is int and handle > 0 and
+                canonical(anchor_identity(result.get("providerObservation", {}), handle)) == canonical(incarnation) and
+                number(row.get("at"), 0, MAX_DAY), "Exercise fat storage needs original loaded male player anchors")
+        anchors.append(incarnation)
+        weights.append(actor["weight"])
+    require(canonical(anchors[0]) == canonical(anchors[1]) and weights[0] == weights[1] and rows["before"]["at"] < rows["after"]["at"],
+            "Exercise fat storage crossed a different native player, weight or sample order")
+
+    # Only reserve varies. The stock target is independent of the six fixed final
+    # conditions and monotone throughout this unsaturated interval.
+    conditions = [live["regions"][region]["condition"] for region in REGIONS]
+    values = exchange(native, [{**common, "op": "evaluate", "survival": sample,
+                                "state": projection_state(live["state"], conditions, value)} for value in (*reserves, *passive_cache)])
+    targets = [row["morphs"][morph] for row in values]
+    before_limits, after_limits = sorted(targets[:2]), sorted(targets[2:4])
+    passive_targets = targets[4:]
+    epsilon = common["config"]["settings"]["morphEpsilon"]
+    deadband = epsilon + FLOAT_TOLERANCE
+    for label, bounds in (("before", before_limits), ("after", after_limits)):
+        require(bounds[0] - deadband <= stored[label] <= bounds[1] + deadband,
+                f"{label} keyed fat value lies outside the native clock bracket and ordinary deadband")
+    # Compare against the latest cache clock, which allows the greatest passive
+    # loss. This makes the bound conservative for every earlier read in its bracket.
+    measured_drop = stored["before"] - stored["after"]
+    after_upper = stored["after"] + deadband
+    causal = numeric and measured_drop > FLOAT_TOLERANCE and after_upper < passive_targets[0]
+    return {"morph": morph, "storedBefore": stored["before"], "storedAfter": stored["after"],
+            "storedDifference": -measured_drop, "expectedBeforeTargetBounds": before_limits,
+            "expectedAfterTargetBounds": after_limits, "afterStoredUpperWithDeadband": after_upper,
+            "passiveOnlyReserveBoundsAtSaveClock": passive_save, "passiveOnlyReserveBoundsAtFinalClock": passive_cache,
+            "passiveOnlyTargetBoundsAtFinalClock": passive_targets,
+            "exerciseReserveCostBounds": cost_bounds, "nativeFullExerciseCost": cost,
+            "exerciseReserveDistinguishedFromPassive": numeric, "keyedMorphDistinguishedFromPassive": causal,
+            "status": "exercise-keyed-change-distinguished" if causal else "exercise-keyed-change-inconclusive",
+            "scope": "Original keyed RaceMenu values within the owned clock brackets. The passive-only final-clock bounds "
+                     "allow every eligible Survival hunger history. A rendered mesh requires separate evidence."}
+
+
 def compare(capture, before_file, after_file, native, config, profile, *, positive_reserve=False):
     mode = config["settings"]["nutrition"]["mode"]
     require(mode in {"standalone", "survival"} and capture.get("nutritionMode", "standalone") == mode,
             "Swimming comparison needs the captured standalone or Survival configuration")
+    exercise_fat = "exerciseFatWitness" in capture
+    if exercise_fat:
+        require(capture["exerciseFatWitness"] == EXERCISE_FAT_MORPH and "fatMorphStorage" in capture,
+                "Expected the two keyed readings for the authored exercise fat witness")
     check = survival.checkpoint if mode == "survival" else checkpoint
     first, last = (check(capture[key]["player"], key) for key in ("before", "after"))
     require(capture["before"]["player"]["session"] == capture["after"]["player"]["session"] and
@@ -132,7 +217,7 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
     if mode == "survival":
         native_origin, expected, live, reserve_evidence = survival.replay(
             native, common, first, origin, start_day, seconds, active, end_checkpoint, last, globals_samples,
-            positive_reserve=positive_reserve)
+            positive_reserve=positive_reserve or exercise_fat, require_distinguished=not exercise_fat)
     else:
         initial, native_origin = exchange(native, [{**common, "op": "initial", "day": first["day"]},
                                                   {**common, "op": "evaluate", "state": origin}])
@@ -171,7 +256,7 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
         result["minimumRequiredAdmittedSeconds"] = capture["minimumRequiredAdmittedSeconds"]
     if "appliedMorphStorage" in capture:
         result["observedRaceMenuStorage"] = compare_storage(capture["appliedMorphStorage"], live["morphs"], epsilon, sign=1)
-    if positive_reserve and mode == "standalone":
+    if (positive_reserve or exercise_fat) and mode == "standalone":
         nutrition = config["settings"]["nutrition"]
         expected_cost = workout["effects"]["nutrition"]["energyPortions"] / (
             nutrition["basalPerDay"] * nutrition["reserveDays"])
@@ -180,7 +265,39 @@ def compare(capture, before_file, after_file, native, config, profile, *, positi
             "afterPassivePrefix": native_origin["nutrition"]["reserve"],
             "passiveOnly": passive["nutrition"]["reserve"], "afterSave": end["reserve"], "afterCache": last["reserve"]},
             end_checkpoint["conditions"], expected["state"], native, common, epsilon, expected_cost)
+    if exercise_fat:
+        require(end["day"] <= last["day"], "Final fat-witness cache predates the owned after-swim save")
+        if mode == "standalone":
+            quiet, = exchange(native, [{**common, "op": "advance", "state": origin, "day": last["day"]}])
+            save_limits = [passive["nutrition"]["reserve"]] * 2
+            cache_limits = [quiet["nutrition"]["reserve"]] * 2
+            sample = {"available": False, "enabled": False, "modeKnown": True, "hunger": 0., "wellFedThreshold": .08}
+            cost = result["positiveReserveComparison"]["nativeExerciseReserveCost"]
+        else:
+            save_limits = reserve_evidence["afterSave"]["passiveOnlyReserveBounds"]
+            cache_limits = reserve_evidence["afterCache"]["passiveOnlyReserveBounds"]
+            _, observed = globals_samples
+            sample = survival.sample(observed["hunger"], observed["wellFedThreshold"])
+            cost = reserve_evidence["nativeFullyActiveExerciseCost"]
+        result["exerciseFatStorageComparison"] = exercise_fat_comparison(capture["fatMorphStorage"],
+            [first["reserve"], start["reserve"], end["reserve"], last["reserve"]], save_limits, cache_limits,
+            cost, live, native, common, sample)
     return result
+
+
+def verify_exercise_fat_inputs(capture, evidence, resources, files, pins):
+    originals = evidence["inputs"]
+    body = {key: value for key, value in capture.items() if key not in {"movement", "collection"}}
+    movement, collection = (capture[key] for key in ("movement", "collection"))
+    require(canonical(body) == canonical(evidence["capture"]) and bool(evidence.get("acceptedStepReceipts")) and
+            collection.get("runId") == evidence["runId"] and canonical(collection.get("inputs")) == canonical(originals) and
+            canonical(movement.get("minimumEligibleSeconds")) == canonical(0) and
+            canonical(movement.get("maximumEligibleSeconds")) == canonical(evidence["movementEvidence"]["maximumEligibleSeconds"]),
+            "Exercise fat capture, movement opportunity or run identity differs from the collected original evidence")
+    staged = capture["swimResourceSha256"]
+    expected = {file.relative_to(resources).as_posix().casefold(): pins[str(file.resolve())] for file in files}
+    require(staged == expected and all(originals.get(str(file.resolve())) == pins[str(file.resolve())] for file in files),
+            "Exercise fat replay requires the exact staged settings and profile paths")
 
 
 def main():
@@ -202,10 +319,12 @@ def main():
     paths = (args.captures, args.native, args.inspector, evidence, *config_files, *pairs["before"], *pairs["after"])
     pins = {str(path.resolve()): digest(path) for path in paths}
     require(pins[str(evidence)] == capture["movement"]["evidenceSha256"], "Movement evidence changed or lacks an exact pin")
-    if "appliedMorphStorage" in capture:
+    if "appliedMorphStorage" in capture or "exerciseFatWitness" in capture:
         originals = read(evidence)
-        require(canonical(originals["capture"].get("appliedMorphStorage")) == canonical(capture["appliedMorphStorage"]) and
+        require(canonical(originals["capture"].get("appliedMorphStorage")) == canonical(capture.get("appliedMorphStorage")) and
                 bool(originals.get("acceptedStepReceipts")), "RaceMenu reads differ from the collected original attempts")
+        if "exerciseFatWitness" in capture:
+            verify_exercise_fat_inputs(capture, originals, args.resources, config_files, pins)
         for path, expected in originals["inputs"].items():
             path = str(Path(path).resolve())
             require(pins.setdefault(path, expected) == expected and digest(Path(path)) == expected,

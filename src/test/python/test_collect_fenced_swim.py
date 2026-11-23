@@ -111,7 +111,8 @@ def make_fenced_series(case, count=2, gap_seconds=30, revision=hold.RECEIPT_REVI
     def save_series():
         case.attempt.save()
         f.spec.pop("workout", None)
-        f.spec["workouts"] = [{**f.pin(f"hold-{number+1}.json", record), "stepIndex": index+number}
+        indices = {step["name"]: index for index, step in enumerate(f.scenario["steps"])}
+        f.spec["workouts"] = [{**f.pin(f"hold-{number+1}.json", record), "stepIndex": indices[steps[number]["name"]]}
                               for number, record in enumerate(records)]
         f.pin("collect.json", f.spec)
         case.attempt.spec["movementManifest"] = {"path": "collect.json", "sha256": sha256((f.root/"collect.json").read_bytes()).hexdigest()}

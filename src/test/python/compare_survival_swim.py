@@ -51,7 +51,8 @@ def within_reserve(value, limits, label):
             f"{label} reserve is outside the native Survival bounds")
 
 
-def replay(native, common, first, origin, start_day, seconds, active, end, last, official_samples, *, positive_reserve):
+def replay(native, common, first, origin, start_day, seconds, active, end, last, official_samples, *, positive_reserve,
+           require_distinguished=True):
     """Compute full/zero deprivation branches and outward bounds, including clamping."""
     before, after = official_samples
     threshold = before["wellFedThreshold"]
@@ -107,9 +108,11 @@ def replay(native, common, first, origin, start_day, seconds, active, end, last,
     if positive_reserve:
         ranges = [first["reserve"], native_origin["nutrition"]["reserve"], end["reserve"], last["reserve"],
                   *(value for item in snapshots for value in item["passiveOnlyReserveBounds"])]
-        require(all(number(value, math.nextafter(0., math.inf), math.nextafter(1., 0.)) for value in ranges) and
-                all(item["expenditureDistinguishedFromPassive"] and item["consistentWithFullyActiveExercise"] for item in snapshots),
-                "Positive Survival reserve did not distinguish the fully active exercise from passive hunger")
+        require(all(number(value, math.nextafter(0., math.inf), math.nextafter(1., 0.)) for value in ranges),
+                "Positive Survival reserve requires every checkpoint and passive bound to remain unsaturated")
+        if require_distinguished:
+            require(all(item["expenditureDistinguishedFromPassive"] and item["consistentWithFullyActiveExercise"] for item in snapshots),
+                    "Positive Survival reserve did not distinguish the fully active exercise from passive hunger")
         seeds = snapshots[0]["passiveOnlyReserveBounds"]
         quiet = exchange(native, [{**common, "op": "evaluate", "survival": endpoints[1], "state":
                                    projection_state(projected[0]["state"], end["conditions"], value)} for value in seeds])

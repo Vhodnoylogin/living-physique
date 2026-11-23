@@ -356,6 +356,30 @@ without requiring one to cross that threshold. These are controlled numerical
 projections, not actual RaceMenu reads or evidence of visible fat loss. Keep
 independent keyed reads and comparable originals for those claims.
 
+### Verify the keyed belly morph after exercise
+
+Pass `--exercise-fat` to build the HIMBO variant with eight 40-second holds
+and a minimum of 300 admitted seconds. Prepare an owned floating save with
+positive, unsaturated reserve from witnessed ordinary food. Keep the food and
+the travel-to-water evidence with the fixture. Check the actual route with a
+short hold before selecting a corridor for the full 40-second holds.
+
+The subject reads `TorsoBellyChub` through the LP-owned RaceMenu key between
+the first cache and save, and between the final save and cache. The collector
+binds both original reads to one native player incarnation and weight, then
+binds the three ordinary muscle writes to the same player. Add
+`swimResources` to the attempt manifest. Its keys are `settings.json` and
+`profiles/3ba.json`, `profiles/bhunp.json`, `profiles/cbbe.json` and
+`profiles/himbo.json`. Each value pins the staged file with `path` and
+`sha256`. Pass that exact resource directory to the native comparator.
+
+The report separately records exercise reserve cost and the observed keyed
+change. The keyed claim needs the post-swim value, with the normal write
+deadband added, to be below the lowest passive-only projection at the final
+clock. In Survival, a broad hunger history can leave that claim inconclusive
+even when the owned reserve and keyed value fell. Keep the outcome as reported.
+The separate game image comparison covers the visible model.
+
 Admitted duration must remain below every regional daily quota. With the stock
 swim coefficients and fresh loads, the strict upper bound is approximately
 357.143 seconds; an interrupted real swim may admit fewer seconds than its

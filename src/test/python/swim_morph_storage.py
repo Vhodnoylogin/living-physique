@@ -7,6 +7,7 @@ from scenario_receipts import canonical
 
 
 WITNESSES = ("ArmsFore", "LegsThigh", "TorsoBackSize")
+EXERCISE_FAT_MORPH = "TorsoBellyChub"
 STORAGE_READS = {("ActorBase", "GetSex"), ("ActorBase", "GetRace"), ("ActorBase", "GetWeight"),
                  ("Actor", "GetRace"), ("NiOverride", "GetBodyMorph")}
 FLOAT_TOLERANCE = 2e-8

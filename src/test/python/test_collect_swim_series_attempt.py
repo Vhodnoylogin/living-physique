@@ -4,10 +4,11 @@ from hashlib import sha256
 import json
 import unittest
 
+from build_swim_series_steps import build
 import collect_swim_attempt as attempt
 from build_checkpoint_steps import PLAYER
 from scenario_receipts import canonical
-from swim_morph_storage import WITNESSES, storage_request
+from swim_morph_storage import EXERCISE_FAT_MORPH, WITNESSES, storage_request
 from swim_save_evidence import CELL_SAVE_BASIS
 import test_collect_fenced_swim as fenced_fixtures
 
@@ -93,6 +94,23 @@ class SwimSeriesAttemptTests(unittest.TestCase):
     def collect(self):
         return attempt.collect(self.root / "attempt.json")
 
+    def test_exercise_fat_builder_opts_into_two_owned_storage_reads(self):
+        source = {"saveStem": "STATIC", "essSha256": "1" * 64, "skseSha256": "2" * 64}
+        for mode in ("standalone", "survival"):
+            with self.subTest(mode=mode):
+                prior = build("SyntheticWater", source, mode, extended=True)
+                plan = build("SyntheticWater", source, mode, exercise_fat=True)
+                self.assertNotIn("exerciseFatWitness", prior)
+                self.assertEqual(plan["exerciseFatWitness"], EXERCISE_FAT_MORPH)
+                self.assertEqual(len(plan["steps"]), len(prior["steps"]) + 2)
+                self.assertEqual(plan["minimumRequiredAdmittedSeconds"], 300)
+                steps = {step["name"]: step for step in plan["steps"]}
+                names = list(steps)
+                for name, earlier, later in (("beforeFat", "beforePlayer", "beforeSave"),
+                                             ("afterFat", "afterSave", "afterPlayer")):
+                    self.assertEqual(names[names.index(name) - 1:names.index(name) + 2], [earlier, name, later])
+                    self.assertEqual(steps[name]["args"], storage_request(EXERCISE_FAT_MORPH))
+
     def test_series_binds_each_hold_to_original_receipt_and_keeps_floor_separate(self):
         report = self.collect()
         self.assertEqual(len(report["acceptedStepReceipts"]), 12)
@@ -166,30 +184,84 @@ class SwimSeriesAttemptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Survival calibration changed"):
             self.collect()
 
-    def add_storage_steps(self):
+    def add_storage_step(self, label, name, value, *, before=None):
         f = self.fixture
+        step = {"name": label, "tool": "platform", "args": storage_request(name), "poll": True,
+                "assert": [{"path": "morph.value", "min": .002}]}
+        anchor = {"ok": True, "sessionId": "synthetic-native-observer", "loadGeneration": 1,
+                  "refs": [{"status": "available", "loaded3D": True, "disabled": False, "deleted": False,
+                            "identity": {"form": PLAYER["reference"], "runtimeHandle": 85, "loadGeneration": 1}}]}
+        result = {"actor": {**PLAYER, "loaded3D": True, "sex": "male", "weight": 50.}, "morph": {"value": value},
+                  "incarnation": {"sessionId": anchor["sessionId"], "loadGeneration": 1, "runtimeHandle": 85},
+                  "providerObservation": anchor}
+        index = next((i for i, row in enumerate(f.scenario["steps"]) if row["name"] == before), len(f.scenario["steps"]))
+        line = next((i for i, row in enumerate(f.journal) if before and row.get("name") == "scenario: " + before),
+                    len(f.journal))
+        f.scenario["steps"].insert(index, step)
+        f.state["checks"].insert(index, {"name": label, "result": "passed", "observation": result})
+        anchor_tool = {"kind": "tool", "tool": "inspect",
+                       "args": {"kind": "world_observer", "refs": [PLAYER["reference"]]}, "result": anchor}
+        f.journal[line:line] = [
+            {"kind": "phase", "name": "scenario: " + label},
+            {**anchor_tool}, {**anchor_tool},
+            {"kind": "tool", "tool": "papyrus", "args": {"action": "call", "script": "NiOverride",
+             "function": "GetBodyMorph", "args": [{"form": PLAYER["reference"]}, name, "LivingPhysique.Morphs"]},
+             "result": {"returned": value}},
+            {**anchor_tool}, {"kind": "tool", "tool": "platform", "args": step["args"], "result": result}]
+
+    def add_storage_steps(self):
         for name in WITNESSES:
-            step = {"name": "applied-" + name, "tool": "platform", "args": storage_request(name), "poll": True,
-                    "assert": [{"path": "morph.value", "min": .002}]}
-            anchor = {"ok": True, "sessionId": "synthetic-native-observer", "loadGeneration": 1,
-                      "refs": [{"status": "available", "loaded3D": True, "disabled": False, "deleted": False,
-                                "identity": {"form": PLAYER["reference"], "runtimeHandle": 85, "loadGeneration": 1}}]}
-            result = {"actor": {**PLAYER, "loaded3D": True, "sex": "male"}, "morph": {"value": .004},
-                      "incarnation": {"sessionId": anchor["sessionId"], "loadGeneration": 1, "runtimeHandle": 85},
-                      "providerObservation": anchor}
-            f.scenario["steps"].append(step)
-            f.state["checks"].append({"name": step["name"], "result": "passed", "observation": result})
-            f.journal.append({"kind": "phase", "name": "scenario: " + step["name"]})
-            anchor_tool = {"kind": "tool", "tool": "inspect",
-                           "args": {"kind": "world_observer", "refs": [PLAYER["reference"]]}, "result": anchor}
-            f.journal.extend([{**anchor_tool}, {**anchor_tool},
-                              {"kind": "tool", "tool": "papyrus", "args": {"action": "call", "script": "NiOverride",
-                               "function": "GetBodyMorph", "args": [{"form": PLAYER["reference"]}, name,
-                                                                  "LivingPhysique.Morphs"]}, "result": {"returned": .004}},
-                              {**anchor_tool},
-                              {"kind": "tool", "tool": "platform", "args": step["args"], "result": result}])
+            self.add_storage_step("applied-" + name, name, .004)
         self.save()
         self.write_receipts()
+
+    def add_fat_steps(self):
+        f = self.fixture
+        self.add_storage_steps()
+        self.add_storage_step("beforeFat", EXERCISE_FAT_MORPH, .15, before="beforeSave")
+        self.add_storage_step("afterFat", EXERCISE_FAT_MORPH, .14, before="afterPlayer")
+        f.scenario["exerciseFatWitness"] = EXERCISE_FAT_MORPH
+        resources = {name: f.pin("resource-" + name.replace("/", "-"), {"testResource": name})
+                     for name in attempt.SWIM_RESOURCE_PATHS}
+        self.spec["swimResources"] = resources
+        f.state["stagedPlugins"] = [{"destination": "C:/synthetic/SKSE/Plugins/LivingPhysique/" + name, "sha256": pin["sha256"]}
+                                    for name, pin in resources.items()]
+        indices = {step["name"]: index for index, step in enumerate(f.scenario["steps"])}
+
+        def reindex(value):
+            if isinstance(value, dict):
+                if set(value) == {"section", "index", "name", "argsSha256"}:
+                    value["index"] = indices[value["name"]]
+                for item in value.values():
+                    reindex(item)
+            elif isinstance(value, list):
+                for item in value:
+                    reindex(item)
+
+        for origin in (f.state, f.journal, f.wrappers):
+            reindex(origin)
+        for key in ("testExtensionPlan", "testExtensionAttempts"):
+            f.state[key] = {f'steps:{item["step"]["index"] if key == "testExtensionPlan" else item["evidence"]["step"]["index"]}': item
+                            for item in f.state[key].values()}
+        self.save()
+        self.write_receipts()
+
+    def test_fat_reads_bracket_the_saved_workload_and_pin_staged_resources(self):
+        self.add_fat_steps()
+        report = self.collect()
+        capture = report["capture"]
+        self.assertEqual(capture["exerciseFatWitness"], EXERCISE_FAT_MORPH)
+        self.assertEqual([row["result"]["morph"]["value"] for row in capture["fatMorphStorage"].values()], [.15, .14])
+        self.assertEqual(set(capture["swimResourceSha256"]), set(attempt.SWIM_RESOURCE_PATHS))
+        phases = report["checkpointPositions"]
+        self.assertLess(phases["beforePlayer"]["resultLine"], phases["beforeFat"]["resultLine"])
+        self.assertLess(phases["beforeFat"]["resultLine"], phases["beforeSave"]["resultLine"])
+        self.assertLess(phases["afterSave"]["resultLine"], phases["afterFat"]["resultLine"])
+        self.assertLess(phases["afterFat"]["resultLine"], phases["afterPlayer"]["resultLine"])
+        self.fixture.state["stagedPlugins"][0]["sha256"] = "0" * 64
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Staged LP settings or profiles differ"):
+            self.collect()
 
     def test_retains_actual_post_workout_racemenu_values_and_request_attempts(self):
         self.add_storage_steps()
