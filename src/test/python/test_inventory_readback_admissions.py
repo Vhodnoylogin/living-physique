@@ -13,7 +13,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from inventory_movie_evidence import EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, PROBE_JOURNAL_ARCHIVE_SHA
+from inventory_movie_evidence import (EFFECT_ARCHIVE_SHA, JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVE_SHA,
+                                      PROBE_JOURNAL_ARCHIVE_SHA)
 from inventory_readback_admissions import INPUT_SCHEMA_SHA256, MODULES, PROBE_ARGS, PROBE_FIELDS, PROVIDER
 from inventory_readback_admissions import verify_admissions
 from scenario_receipts import canonical
@@ -30,8 +31,8 @@ def read_journal(root):
 def emit(archive, output, *, survival=False):
     """Run original receipt, admission, journal and reporting code off-game."""
     archive_sha = sha256(archive.read_bytes()).hexdigest()
-    if archive_sha not in (EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA):
-        raise ValueError("Expected the exact reviewed 08003ea or 90ebf74 portable")
+    if archive_sha not in (EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA, LOAD_PROVENANCE_ARCHIVE_SHA):
+        raise ValueError("Expected an exact reviewed LP readback portable")
     revision = JOURNAL_EXECUTORS[archive_sha]
     sys.path.insert(0, str(archive))
     from skyrim_autotest import inspect_dependencies, platform, runner, scenarios
@@ -120,7 +121,7 @@ def emit(archive, output, *, survival=False):
                                                  "archiveSha256": archive_sha, "checkpoints": checkpoints, "modulePins": pins})
 
 
-@unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set the exact 08003ea or 90ebf74 Autotest portable")
+@unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set one of the reviewed Autotest portables")
 class InventoryReadbackAdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

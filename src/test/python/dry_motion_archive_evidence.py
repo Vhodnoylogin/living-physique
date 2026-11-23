@@ -13,7 +13,10 @@ from compare_live_meal import number, require
 from scenario_receipts import accepted_response
 
 
-EXECUTOR_SHA256 = "552c7201ddd126e0937158f11fc81310bbd0c502f51e05c4844d78998850bf3a"  # d060501
+EXECUTOR_ARCHIVES = {
+    "245ae08a894a87a997ca444bb2b243f91835f06a3ad20e2fd13e94b5fbd3f786": "dd1d482",
+    "552c7201ddd126e0937158f11fc81310bbd0c502f51e05c4844d78998850bf3a": "d060501",
+}
 QASMOKE = {"editorId": "QASmoke", "formId": "0x00032AE7"}
 # Interior of the surveyed QASmoke western NAVM corridor, in engine units.
 CORRIDOR_X = (-2920, -1930)
@@ -59,7 +62,7 @@ def verify_motion_archive(run, state, archive, original, hold_ids):
     """Replay the pinned verifier and require all sampled holds inside the surveyed dry route."""
     run, archive, hold_ids = Path(run), Path(archive), list(hold_ids)
     package_bytes = original(archive, 16 * 1024 * 1024)
-    require(sha256(package_bytes).hexdigest() == EXECUTOR_SHA256, "Expected the reviewed d060501 portable archive")
+    require(sha256(package_bytes).hexdigest() in EXECUTOR_ARCHIVES, "Expected a reviewed dd1d482 or d060501 portable archive")
     with ZipFile(BytesIO(package_bytes)) as package:
         source = {Path(name).name: sha256(package.read(name)).hexdigest() for name in package.namelist()
                   if name.startswith("skyrim_autotest/") and name.count("/") == 1

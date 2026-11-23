@@ -13,7 +13,8 @@ from compare_save_checkpoint import digest, verify_owned_load, verify_pair
 from compare_survival_capture import classify_capture, compare_observed, official, verify_after_close
 from compare_survival_meal_replay import TOLERANCE, compare_owned
 from inventory_checkpoint_replay import verify_apple_count
-from inventory_movie_evidence import JOURNAL_EXECUTORS, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
+from inventory_load_archive_evidence import verify_loads
+from inventory_movie_evidence import JOURNAL_EXECUTORS, LOAD_PROVENANCE_ARCHIVE_SHA, TAGGED_LIFECYCLE_ARCHIVES, collect_movie
 from inventory_readback_admissions import verify_admissions
 from inventory_runtime_evidence import frozen_initial, one, original_lifecycle, same
 from scenario_receipts import collect_accepted_steps
@@ -202,6 +203,8 @@ def collect(run, scenario, initial, pairs, *, executor_archive, deployment, reso
         generation + 1: (observations["survival-after-load"]["line"], observations[loaded]["line"], contexts[loaded])},
         expected["inspect_dependencies"]["living_physique_actor_v1"]["modules"], load_tags=("survival-after",))
     captures, reload = verify_saves(state, observations, pairs, fixture, journals, contexts)
+    if archive_sha == LOAD_PROVENANCE_ARCHIVE_SHA:
+        reload["ownedLoadArchive"] = verify_loads(run, state, executor_archive, original, {"survival-after": pairs["after"]})
     verify_subject_commands(state, journal, observations, contexts, movie, fixture["readyLine"])
     settings = resources / "settings.json"
     profiles = sorted((resources / "profiles").glob("*.json"))

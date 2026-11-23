@@ -22,12 +22,17 @@ Generate a scenario with
 The collector `src/test/python/collect_dry_motion_idle_attempt.py` takes the
 unaltered run directory, approved source profile/configuration, original save
 pair, module files and resource set, native Workbench, co-save inspector and
-the reviewed executor portable. Its `--help` lists the inputs. Current
-archive admission pins Autotest `d060501`. Its `verify-motion` rejects the
-official DevBench 1.39 menu response even after a completed move-hold, so retain
-the original archive and diagnostic and keep this runtime check pending until
-the corrected verifier and toolchain are reviewed. No raw-proof conversion is
-used.
+the reviewed executor portable. Its `--help` lists the inputs. Use the exact
+Autotest `dd1d482` portable with the official DevBench 1.39 profile. The archived
+plain menu request must retain its original earlier official readiness marker
+and adapter observation. Synthetic replays accept both supported menu formats
+and reject an official observation with its readiness marker removed.
+
+For an older archive, supply the exact `d060501` portable that produced it.
+That revision refuses its official DevBench 1.39 menu evidence. Preserve that
+verdict and the original bytes. The collector checks the original source
+catalogue against the supplied ZIP and uses that ZIP's verification result.
+The native SE run on the current candidate still requires Polygon admission.
 
 The observer establishes sampled ground movement. Gait, exact LP-admitted
 seconds, continuous movement and visible mesh changes require other witnesses.

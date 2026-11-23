@@ -13,7 +13,7 @@ import unittest
 from build_survival_meal_steps import build_receipt_scenario
 from collect_survival_meal_attempt import verify_subject_commands
 from collect_survival_meal_attempt import evaluate_meal
-from inventory_movie_evidence import EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA
+from inventory_movie_evidence import EFFECT_ARCHIVE_SHA, LOAD_PROVENANCE_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA
 from test_compare_survival_capture import case
 from test_food_reserve_reload import save_bytes
 
@@ -108,10 +108,11 @@ class SurvivalReceiptScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unlisted Papyrus call"):
             verify_subject_commands(state, journal, observations, contexts, {"actions": []}, 1)
 
-    @unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set the exact 08003ea or 90ebf74 Autotest portable")
+    @unittest.skipUnless(os.environ.get("LP_INVENTORY_CURRENT_ARCHIVE"), "set one of the reviewed Autotest portables")
     def test_pinned_executor_rechecks_the_scenario_and_refuses_pretend_readiness(self):
         archive = Path(os.environ["LP_INVENTORY_CURRENT_ARCHIVE"]).resolve()
-        self.assertIn(sha256(archive.read_bytes()).hexdigest(), (EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA))
+        self.assertIn(sha256(archive.read_bytes()).hexdigest(),
+                      (EFFECT_ARCHIVE_SHA, PROBE_JOURNAL_ARCHIVE_SHA, LOAD_PROVENANCE_ARCHIVE_SHA))
         sample, _, _ = case(prepared=60, admitted=60, later=50)
         sample.update(inventoryOpen=False, worldPaused=False, admittedMeals=0)
         sample["cached"].update(nutritionSource=2, conditions=[0.] * 6)

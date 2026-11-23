@@ -174,7 +174,7 @@ fed checkpoint. Each restored cache and its keyed RaceMenu storage reading
 are then checked against their respective co-save. The report keeps the
 restored apple counts and the expected reserve without food at the same time.
 
-For `b75234d`, `a308da2`, `d17c3f0`, `08003ea` and `90ebf74` attempts with `inventory_movie`
+For `b75234d`, `a308da2`, `d17c3f0`, `08003ea`, `90ebf74` and `dd1d482` attempts with `inventory_movie`
 configured, also pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
 retained executor files against the exact archive that produced the run.
 It matches the initial closed Inventory admission across state, result and
@@ -184,7 +184,7 @@ the engine-resolved SWF and observed logical Scaleform URL. A native read
 that shows a closed menu or unpaused game inside this interval invalidates
 the report.
 
-The `a308da2`, `d17c3f0`, `08003ea` and `90ebf74` paths recheck scenario assertions and all Inventory samples
+The journal-enabled paths recheck scenario assertions and all Inventory samples
 in each action. Its reviewed verifier also requires the exact keyboard
 request, the action checkpoint, and neutral input readbacks before and after
 the tap. The collector rejects a reused native input identity or an extra
@@ -194,7 +194,7 @@ cursor are available. An unavailable stream is recorded in the report with
 its reason. Input completion, item count, and LP meal commit are separate
 observations.
 
-For an archived `a308da2`, `d17c3f0`, `08003ea` or `90ebf74` run, add
+For an archived journal-enabled run, add
 `--runtime-config <original-deployment.json>` and `--source-profile <MO2-profile>`
 to check recorded runtime evidence. Use the original approved configuration
 and the original profile name. Keep the raw `steps.jsonl`, final `state.json`
@@ -203,6 +203,12 @@ The collector checks the native New Game, MO2 profile and QASmoke arrival,
 the three LP readback admissions, both save and load contexts, and the final
 owned exit, evidence manifest and restoration. The final LP log supplies
 ordered readiness markers. The original registrations supply world IDs.
+
+For `dd1d482`, retain the original `test-profile/saves` directory. The
+Standalone collector checks both ordered loads with the portable's
+`verify-load`. The Survival collector checks the `survival-after` load.
+Each generic verdict must match the original scenario and journal, the LP
+step receipt, and the exact ESS and SKSE bytes used for native replay.
 
 The collector without the replay and runtime arguments reports receipt
 custody and sampled pause. The replay adds decoded state, cache comparison
