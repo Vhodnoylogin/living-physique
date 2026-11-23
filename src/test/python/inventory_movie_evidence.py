@@ -15,8 +15,12 @@ from scenario_receipts import canonical
 
 ARCHIVE_SHA = "8451fb8922e8ba2d9e48bd6bf59842428d6c7c83a22ea35f0b6ef9c52e52d063"
 EXECUTOR_REVISION = "b75234d840848d1b45586983ac8d4a667765ec1e"
+JOURNAL_ARCHIVE_SHA = "ca089d97bf36df1ae09e614f539452f3867390abb80ce4a647a2c3bfb684abf4"
+JOURNAL_EXECUTOR_REVISION = "a308da2dca8b8b100b2c34bb769bb3a0bf44d698"
+REVIEWED_EXECUTORS = {ARCHIVE_SHA: EXECUTOR_REVISION, JOURNAL_ARCHIVE_SHA: JOURNAL_EXECUTOR_REVISION}
 ROUTE = ("inventory-open", "inventory-navigate-skyui", "inventory-consume-selected", "inventory-close")
 NATIVE_TOOL = "inventory_menu"
+WORLD_EVENTS = ("owned-save-lifecycle-envelope", "platform-current-world-validated")
 
 # Run the reviewed portable's own verifier in a clean interpreter.
 VERIFY = """
@@ -31,25 +35,86 @@ pin = policy(data["policy"])["sha256"]
 admission = validate(data["admission"], pin)
 sample = admission["sampleId"]
 actions = []
-for step, response in data["steps"]:
+
+if data["verifyJournal"]:
+    from types import SimpleNamespace
+    from skyrim_autotest import inventory_events, scenarios
+    from skyrim_autotest.inventory_movie import verify_journal_samples
+    from skyrim_autotest.platform import read_inventory_menu
+    from skyrim_autotest.qualification_inventory import verify_pulses
+
+    def verify_projected_reads(observations, history, action, request):
+        backend = SimpleNamespace(s=SimpleNamespace(state={"configuration": {"inventory_movie": data["policy"]}}))
+        originals = {row["result"]["sampleId"]: row for _, row in history}
+        for index, observation in enumerate(observations):
+            original = originals[observation["providerObservation"]["sampleId"]]
+
+            def recorded_call(tool, arguments):
+                if tool != "inventory_menu" or arguments != original["args"]:
+                    raise ValueError("Original Inventory request differs from the declared UI observation")
+                return original["result"]
+
+            backend.call = recorded_call
+            navigation = action == "inventory-navigate-skyui" or action == "inventory-consume-selected" and (
+                index == 0 and request.get("skyUi") is True)
+            projected = read_inventory_menu(backend, request.get("itemFormId"), navigation=navigation)
+            if not scenarios.json_equal(projected, observation):
+                raise ValueError("Inventory projection differs from its original native UI item or menu")
+
+for evidence in data["steps"]:
+    step, response = evidence["step"], evidence["response"]
+    if data["verifyJournal"] and not all(scenarios.check(response, rule) for rule in step.get("assert", [])):
+        raise ValueError("Accepted response does not satisfy the original " + step["name"] + " assertions")
     action = input_action(step)
     if action is None:
         continue
+    previous = sample
     sample = verify_action(response, action, pin, sample)
     observations = [response["beforeObservation"]]
     if action == "inventory-navigate-skyui":
         for move in response["inputSteps"]:
             observations.extend((move["beforeDispatchObservation"], move["after"]))
     observations.append(response["afterObservation"])
-    actions.append({"name": step["name"], "action": action,
-                    "samples": [item["providerObservation"] for item in observations]})
-json.dump({"admission": admission, "actions": actions}, sys.stdout, allow_nan=False)
+    record = {"name": step["name"], "action": action,
+              "samples": [item["providerObservation"] for item in observations]}
+    if data["verifyJournal"]:
+        slot = {"declared": step, "raw": response, "inventoryAction": action,
+                "proof": {"journal": {"returnedLine": evidence["acceptedLine"]}},
+                "inventoryRows": evidence["inventoryRows"], "inventoryInputRows": evidence["inputRows"]}
+        window = verify_journal_samples(evidence["inventoryRows"], response, action, evidence["acceptedLine"],
+                                        expected_sha256=pin, expected_cell=data["cell"], previous_sample=previous)
+        verify_projected_reads(observations, evidence["inventoryRows"], action, step["args"]["request"])
+        record["sampleWindow"] = window
+        record["pulses"] = verify_pulses(slot, data["runId"])
+        record["world"] = evidence["world"]
+        record["menuEvents"] = inventory_events.observe(evidence["eventRows"], window, evidence["acceptedLine"],
+                                                          action, expected_world=evidence["world"])
+    actions.append(record)
+
+proof = {"admission": admission, "actions": actions}
+if data["verifyJournal"]:
+    event_windows = []
+    count = data["actionsPerRoute"]
+    for opened, closed in zip(actions[::count], actions[count - 1::count], strict=True):
+        start = opened["menuEvents"].get("afterGuardLine")
+        end = closed["menuEvents"].get("beforeGuardLine")
+        if start is None or end is None or end <= start + 2:
+            event_windows.append({"source": "devbench-game-events", "status": "unavailable",
+                                  "reason": "missing-paused-route-guards", "continuousPauseProven": False})
+            continue
+        # These guard boundaries exclude the expected open and close events.
+        event_windows.append(inventory_events.observe(data["eventRows"],
+            {"firstLine": start + 1, "lastLine": end - 1}, end + 1,
+            "paused-inventory-route", expected_world=opened["world"]))
+    proof["pausedMenuEvents"] = event_windows
+json.dump(proof, sys.stdout, allow_nan=False)
 """
 
 
 def reviewed_executor(archive, run, state, original):
     archive_bytes = original(archive)
-    require(sha256(archive_bytes).hexdigest() == ARCHIVE_SHA, "Expected the reviewed b75234d portable archive")
+    archive_sha = sha256(archive_bytes).hexdigest()
+    require(archive_sha in REVIEWED_EXECUTORS, "Expected an exact reviewed Inventory portable archive")
     with ZipFile(BytesIO(archive_bytes)) as portable:
         sources = {}
         for member in portable.namelist():
@@ -60,7 +125,7 @@ def reviewed_executor(archive, run, state, original):
     for name, expected in sources.items():
         require(sha256(original(run / "executor-source" / name)).hexdigest() == expected,
                 "Retained executor member differs from the reviewed portable")
-    return archive_bytes
+    return archive_bytes, archive_sha
 
 
 def native_lines(rows, samples, lower, upper):
@@ -111,8 +176,56 @@ def pause_samples(rows, start, end, cell):
     return result
 
 
+def inventory_journal(evidence, rows, journal, context, previous_line, run_id):
+    """Retain each native reply and checkpoint of the one accepted action."""
+    accepted_line = evidence["acceptedLine"]
+
+    def relevant(row):
+        return (row.get("tool") in (NATIVE_TOOL, "input") or row.get("kind") in WORLD_EVENTS
+                or row.get("kind") == "se-inventory-input")
+
+    scoped = [(line, row) for line, row in journal if relevant(row)]
+    window = [(line, row) for line, row in rows if previous_line < line < accepted_line and relevant(row)]
+    require(context["requestAttempt"] == 1 and scoped == window
+            and all(canonical(row.get("scenarioStep")) == canonical(context) for _, row in scoped),
+            "Original Inventory journal evidence is outside its single accepted attempt")
+    inventory_rows = [(line, row) for line, row in scoped if row.get("tool") == NATIVE_TOOL]
+    event_rows = [(line, row) for line, row in scoped if row.get("kind") in WORLD_EVENTS]
+    require(all(row.get("args", {}).get("assetIdentity") is True for _, row in inventory_rows),
+            "Original Inventory journal did not request its movie identity")
+    require(all(row.get("runId") == run_id for _, row in event_rows if row["kind"] == WORLD_EVENTS[0]),
+            "Original Inventory events belong to a different run")
+    evidence.update(inventoryRows=inventory_rows, eventRows=event_rows,
+                    inputRows=[(line, row) for line, row in scoped
+                               if row.get("tool") == "input" or row.get("kind") == "se-inventory-input"])
+
+
+def route_pulses(rows, actions):
+    """Reject a second input hidden between actions or across the two routes."""
+    indexed = dict(rows)
+    earlier_generation = 0
+    request_ids = set()
+    for index in range(0, len(actions), len(ROUTE)):
+        route = actions[index:index + len(ROUTE)]
+        start = route[0]["sampleWindow"]["firstLine"]
+        end = route[-1]["acceptedLine"]
+        pulses = [pulse for action in route for pulse in action["pulses"]]
+        mutating = [line for line, row in rows if start < line < end and row.get("tool") == "input"
+                    and row.get("args", {}).get("action") not in ("status", "capabilities")]
+        require(mutating == [pulse["nativeReplyLine"] for pulse in pulses],
+                "Undeclared native input inside the original Inventory route")
+        for pulse in pulses:
+            native = indexed[pulse["nativeReplyLine"]]
+            identity = native["clientRequestId"]
+            require(identity not in request_ids and pulse["generation"] > earlier_generation,
+                    "Inventory routes repeat a native request identity or input generation")
+            request_ids.add(identity)
+            earlier_generation = pulse["generation"]
+
+
 def collect_movie(archive, run, state, steps, observations, rows, journals, contexts, original):
-    archive_bytes = reviewed_executor(archive, run, state, original)
+    archive_bytes, archive_sha = reviewed_executor(archive, run, state, original)
+    verify_journal = archive_sha == JOURNAL_ARCHIVE_SHA
     run_id = state["id"]
     admission = state.get("inventoryEquipmentCapability")
     result = json.loads(original(run / "result.json"))
@@ -141,7 +254,25 @@ def collect_movie(archive, run, state, steps, observations, rows, journals, cont
     initial_line, = native_lines([(line, row) for line, row in rows if "scenarioStep" not in row],
                                  [raw_admission], 0, admission_line)
     data = {"policy": state["configuration"]["inventory_movie"], "admission": raw_admission,
-            "steps": [(step, observations[step["name"]]["response"]) for step in steps]}
+            "verifyJournal": verify_journal, "steps": [], "runId": run_id, "cell": initial_cell,
+            "actionsPerRoute": len(ROUTE)}
+    world = [state["game"], initial_world]
+    previous_line = admission_line
+    for step in steps:
+        name = step["name"]
+        observed = observations[name]
+        evidence = {"step": step, "response": observed["response"], "acceptedLine": observed["line"]}
+        request = step.get("args", {}).get("request", {})
+        if verify_journal and request.get("action") in ROUTE:
+            evidence["world"] = world
+            inventory_journal(evidence, rows, journals[name], contexts[name], previous_line, run_id)
+        if verify_journal and name == "fed-load":
+            fed = state["ownedLoadHistory"][-1]
+            world = [fed["afterGame"], fed["worldGeneration"]]
+        data["steps"].append(evidence)
+        previous_line = observed["line"]
+    if verify_journal:
+        data["eventRows"] = [(line, row) for line, row in rows if row.get("kind") in WORLD_EVENTS]
     with TemporaryDirectory(prefix="lp-inventory-verifier-") as temporary:
         reviewed_zip = Path(temporary) / "executor.zip"
         reviewed_zip.write_bytes(archive_bytes)
@@ -169,11 +300,21 @@ def collect_movie(archive, run, state, steps, observations, rows, journals, cont
         upper = observations[name]["line"]
         lines = native_lines(bound, action["samples"], lower, upper)
         taps = input_lines(bound, action["action"], observations[name]["response"], lines, run_id)
-        actions.append({"step": name, "action": action["action"], "acceptedLine": upper, "nativeLines": lines,
-                        "inputLines": taps, "sampleIds": [raw["sampleId"] for raw in action["samples"]]})
+        record = {"step": name, "action": action["action"], "acceptedLine": upper, "nativeLines": lines,
+                  "inputLines": taps, "sampleIds": [raw["sampleId"] for raw in action["samples"]]}
+        if verify_journal:
+            require(taps == [pulse["nativeReplyLine"] for pulse in action["pulses"]],
+                    "Original Inventory input does not match the verified native pulses")
+            record.update(sampleWindow=action["sampleWindow"], pulses=action["pulses"], menuEvents=action["menuEvents"])
+        actions.append(record)
         lower = upper
     paused = [pause_samples(rows, opened["nativeLines"][-1], closed["nativeLines"][0], initial_cell)
               for opened, closed in zip(actions[::len(ROUTE)], actions[len(ROUTE) - 1::len(ROUTE)], strict=True)]
-    return {"executorRevision": EXECUTOR_REVISION, "archiveSha256": ARCHIVE_SHA,
-            "admission": initial, "admissionLine": admission_line,
-            "initialNativeLine": initial_line, "actions": actions, "pausedNativeSamples": paused}
+    report = {"executorRevision": REVIEWED_EXECUTORS[archive_sha], "archiveSha256": archive_sha,
+              "admission": initial, "admissionLine": admission_line,
+              "initialNativeLine": initial_line, "actions": actions, "pausedNativeSamples": paused}
+    if verify_journal:
+        route_pulses(rows, actions)
+        report.update(evidenceScope="accepted-responses-and-native-journal",
+                      pausedMenuEvents=verified["pausedMenuEvents"], continuousPauseProven=False)
+    return report

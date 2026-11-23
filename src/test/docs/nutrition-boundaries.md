@@ -163,20 +163,31 @@ or repeated step remains an incomplete attempt. Preserve its files for
 diagnosis. For executors without scenario receipts, use the manual comparison
 inputs above.
 
-For the separate `b75234d` variant with `inventory_movie` configured, also
+For `b75234d` and `a308da2` attempts with `inventory_movie` configured, also
 pass `--executor-archive <reviewed-portable.zip>`. The collector checks the
-retained executor source against those exact archive bytes and uses its
-movie verifier. It matches the initial closed Inventory admission across
-the state, result and journal. It then binds each open, select, consume and
-close observation to its original native UI read and the intervening input.
-The evidence identifies the engine-resolved SWF and the observed logical
-Scaleform URL. An original read that shows the menu closed or the game
-unpaused during that sampled interval invalidates the report.
+retained executor files against the exact archive that produced the run.
+It matches the initial closed Inventory admission across state, result and
+journal, then binds each open, select, consume and close observation to its
+original native UI read and the intervening input. The evidence identifies
+the engine-resolved SWF and observed logical Scaleform URL. A native read
+that shows a closed menu or unpaused game inside this interval invalidates
+the report.
+
+The `a308da2` path rechecks scenario assertions and all Inventory samples
+in each action. Its reviewed verifier also requires the exact keyboard
+request, the action checkpoint, and neutral input readbacks before and after
+the tap. The collector rejects a reused native input identity or an extra
+mutating input between actions. It checks the sampled interval against the
+original menu transition stream when both world guards and a reconciled
+cursor are available. An unavailable stream is recorded in the report with
+its reason. Input completion, item count, and LP meal commit are separate
+observations.
 
 Use the recorded response files with the numerical comparisons below. The
 collection report covers the sampled pause and the source of the observations.
-Continuous pause, provenance of the installed profile, decoded co-save state,
-the applied SKEE values and visible geometry each need their own evidence.
+Continuous pause, physical-run and installed-profile provenance, decoded
+co-save state, the applied SKEE values and visible geometry each need their
+own evidence.
 
 The optional `--potion-category-flag` on `build_checkpoint_steps.py` extends
 the observed-clock SkyUI case after the fed reload. Use the flag verified for
