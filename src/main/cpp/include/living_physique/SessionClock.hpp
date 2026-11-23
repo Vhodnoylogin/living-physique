@@ -18,16 +18,22 @@ public:
         day_ = 0;
         return true;
     }
+    bool restoreCheckpointDay(double day) noexcept {
+        if (!validDay(day) || day > day_ + jitterDays) return false;
+        day_ = std::max(day_, day);
+        return true;
+    }
     std::optional<double> observe(double calendar) noexcept {
         if (!validDay(calendar) || !validDay(calendar + offset_)) return {};
         const double next = calendar + offset_;
-        if (next + 0.0001 < day_) offset_ = day_ - calendar;
+        if (next + jitterDays < day_) offset_ = day_ - calendar;
         day_ = std::max(day_, next);
         return day_;
     }
     double offset() const noexcept { return offset_; }
     double day() const noexcept { return day_; }
 private:
+    static constexpr double jitterDays = 0.0001;
     double offset_{};
     double day_{};
 };

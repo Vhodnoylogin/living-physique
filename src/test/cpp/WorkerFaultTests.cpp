@@ -277,16 +277,16 @@ void readyPublicationFailure() {
     const auto body = profile(true);
     check(lp::evaluate(lp::initialState(0), *body, true).empty(), "publication probe unexpectedly projects outputs");
     {
-        // Record a replacement while the actor already owns a ready-list node.
-        // A first publication must additionally allocate that node. This finds
-        // the actual sizes without assuming STL node layouts or allocation ordinals.
+        // Record a coalesced result for the same projection while the actor
+        // already owns a ready-list node. A first publication must additionally
+        // allocate that node. A new projection token would discard it.
         lp::Deferred calibration({.calculationPaused = true});
-        check(calibration.addActor(1, lp::initialState(0)) && calibration.requestProjection(1, body, true, 39, 0ms),
+        check(calibration.addActor(1, lp::initialState(0)) && calibration.requestProjection(1, body, true, 40, 0ms),
               "publication allocation calibration failed");
         calibration.setCalculationPaused(false);
         check(calibration.waitIdle(5s) && calibration.stats().results == 1, "publication calibration has no retained node");
         calibration.setCalculationPaused(true);
-        check(calibration.requestProjection(1, body, true, 40, 0ms), "publication replacement calibration failed");
+        check(calibration.enqueue(1, command(1), 0ms), "coalesced publication calibration failed");
         eventually([&] { return calibration.stats().inFlight == 1; });
         worker_fault::knownCount = 0;
         worker_fault::recordSizes = true;

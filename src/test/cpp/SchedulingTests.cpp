@@ -6,6 +6,7 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -120,6 +121,89 @@ void unresolvedScopeRetainsActiveClockAndHonorsOff()
         resumed->state.regions[0].condition == paused->state.regions[0].condition,
         "The interval between OFF and verified resume does not deplete form");
 }
+void restoredCalendarJitterDoesNotStarveReceipts()
+{
+    using namespace std::chrono_literals;
+    constexpr double rawDay = 42;
+    constexpr double checkpointDay = 42.00005;
+    constexpr auto companion = lp::ActorId{42};
+    lp::SessionClock beforeSave;
+    check(beforeSave.observe(checkpointDay) == checkpointDay && beforeSave.observe(rawDay) == checkpointDay &&
+        beforeSave.offset() == 0, "A tolerated backward calendar sample preserves the pre-save high-water day");
+
+    lp::Deferred source({512, 2048, 8, 16, true, true});
+    check(source.addActor(lp::playerActorId, lp::initialState(rawDay)), "Register jitter-test player");
+    source.setServiceClass(lp::playerActorId, lp::ServiceClass::player);
+    lp::DeferredCommand action;
+    action.kind = lp::CommandKind::activity;
+    action.day = checkpointDay;
+    action.units = 1;
+    action.activity.weights[0] = 1;
+    action.nutrition.mode = lp::NutritionMode::standalone;
+    check(source.enqueue(lp::playerActorId, action, 0ms), "Admit the player action before the calendar regresses");
+    for (lp::ActorId id = companion; id < companion + 256; ++id) {
+        check(source.addActor(id, lp::initialState(rawDay)), "Register jitter-test NPC");
+        auto queued = action;
+        if (id % 2 == 0) queued.kind = lp::CommandKind::food;
+        check(source.enqueue(id, queued, 0ms), "Checkpoint retains mixed activity and food work");
+    }
+    source.setServiceClass(companion, lp::ServiceClass::companion);
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (source.stats().inFlight == 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    check(source.stats().inFlight == 1, "Take the mixed checkpoint while the source worker owns a local prefix");
+    lp::DeferredCheckpoint decoded;
+    check(lp::decodeDeferred(lp::encodeDeferred(source.snapshot()), decoded), "Restore the actual pending actor codec");
+    check(decoded.actors.size() == 257 && decoded.actors.front().pending.back().day == checkpointDay,
+        "Co-save retained the in-flight player tail and the mixed queue");
+
+    for (const bool aligned : {false, true}) {
+        lp::Deferred simulation({512, 2048, 8, 16, true, true});
+        check(simulation.restore(decoded), "Restore the mixed actor queue");
+        lp::SessionClock clock;
+        check(clock.restoreOffset(beforeSave.offset()) && clock.observe(rawDay) == rawDay,
+            "Existing co-save format stores no session high-water field");
+        auto outside = clock;
+        check(!outside.restoreCheckpointDay(rawDay + 0.00012) && outside.day() == rawDay && outside.offset() == 0,
+            "A future receipt beyond the original tolerance cannot move the restored calendar");
+        if (aligned) {
+            check(clock.restoreCheckpointDay(checkpointDay) && clock.observe(rawDay + 0.00002) == checkpointDay &&
+                clock.offset() == 0, "Restoring a tolerated checkpoint holds the numerical clock without rebasing the offset");
+        }
+
+        lp::ObservationInbox inbox;
+        lp::Observation receipt;
+        receipt.kind = lp::ObservationKind::activity;
+        receipt.actor = lp::playerActorId;
+        receipt.activity = "smithing";
+        receipt.day = clock.day();
+        auto followerReceipt = receipt;
+        followerReceipt.actor = companion;
+        check(inbox.push(receipt) && inbox.push(followerReceipt), "Capture both actors in the restored FIFO");
+        auto consume = [&] {
+            return inbox.consumeFront([&](const auto& captured) {
+                auto command = action;
+                command.day = std::min(clock.day(), captured.day);
+                return simulation.enqueue(captured.actor, command, 0ms);
+            });
+        };
+        if (aligned) {
+            check(consume() && consume() && inbox.empty(), "Both captured actions admit at the saved high-water mark");
+            simulation.setCalculationPaused(false);
+            check(simulation.waitIdle(5s), "Restored worker settles the mixed prefix and both new receipts");
+            const auto committed = simulation.snapshot();
+            check(committed.actors[0].committedSequence == 2 && committed.actors[1].committedSequence == 2 &&
+                committed.actors[0].state.day == checkpointDay && committed.actors[1].state.day == checkpointDay,
+                "Admitted actions apply once without inventing elapsed game time");
+        } else {
+            check(!consume() && inbox.size() == 2, "The offset-only startup reproduces the stale FIFO head");
+            simulation.setCalculationPaused(false);
+            check(simulation.waitIdle(5s) && clock.observe(rawDay + 0.01) == rawDay + 0.01 && !consume() && inbox.size() == 2,
+                "Without the high-water mark, the fixed old receipt timestamp still blocks both actors after catch-up");
+        }
+    }
+}
+
 void pendingReceiptDoesNotMoveDurableOffCutoff()
 {
     using namespace std::chrono_literals;
@@ -253,6 +337,7 @@ int main() {
     try {
         temporaryFormSuspensionRetainsHistory();
         unresolvedScopeRetainsActiveClockAndHonorsOff();
+        restoredCalendarJitterDoesNotStarveReceipts();
         pendingReceiptDoesNotMoveDurableOffCutoff();
         foregroundApplicationService();
         lp::SessionClock calendar;

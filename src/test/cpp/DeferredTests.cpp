@@ -424,6 +424,69 @@ void foregroundReadyService(const lp::Configuration& config) {
     check(queue.takeResults(8).empty() && queue.stats().results == 0, "Retirement removes ready lane entries");
 }
 
+void invalidatedReadyDoesNotFillPublicationPass(const lp::Configuration& config) {
+    lp::Deferred queue({.reservePlayer = true});
+    constexpr lp::ActorId companion = 42, firstNPC = 0x1000;
+    constexpr auto endNPC = firstNPC + lp::maxOrdinaryActors - 1;
+    const auto body = std::make_shared<const lp::Profile>(config.profiles.at("himbo"));
+    const auto addReady = [&](lp::ActorId id) {
+        return queue.addActor(id, lp::initialState(0)) && queue.requestProjection(id, body, false, 1, 0ms);
+    };
+    for (auto id = firstNPC; id < endNPC; ++id) check(addReady(id), "Full ready population registration");
+    check(addReady(companion) && addReady(lp::playerActorId) && queue.waitIdle(10s), "Full ready population did not settle");
+    check(queue.setServiceClass(companion, lp::ServiceClass::companion) &&
+        queue.setServiceClass(lp::playerActorId, lp::ServiceClass::player) &&
+        queue.stats().results == lp::maxOrdinaryActors + 1, "Missing ready entries at capacity");
+
+    queue.setCalculationPaused(true); // No scheduled replacement can publish during this check.
+    const auto readyBefore = queue.stats().results;
+    const auto boundary = command(1);
+    const std::array<lp::SelectionChange, 2> refused{{{firstNPC, false, boundary}, {999, false, boundary}}};
+    check(!queue.setActiveBatch(refused, 0ms) && queue.stats().results == readyBefore,
+        "Refused selection leaves an already-ready result untouched");
+    check(queue.requestProjection(firstNPC + 3, body, true, 2, 0ms) && queue.stats().results == readyBefore - 1,
+        "Projection replacement left an obsolete ready node");
+    check(queue.setActive(firstNPC + 4, false, boundary, 0ms) && queue.stats().results == readyBefore - 2,
+        "Admitted pause left an obsolete ready node");
+    check(queue.deferPause(firstNPC + 5, boundary, 0ms) && queue.stats().results == readyBefore - 3,
+        "Durable cutoff left an obsolete ready node");
+
+    std::vector<lp::SelectionChange> changes;
+    for (auto id = firstNPC + 6; id < endNPC; ++id) changes.push_back({id, false, boundary});
+    check(queue.setActiveBatch(changes, 0ms) && queue.stats().results == 5,
+        "Bulk admission left obsolete ready nodes for the publication pass");
+    check(queue.takeResults(0).empty() && queue.stats().results == 5, "Zero-check publication changed the ready queue");
+    const auto first = queue.takeResults(3);
+    check(first.size() == 3 && first[0].id == lp::playerActorId && first[1].id == companion && first[2].id == firstNPC &&
+        queue.stats().results == 2, "Bounded publication changed service order or consumed too many ready nodes");
+    const auto second = queue.takeResults(1);
+    check(second.size() == 1 && second[0].id == firstNPC + 1 && queue.stats().results == 1,
+        "A small publication pass did not retain the next ordinary result");
+    const auto saved = queue.snapshot();
+    check(std::count_if(saved.actors.begin(), saved.actors.end(), [](const auto& actor) { return !actor.admissionActive; }) ==
+        static_cast<std::ptrdiff_t>(changes.size() + 2), "Publication invalidation changed the durable selection breakpoints");
+}
+
+void admittedPauseSuppressesInFlightPublication() {
+    lp::Deferred queue({.batchEvents = 1, .calculationPaused = true});
+    const auto body = profile();
+    check(queue.addActor(20, lp::initialState(0)) && queue.requestProjection(20, body, true, 1, 60s) &&
+        queue.enqueue(20, command(1), 0ms), "In-flight active prefix setup");
+    eventually([&] { return queue.stats().inFlight == 1; });
+    check(queue.setActive(20, false, command(1), 0ms), "Pause admission during in-flight prefix");
+    queue.setCalculationPaused(false);
+    check(queue.waitIdle(5s) && queue.stats().results == 0 && queue.takeResults(1).empty(),
+        "Earlier active prefix republished after pause admission");
+    const auto paused = queue.snapshot().actors.front();
+    check(!paused.active && paused.committedSequence == 2 && paused.state.regions[0].condition > 0,
+        "Suppressing publication lost the committed prefix or selection change");
+    check(queue.setActive(20, true, command(2), 0ms) && queue.waitIdle(5s), "Resume after in-flight pause");
+    const auto resumed = queue.takeResults(1);
+    check(resumed.size() == 1 && resumed[0].token == 1 && resumed[0].revision == queue.state(20)->revision &&
+        resumed[0].morphs == lp::evaluate(queue.state(20)->state, *body, true) &&
+        queue.snapshot().actors.front().committedSequence == 3, "Resume did not publish the current committed state");
+}
+
 Json benchmark(const lp::Configuration& config) {
     Json reports = Json::array();
     for (const unsigned actors : {1u, 16u, 256u, 4096u}) {
@@ -523,9 +586,10 @@ int main(int argc, char** argv) {
             output << report.dump(2) << '\n'; check(static_cast<bool>(output), "benchmark report write failed"); std::cout << report.dump(2) << '\n'; return 0;
         }
         foregroundReadyService(config);
+        invalidatedReadyDoesNotFillPublicationPass(config); admittedPauseSuppressesInFlightPublication();
         exactSequentialAndProfiles(config); inflightSaveAndLoad(); sessionTransitionsAndRetirement();
         projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); atomicOrdinaryAdmission(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
-        std::cout << "Deferred: 10 groups passed; bounded foreground publication, 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
+        std::cout << "Deferred: 12 groups passed; bounded foreground publication, ready invalidation, 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "Deferred test failure: " << e.what() << '\n'; return 1; }
 }

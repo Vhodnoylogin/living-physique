@@ -567,16 +567,29 @@ struct Runtime::Impl {
         view.clearedRoot = nullptr;
         return ApplyDisposition::applied;
     }
-    void startSession(double day) {
+    void startSession() {
         starting = false;
+        auto checkpointDay = sessionClock.day();
         if (loaded) {
             for (const auto& actor : loaded->actors) {
                 const auto tailDay = actor.pending.empty() ? actor.state.day : actor.pending.back().day;
-                if (day + 0.0001 < tailDay || (actor.pendingPause && day + 0.0001 < actor.pendingPause->day)) {
-                    corrupt = true;
-                    SKSE::log::error("Co-save is newer than game save; session disabled"); return;
-                }
+                checkpointDay = std::max(checkpointDay, tailDay);
+                if (actor.pendingPause) checkpointDay = std::max(checkpointDay, actor.pendingPause->day);
             }
+            auto restored = sessionClock;
+            if (!restored.restoreCheckpointDay(checkpointDay)) {
+                corrupt = true;
+                SKSE::log::error("Co-save is newer than game save; session disabled"); return;
+            }
+        }
+        for (const auto& receipt : inbox.snapshot()) checkpointDay = std::max(checkpointDay, receipt.day);
+        // Align against the original loaded calendar once. A tolerated actor
+        // tail must not extend the allowable skew for a later raw receipt.
+        if (!sessionClock.restoreCheckpointDay(checkpointDay)) {
+            corrupt = runtimeFault = true;
+            SKSE::log::error("Pending observation is newer than game save; session disabled"); return;
+        }
+        if (loaded) {
             if (!calculation.restore(*loaded)) { corrupt = true; return; }
             for (const auto& actor : loaded->actors) {
                 auto& view = views[actor.id];
@@ -585,10 +598,6 @@ struct Runtime::Impl {
                 tracked.push_back(actor.id);
             }
             loaded.reset();
-        }
-        for (const auto& receipt : inbox.snapshot()) if (receipt.day > day + 0.0001) {
-            corrupt = runtimeFault = true;
-            SKSE::log::error("Pending observation is newer than game save; session disabled"); return;
         }
         wasPaused = false;
         lastCapture = Clock::time_point{};
@@ -652,13 +661,13 @@ struct Runtime::Impl {
         const auto previousOffset = sessionClock.offset();
         const auto sample = sessionClock.observe(raw);
         if (!sample) return;
-        const double day = *sample;
         if (previousOffset != sessionClock.offset()) {
             ++motionEpoch;
-            SKSE::log::info("Rebased game calendar at {} on simulation day {}", raw, day);
+            SKSE::log::info("Rebased game calendar at {} on simulation day {}", raw, *sample);
         }
-        if (starting) startSession(day);
+        if (starting) startSession();
         if (!ready) return;
+        const auto day = sessionClock.day();
         const auto& scheduling = config->settings.scheduling;
         const bool isPaused = paused();
         drainObservations(scheduling.captureActorsPerTick, scheduling.captureBudgetMilliseconds, day);

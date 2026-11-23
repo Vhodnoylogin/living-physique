@@ -206,6 +206,13 @@ struct Deferred::Impl {
         actor.due = due.insert(std::move(node));
         actor.scheduled = true;
     }
+    void discardReady(Record& actor) noexcept {
+        if (actor.ready) {
+            ready.erase(actor.readyPosition, actor.service);
+            actor.ready = false;
+        }
+        actor.result.reset();
+    }
     bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
         const bool boundary = control(c);
         const auto reserved = actorSlots() * 2;
@@ -230,6 +237,7 @@ struct Deferred::Impl {
         } catch (const std::bad_alloc&) { return reject(); }
         if (!schedule(id, actor, delay)) return false;
         events.push_back(c); actor.checkpoint.admissionActive = selection; ++pending;
+        if (!selection) discardReady(actor);
         return true;
     }
     bool reject() { ++rejected; return false; }
@@ -293,7 +301,9 @@ struct Deferred::Impl {
             found = actors.find(id);
             if (jobGeneration != generation || found == actors.end() || found->second.incarnation != jobIncarnation || found->second.revision != revision) { ++stale; cv.notify_all(); continue; }
             auto& current = found->second; current.inFlight = false;
-            const bool publish = prepared && current.projectionRevision == projectionRevision;
+            // A pause may be admitted while an earlier active prefix is in
+            // flight. Commit that history without restoring its ready output.
+            const bool publish = prepared && current.checkpoint.admissionActive && current.projectionRevision == projectionRevision;
             if (success && publish && !current.ready) {
                 // This is the last allocation before committing the prefix.
                 try { current.readyPosition = ready.push(id, current.service); }
@@ -483,6 +493,7 @@ bool Deferred::setActiveBatch(std::span<const SelectionChange> changes, std::chr
         auto& actor = impl_->actors.at(change.id); if (actor.checkpoint.admissionActive == change.active) continue;
         auto c = change.boundary; c.kind = change.active ? CommandKind::resume : CommandKind::pause;
         actor.checkpoint.pending.push_back(c); actor.checkpoint.admissionActive = change.active; ++impl_->pending;
+        if (!change.active) impl_->discardReady(actor);
     }
     while (!preparedDue.empty()) {
         auto node = preparedDue.extract(preparedDue.begin());
@@ -508,6 +519,7 @@ bool Deferred::deferPause(ActorId id, DeferredCommand boundary, std::chrono::mil
     if (!impl_->schedule(id, actor, delay)) return false;
     static_assert(std::is_nothrow_copy_constructible_v<DeferredCommand> && std::is_nothrow_copy_assignable_v<DeferredCommand>);
     actor.checkpoint.pendingPause = boundary; actor.checkpoint.admissionActive = false; ++impl_->pending;
+    impl_->discardReady(actor);
     return true;
 }
 bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> profile, bool includeNutrition,
@@ -526,7 +538,7 @@ bool Deferred::requestProjection(ActorId id, std::shared_ptr<const Profile> prof
     if (!impl_->schedule(id, actor, delay)) return false;
     if (actor.profile != profile || actor.includeNutrition != includeNutrition || actor.token != token) {
         actor.profile = std::move(profile); actor.includeNutrition = includeNutrition; actor.token = token; ++actor.projectionRevision;
-        actor.result.reset();
+        impl_->discardReady(actor);
     }
     return true;
 }
@@ -545,29 +557,29 @@ bool Deferred::setServiceClass(ActorId id, ServiceClass service) {
     actor.service = service;
     return true;
 }
-std::vector<DeferredResult> Deferred::takeResults(std::size_t maximum) {
+std::vector<DeferredResult> Deferred::takeResults(std::size_t maximumChecks) {
     static_assert(std::is_nothrow_move_assignable_v<DeferredResult>);
     std::vector<DeferredResult> result;
-    try { result.reserve(std::min(maximum, impl_->actorSlots())); }
+    try { result.reserve(std::min(maximumChecks, impl_->actorSlots())); }
     catch (const std::bad_alloc&) { return result; }
     std::scoped_lock lock(impl_->mutex);
-    while (result.size() < maximum && !impl_->ready.empty()) {
+    for (std::size_t checked = 0; checked < maximumChecks && !impl_->ready.empty(); ++checked) {
         const auto next = *impl_->ready.front();
         const auto found = impl_->actors.find(next.id);
-        if (found != impl_->actors.end() && found->second.ready) {
-            auto& actor = found->second;
-            if (actor.result && actor.result->token == actor.token && actor.checkpoint.admissionActive) {
-                // Some standard libraries allocate even for an empty map.
-                // Prepare the destination before taking ownership of the result.
-                try { result.emplace_back(); }
-                catch (const std::bad_alloc&) { break; }
-                result.back() = std::move(*actor.result);
-            }
-            actor.ready = false;
-            actor.result.reset();
+        if (found == impl_->actors.end() || !found->second.ready) {
+            impl_->ready.erase(next.position, next.service);
+            continue;
         }
-        impl_->ready.erase(next.position, next.service);
-        impl_->ready.serviced(next.service);
+        auto& actor = found->second;
+        if (actor.result && actor.result->token == actor.token && actor.checkpoint.admissionActive) {
+            // Some standard libraries allocate even for an empty map.
+            // Prepare the destination before taking ownership of the result.
+            try { result.emplace_back(); }
+            catch (const std::bad_alloc&) { break; }
+            result.back() = std::move(*actor.result);
+            impl_->ready.serviced(next.service);
+        }
+        impl_->discardReady(actor);
     }
     return result;
 }
@@ -583,16 +595,14 @@ bool Deferred::renewActor(ActorId id) {
     actor.incarnation = ++impl_->incarnation;
     actor.inFlight = false;
     actor.profile.reset(); actor.includeNutrition = false; actor.token = 0; ++actor.projectionRevision;
-    actor.result.reset();
-    if (actor.ready) impl_->ready.erase(actor.readyPosition, actor.service);
-    actor.ready = false;
+    impl_->discardReady(actor);
     impl_->cv.notify_all(); return true;
 }
 bool Deferred::removeActor(ActorId id) {
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id); if (found == impl_->actors.end()) return false;
     if (found->second.scheduled) impl_->due.erase(found->second.due);
     impl_->pending -= found->second.checkpoint.pending.size() + static_cast<std::size_t>(found->second.checkpoint.pendingPause.has_value());
-    if (found->second.ready) impl_->ready.erase(found->second.readyPosition, found->second.service);
+    impl_->discardReady(found->second);
     impl_->actors.erase(found); impl_->cv.notify_all(); return true;
 }
 DeferredCheckpoint Deferred::snapshot() const {

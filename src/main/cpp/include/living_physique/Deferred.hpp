@@ -93,7 +93,8 @@ public:
     // numerical scheduling/history and old callers' ordinary FIFO are unchanged.
     bool setServiceClass(ActorId id, ServiceClass service);
     std::optional<DeferredState> state(ActorId id) const;
-    std::vector<DeferredResult> takeResults(std::size_t maximum);
+    // A publication pass examines at most this many ready entries.
+    std::vector<DeferredResult> takeResults(std::size_t maximumChecks);
     // Renew a transient engine/3D incarnation without discarding physiology or
     // admitted history. The caller must request the current profile again.
     bool renewActor(ActorId id);
