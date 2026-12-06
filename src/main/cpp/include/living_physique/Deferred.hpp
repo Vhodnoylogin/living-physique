@@ -59,6 +59,7 @@ struct DeferredOptions {
     std::size_t maxActors{maxOrdinaryActors}, maxEvents{16384}, maxEventsPerActor{1024}, batchEvents{64};
     bool calculationPaused{}; // clock/event capture may continue while calculation is gated
     bool reservePlayer{}; // one extra player record; action queues remain shared and bounded
+    bool reserveMovement{}; // leave room for classified capture within the existing co-save limits
 };
 struct SelectionChange { ActorId id{}; bool active{}; DeferredCommand boundary; };
 struct ActorCommand { ActorId id{}; DeferredCommand command; };
@@ -71,6 +72,10 @@ public:
     // False is explicit bounded backpressure. No command/state is partially admitted.
     bool addActor(ActorId id, const State& state, bool active = true, std::uint32_t baseId = 0);
     bool enqueue(ActorId id, const DeferredCommand& command,
+        std::chrono::milliseconds delay = std::chrono::milliseconds{2000});
+    // Classified movement can use the capture reserve. The original command
+    // immediately joins the actor's durable, ordered numerical history.
+    bool enqueueMovement(ActorId id, const DeferredCommand& command,
         std::chrono::milliseconds delay = std::chrono::milliseconds{2000});
     // Atomic ordinary-action admission, including multiple commands for one
     // actor. False retains every actor's original queue and scheduling. Selection

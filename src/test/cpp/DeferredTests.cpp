@@ -1,4 +1,5 @@
 #include "living_physique/Deferred.hpp"
+#include "living_physique/MovementAdmission.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <chrono>
@@ -316,6 +317,94 @@ void boundsAndControlReserve() {
     check(expanded.setActiveBatch(allOff, 0ms) && expanded.waitIdle(5s) && !expanded.state(lp::playerActorId)->active,
         "Full-size independent scope reload did not include the player");
 }
+
+void movementUnderBackpressure(const lp::Configuration& config) {
+    constexpr lp::ActorId player = lp::playerActorId, firstNPC = 0x1000;
+    constexpr auto endNPC = firstNPC + lp::maxOrdinaryActors;
+    constexpr lp::DeferredOptions options{.calculationPaused = true, .reservePlayer = true, .reserveMovement = true};
+    lp::Deferred queue(options);
+    check(queue.addActor(player, lp::initialState(12), true, 7), "register movement player");
+    for (auto id = firstNPC; id < endNPC; ++id)
+        check(queue.addActor(id, lp::initialState(12), true, id), "register movement NPC");
+
+    auto idle = command(12, lp::CommandKind::advance);
+    idle.rules = config.settings.rules;
+    idle.nutrition = config.settings.nutrition;
+    std::size_t ordinary{};
+    for (; ordinary < options.maxEvents; ++ordinary) {
+        const auto id = firstNPC + static_cast<lp::ActorId>(ordinary % lp::maxOrdinaryActors);
+        if (!queue.enqueue(id, idle, 0ms)) break;
+    }
+    check(ordinary == 11260 && queue.stats().pending == ordinary, "expected 4097-actor ordinary byte pressure");
+
+    struct Subject {
+        lp::ActorId id;
+        double seconds;
+        bool airborne;
+        lp::MovementCapture movement;
+        lp::State expected{lp::initialState(12)};
+        std::optional<lp::SurvivalSample> held;
+        double captured{};
+    };
+    std::array<Subject, 4> subjects{{{player, 1, false}, {firstNPC, 1, false},
+        {firstNPC + 8, 15, false}, {firstNPC + 9, 15, true}}};
+    const auto frame = [](float x, bool airborne = false) {
+        return lp::MovementFrame{{x, 0, 0}, 1, 1, false, false, false, false, true, true, airborne};
+    };
+    for (auto& subject : subjects) {
+        subject.movement.observe(frame(0), 0);
+        auto sample = idle;
+        sample.day = 12.01;
+        const auto admitted = lp::captureMovement(queue, subject.movement, subject.id,
+            frame(140, subject.airborne), subject.seconds, subject.seconds, config.settings, sample, 0ms);
+        check(admitted == (subject.airborne ? lp::MovementAdmission::advanceRefused : lp::MovementAdmission::retained),
+            "movement reserve missed a valid interval or admitted an excluded frame");
+        if (admitted == lp::MovementAdmission::retained) {
+            check(sample.kind == lp::CommandKind::activity && sample.units == subject.seconds, "first interval units lost");
+            subject.captured += sample.units;
+            reference(subject.expected, subject.held, sample);
+        }
+    }
+    check(queue.stats().pending == ordinary + 3, "unexpected work entered the movement reserve");
+
+    const auto encoded = lp::encodeDeferred(queue.snapshot());
+    lp::DeferredCheckpoint saved;
+    lp::Deferred restored(options);
+    check(lp::decodeDeferred(encoded, saved) && lp::encodeDeferred(saved) == encoded && restored.restore(saved),
+        "reserved movement did not survive checkpoint roundtrip");
+    for (auto* simulation : {&queue, &restored}) simulation->setCalculationPaused(false);
+    check(queue.waitIdle(10s) && restored.waitIdle(10s), "pressured prefix did not drain");
+    check(queue.stats().commands == ordinary + 3 && restored.stats().commands == ordinary + 3,
+        "co-save replay duplicated or lost a command");
+    for (auto& subject : subjects) {
+        same(queue.state(subject.id)->state, subject.expected);
+        same(restored.state(subject.id)->state, subject.expected);
+        auto sample = idle;
+        sample.day = 12.02;
+        check(lp::captureMovement(queue, subject.movement, subject.id, frame(280),
+            subject.seconds, subject.seconds, config.settings, sample, 0ms) == lp::MovementAdmission::retained,
+            "recovery capture was refused after draining pressure");
+        check(sample.kind == (subject.airborne ? lp::CommandKind::advance : lp::CommandKind::activity),
+            "recovery capture bridged the airborne endpoint");
+        if (!subject.airborne) subject.captured += sample.units;
+        reference(subject.expected, subject.held, sample);
+    }
+    check(queue.waitIdle(10s), "movement recovery did not drain");
+    for (const auto& subject : subjects) same(queue.state(subject.id)->state, subject.expected);
+    check(subjects[0].captured == 2 && subjects[1].captured == 2 && subjects[2].captured == 30 && subjects[3].captured == 0,
+        "movement pressure did not preserve exactly 2/2/30/0 seconds");
+
+    lp::Deferred perActor({.maxActors = 1, .maxEvents = 3, .maxEventsPerActor = 3,
+        .calculationPaused = true, .reserveMovement = true});
+    check(perActor.addActor(20, lp::initialState(0)) && perActor.enqueue(20, command(1), 0ms) &&
+        perActor.enqueue(20, command(2), 0ms) && !perActor.enqueue(20, command(3), 0ms) &&
+        perActor.enqueueMovement(20, command(3), 0ms) && !perActor.enqueueMovement(20, command(4), 0ms),
+        "movement reserve escaped normal per-actor bounds");
+    check(perActor.setActive(20, false, command(4), 0ms) && perActor.setActive(20, true, command(5), 0ms) &&
+        perActor.deferPause(20, command(6), 0ms), "movement reserve consumed selection control capacity");
+    check(lp::decodeDeferred(lp::encodeDeferred(perActor.snapshot()), saved) && saved.actors.front().pendingPause,
+        "movement plus controls exceeded the existing checkpoint format");
+}
 void earliestDeadlineAndIdle() {
     lp::Deferred queue; queue.addActor(20, lp::initialState(0));
     check(queue.enqueue(20, command(1), 100ms), "timed admission failed");
@@ -589,7 +678,8 @@ int main(int argc, char** argv) {
         invalidatedReadyDoesNotFillPublicationPass(config); admittedPauseSuppressesInFlightPublication();
         exactSequentialAndProfiles(config); inflightSaveAndLoad(); sessionTransitionsAndRetirement();
         projectionInvalidationAndPause(); durableSelectionAndAtomicBatch(); atomicOrdinaryAdmission(); boundsAndControlReserve(); earliestDeadlineAndIdle(); codecAndExtremeValidation();
-        std::cout << "Deferred: 12 groups passed; bounded foreground publication, ready invalidation, 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle\n";
+        movementUnderBackpressure(config);
+        std::cout << "Deferred: 13 groups passed; bounded foreground publication, ready invalidation, 4 actual profiles, exact replay, in-flight save, session/reuse rejection, durable selection/action batch, pressure, due/idle, 2/2/30/0 s movement and checkpoint under saturation\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "Deferred test failure: " << e.what() << '\n'; return 1; }
 }

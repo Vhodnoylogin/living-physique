@@ -174,11 +174,21 @@ actors are processed fairly in bounded prefixes. Each actor has one authoritativ
 checkpoint and no competing state jobs. The runtime can retain 4096 nonplayer
 records and one reserved record for the player, including corresponding view and
 application slots. Enabling the player after loading a full NPC registry needs
-no NPC eviction. Normal events share the 16384 global/1024 per-actor limits and
-the checkpoint byte budget. The reserved player record uses part of the existing
-envelope margin, so it can be created before queues drain. Its events still follow
-ordinary backpressure. Reserved control capacity and one emergency OFF slot per
-actor keep selection transitions durable.
+no NPC eviction. Actions, including movement, share the 16384 global/1024
+per-actor limits and the checkpoint byte budget. The game runtime reserves
+part of those limits for classified movement. Pure clock advancement and raw
+action receipts leave that space free. Admitted movement enters the same per-actor
+sequence with its original day, seconds, rules and Survival sample. A snapshot
+preserves it exactly as an ordinary activity command. The movement allowance
+keeps the existing two selection-control positions and one emergency OFF cutoff
+per actor. The reserved player record uses the existing envelope margin.
+
+The physical anchor advances on every sampled frame, including excluded frames
+and numerical refusals. An older raw receipt prevents simulation from advancing
+and breaks the physical sample chain for that pass. When all movement capacity
+is exhausted, a new interval may be refused, with a logged counter. Older
+admitted intervals remain in the checkpoint and no later sample can bridge a
+known excluded or skipped frame.
 
 Results carry actor incarnation, numerical revision and a per-actor projection
 request token. Config/profile/nutrition-source changes supersede that token;

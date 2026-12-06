@@ -186,6 +186,14 @@ struct Deferred::Impl {
     std::size_t chargedActors() const {
         return actors.size() - static_cast<std::size_t>(options.reservePlayer && actors.contains(playerActorId));
     }
+    std::size_t movementReserve() const {
+        return options.reserveMovement ? std::min(actorSlots(), options.maxEvents - 1) : 0;
+    }
+    std::size_t ordinaryEventLimit() const { return options.maxEvents - movementReserve(); }
+    std::size_t ordinaryActorLimit() const {
+        return options.maxEventsPerActor - static_cast<std::size_t>(movementReserve() && options.maxEventsPerActor > 1);
+    }
+    std::size_t ordinaryBudget() const { return payloadBudget - (actorSlots() * 3 + movementReserve()) * chargedBytes; }
     bool schedule(ActorId id, Record& actor, std::chrono::milliseconds delay) {
         const auto when = std::max(actor.retryAfter, Clock::now() + std::max(delay, std::chrono::milliseconds{0}));
         if (actor.scheduled) {
@@ -220,12 +228,15 @@ struct Deferred::Impl {
         actor.selectionSequence = saved.committedSequence + saved.pending.size() + saved.pendingPause.has_value();
         discardReady(actor);
     }
-    bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay) {
+    bool admit(ActorId id, Record& actor, const DeferredCommand& c, std::chrono::milliseconds delay,
+        bool movement = false) {
         const bool boundary = control(c);
-        const auto reserved = actorSlots() * 2;
-        const auto limit = options.maxEvents + (boundary ? reserved : 0);
-        const auto actorLimit = options.maxEventsPerActor + (boundary ? 2 : 0);
-        const auto budget = payloadBudget - actorSlots() * (boundary ? 1 : 3) * chargedBytes;
+        const auto limit = boundary ? options.maxEvents + actorSlots() * 2 :
+            movement ? options.maxEvents : ordinaryEventLimit();
+        const auto actorLimit = boundary ? options.maxEventsPerActor + 2 :
+            movement ? options.maxEventsPerActor : ordinaryActorLimit();
+        const auto budget = boundary ? payloadBudget - actorSlots() * chargedBytes :
+            movement ? payloadBudget - actorSlots() * 3 * chargedBytes : ordinaryBudget();
         const auto day = tailDay(actor.checkpoint);
         if (actor.checkpoint.pendingPause) return reject();
         bool selection = actor.checkpoint.admissionActive;
@@ -388,6 +399,12 @@ bool Deferred::enqueue(ActorId id, const DeferredCommand& command, std::chrono::
     std::scoped_lock lock(impl_->mutex); const auto found = impl_->actors.find(id);
     return found != impl_->actors.end() && impl_->admit(id, found->second, command, delay);
 }
+bool Deferred::enqueueMovement(ActorId id, const DeferredCommand& command, std::chrono::milliseconds delay) {
+    if (command.kind != CommandKind::activity || command.units <= 0 || !commandValid(command)) return false;
+    std::scoped_lock lock(impl_->mutex);
+    const auto found = impl_->actors.find(id);
+    return found != impl_->actors.end() && impl_->admit(id, found->second, command, delay, true);
+}
 bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono::milliseconds delay) try {
     if (commands.size() > impl_->options.maxEvents) return false;
     for (const auto& entry : commands)
@@ -402,8 +419,9 @@ bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono:
         return found != impl_->actors.end() && impl_->admit(entry.id, found->second, entry.command, delay);
     }
     const auto count = commands.size();
-    const auto budget = payloadBudget - impl_->actorSlots() * 3 * chargedBytes;
-    if (impl_->pending > impl_->options.maxEvents || count > impl_->options.maxEvents - impl_->pending ||
+    const auto budget = impl_->ordinaryBudget();
+    const auto limit = impl_->ordinaryEventLimit();
+    if (impl_->pending > limit || count > limit - impl_->pending ||
         (impl_->chargedActors() + impl_->pending + count) * chargedBytes > budget) return impl_->reject();
     struct Projected {
         Impl::Record* record{};
@@ -423,7 +441,7 @@ bool Deferred::enqueueBatch(std::span<const ActorCommand> commands, std::chrono:
         }
         auto& next = found->second;
         const auto& checkpoint = next.record->checkpoint;
-        if (entry.command.day < next.day || checkpoint.pending.size() + next.added >= impl_->options.maxEventsPerActor ||
+        if (entry.command.day < next.day || checkpoint.pending.size() + next.added >= impl_->ordinaryActorLimit() ||
             checkpoint.pending.size() + next.added >= std::numeric_limits<std::uint64_t>::max() - checkpoint.committedSequence)
             return impl_->reject();
         ++next.added;

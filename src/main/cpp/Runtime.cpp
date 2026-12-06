@@ -3,6 +3,7 @@
 #include "living_physique/Activity.hpp"
 #include "living_physique/ActorEligibility.hpp"
 #include "living_physique/MorphQueue.hpp"
+#include "living_physique/MovementAdmission.hpp"
 #include "living_physique/Observation.hpp"
 #include "living_physique/PapyrusActivity.hpp"
 #include "living_physique/Readback.hpp"
@@ -132,7 +133,7 @@ struct Runtime::Impl {
     std::shared_ptr<const Configuration> fileConfig;
     std::shared_ptr<const Configuration> config;
     NutritionSelection nutritionSelection;
-    Deferred calculation{DeferredOptions{.reservePlayer = true}};
+    Deferred calculation{DeferredOptions{.reservePlayer = true, .reserveMovement = true}};
     Skee skee;
     MorphQueue applications{maxOrdinaryActors + 1};
     std::vector<DeferredResult> pendingPublication;
@@ -157,6 +158,7 @@ struct Runtime::Impl {
     PlayerMealReadback lastPlayerMeal;
     bool refreshPlayerSurvivalAfterReceipts{};
     std::uint64_t backpressure{};
+    std::uint64_t refusedMovement{};
     std::uint64_t unknownOriginRejections{}, staleOriginRejections{};
     Clock::time_point lastOriginWarning{};
     std::set<std::string_view> reportedActivityOutcomes;
@@ -237,7 +239,8 @@ struct Runtime::Impl {
         ++backpressure;
         if (Clock::now() - lastWarning < std::chrono::seconds(10)) return;
         lastWarning = Clock::now();
-        SKSE::log::warn("Deferred admission backpressure ({} refusals); accepted events retained", backpressure);
+        SKSE::log::warn("Deferred backpressure ({} refusals, {} movement intervals not admitted); accepted events retained",
+            backpressure, refusedMovement);
     }
     void observeRole(ActorId id, View& view, bool companion) {
         if (view.companion == companion) return;
@@ -311,6 +314,9 @@ struct Runtime::Impl {
         if (policy == ActorEligibility::excluded) requestClear(id);
     }
     void pauseIneligiblePendingActor(ActorId id, View& view, RE::Actor* actor, double day) {
+        // A raw receipt can prevent observation for an entire capture pass.
+        // Do not infer movement across an interval whose endpoints were skipped.
+        view.movement.reset();
         if (actor) observeRole(id, view, actor->IsPlayerTeammate());
         (void)observeOrigin(actor);
         const auto state = calculation.state(id);
@@ -450,18 +456,14 @@ struct Runtime::Impl {
             actor->IsOnMount(), actorState->IsSwimming(), actorState->IsSprinting(),
             actor->IsSneaking(), actor->IsRunning(),
             actor->IsMoving(), actor->IsInMidair() || actor->IsInKillMove()};
-        // Commit the capture baseline alongside its wall-clock sample only after
-        // numerical admission returns; an allocation exception retains both.
-        auto movement = view->movement;
-        const auto name = movementActivity(movement.observe(frame, seconds), interval);
-        if (const auto it = config->settings.activities.find(name); !name.empty() && it != config->settings.activities.end()) {
-            command.kind = CommandKind::activity;
-            command.units = seconds;
-            command.activity = it->second;
-        }
-        if (!calculation.enqueue(id, command, delay())) warnBackpressure();
-        view->movement = movement;
         view->observed = now;
+        const auto admitted = captureMovement(calculation, view->movement, id, frame, seconds, interval,
+            config->settings, command, delay());
+        if (admitted != MovementAdmission::retained) {
+            if (admitted == MovementAdmission::movementRefused) ++refusedMovement;
+            warnBackpressure();
+            return;
+        }
         project(id, *view, actor, command.sample);
     }
     struct ProjectionRequest { ActorId id{}; RE::Actor* actor{}; SurvivalSample sample; };
