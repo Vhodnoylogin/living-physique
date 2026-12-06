@@ -1,0 +1,42 @@
+{
+  "abiVersion": 1,
+  "id": "living-physique.readback",
+  "version": "2.0.0",
+  "editions": ["se"],
+  "exports": {
+    "actor-snapshot": {
+      "kind": "devbench-inspect",
+      "provider": "living_physique_actor_v2",
+      "providerVersion": "2.0.0",
+      "providerModule": {"basename": "LivingPhysiqueReadbackSE.dll", "sha256": null},
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "action"],
+        "properties": {
+          "kind": {"const": "living_physique_actor_v2"},
+          "action": {"enum": ["snapshot", "capabilities"]},
+          "timeoutMs": {"type": "integer", "minimum": 100, "maximum": 3000},
+          "requestNonce": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+          "targetFormId": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "minLength": 10, "maxLength": 10}
+        }
+      },
+      "inputs": ["targetFormId"],
+      "responseContract": "owned-snapshot-v2",
+      "resultTypes": {
+        "lp.contract": "string",
+        "lp.schemaVersion": "integer",
+        "lp.actorFormId": "string",
+        "lp.inventoryOpen": "boolean",
+        "lp.worldPaused": "boolean",
+        "lp.available": "boolean",
+        "lp.ready": "boolean",
+        "lp.hasState": "boolean",
+        "lp.admissionActive": "boolean",
+        "lp.session": "integer",
+        "lp.nutritionMode": "integer",
+        "lp.pendingReceipts": "integer"
+      }
+    }
+  }
+}

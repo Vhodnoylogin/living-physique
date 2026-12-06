@@ -7,13 +7,43 @@
 exact Skyrim SE 1.7.104.0 test runtime. Build it outside any installed profile:
 
 ```powershell
-python src/test/devbench/build_standalone.py --reference <reviewed-SE-build-proof.json> --kits <Windows-Kits-10> --out <new-build-directory>
+python src/test/devbench/build_standalone.py --reference <reviewed-SE-build-proof.json> --kits <Windows-Kits-10> --autotest-checkout <Skyrim-Autotest-Git-checkout> --out <new-build-directory>
 ```
 
 The recipe checks the compiler reference and SDK/CommonLib identities, links the
 LP-owned observer, and records hashes, commands and PE inspection. The generic
 DevBench host needs no LP sources. Stage the subject DLL independently from the
 LP game package and any other observer.
+
+### Typed Autotest extension
+
+The same sidecar registers `living_physique_actor_v2` as a separate read-only
+provider. Its `actor-snapshot` export uses Autotest's `owned-snapshot-v2`
+envelope with process identity, lifecycle epoch, ordered sample and request
+nonce. It reads only the named actor and keeps the original LP response under
+`result.lp` in an Autotest step. The snapshot reads official Survival globals for
+the player. `hasState:false` distinguishes an untracked actor from a zero
+condition. If the LP state export cannot be read, the typed snapshot is refused.
+
+The builder reads the shared snapshot provider and SE pump sources from the
+exact Autotest Git object `d42893201188725f2dcabcf42e02bf8509f3b937`. It checks
+individual digests before staging them and includes their MIT notice beside the
+DLL. The provider uses its guarded SE main-thread pump. The legacy v1 provider
+keeps its existing request, raw response and SKSE UI-task transport.
+
+Add `--living-physique-dll <LivingPhysique.dll> --devbench-dll <devbench.dll>` to
+produce the Autotest ABI 1 manifest pinned to all three DLLs. Pass it to the
+separately controlled attempt platform. A subject order keeps semantic requests.
+For a direct Autotest offline parser check, the export is
+`living-physique.readback` version `2.0.0`, operation `actor-snapshot`, request
+`{"targetFormId":"0x00000014"}`. Assert `result.lp.actorFormId` and the relevant
+values separately from the native world evidence.
+
+Run `check_typed_extension.py --build <built-directory> --autotest-checkout
+<Skyrim-Autotest-Git-checkout>` to verify the compiled descriptor and manifest
+through the exact frozen Autotest code without Skyrim. Live qualification needs
+the actual registered provider, pinned running modules, an owned world, and
+fresh observations in gameplay and in paused Inventory on the exact profile.
 
 The sidecar has one request slot, a 1.5-second SKSE UI-task deadline and a
 lifecycle fence across save loads. An unavailable or stale request returns

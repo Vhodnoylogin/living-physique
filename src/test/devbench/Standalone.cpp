@@ -1,6 +1,9 @@
 // LP-owned test observer. Uses only the public MIT DevBench API consumer SDK.
 #include "DevBenchAPI.h"
+#include "OwnedSnapshotProvider.h"
 #include "ReadbackSnapshot.hpp"
+#include "SEDirectPump.h"
+#include "TypedReadbackDescriptor.h"
 
 #include <atomic>
 #include <chrono>
@@ -16,17 +19,46 @@ using lp::testreadback::Json;
 using Clock = std::chrono::steady_clock;
 constexpr auto supportedRuntime = SKSE::RUNTIME_SSE_1_7_104;
 constexpr auto kind = "living_physique_actor_v1";
-constexpr auto timeout = std::chrono::milliseconds{1500};
+constexpr auto legacyTimeout = std::chrono::milliseconds{1500};
 constexpr std::uint64_t activeWorld = 1;
 
 bool supportsRuntime(const SKSE::QueryInterface* skse) {
     return skse && !skse->IsEditor() && skse->RuntimeVersion() == supportedRuntime;
 }
 
+struct TypedPolicy {
+    static constexpr auto kind = lpTypedReadbackKind;
+    static constexpr auto version = lpTypedReadbackVersion;
+    static constexpr auto descriptor = lpTypedReadbackDescriptor;
+    static constexpr auto RunPump = &autotest::observation::SEDirectPump::Run;
+
+    static std::uint32_t ParseTarget(const Json& form) {
+        try {
+            return lp::testreadback::parse({{"kind", kind}, {"actorFormId", form}}, kind).actor;
+        } catch (const std::invalid_argument&) {
+            return 0;
+        }
+    }
+
+    static void Describe(Json&) {}
+
+    static const char* Sample(Json& reply, std::uint32_t actor) {
+        try {
+            auto state = lp::testreadback::snapshot({actor, actor == 0x14});
+            if (!state.value("available", false)) return "living_physique_readback_unavailable";
+            reply["lp"] = std::move(state);
+            return nullptr;
+        } catch (const lp::testreadback::UIUnavailable&) {
+            return "ui_readback_unavailable";
+        }
+    }
+};
+
+autotest::observation::Provider<TypedPolicy> typedReader;
+
 class Reader final {
 public:
-    bool initialize(const SKSE::LoadInterface* load) {
-        SKSE::Init(load, {.log = false});
+    bool initialize() {
         tasks_ = SKSE::GetTaskInterface();
         return tasks_ != nullptr;
     }
@@ -71,7 +103,7 @@ private:
             {"available", false}, {"error", reason},
             {"transport", {{"provider", kind}, {"readOnly", true}, {"queue", "skse_ui_task"},
                 {"lifecycleEpoch", world >> 1}, {"worldActive", bool(world & activeWorld)},
-                {"timeoutMs", timeout.count()}}}};
+                {"timeoutMs", legacyTimeout.count()}}}};
         if (input) out["actorFormId"] = lp::testreadback::formatForm(input->actor);
         return out;
     }
@@ -111,7 +143,7 @@ private:
         if (!(world & activeWorld)) return failure(world, "world_unavailable", &input);
         if (!tasks_) return failure(world, "skse_ui_tasks_unavailable", &input);
         if (GetCurrentThreadId() == uiThread_) return failure(world, "listener_on_ui_thread", &input);
-        auto request = std::make_shared<Pending>(Pending{input, world, Clock::now() + timeout, {}});
+        auto request = std::make_shared<Pending>(Pending{input, world, Clock::now() + legacyTimeout, {}});
         auto future = request->response.get_future();
         {
             std::scoped_lock lock(pendingMutex_);
@@ -168,9 +200,11 @@ private:
     std::weak_ptr<Pending> pending_;
 };
 
-Reader reader;
+Reader legacyReader;
 void message(SKSE::MessagingInterface::Message* event) {
-    try { reader.message(event); }
+    try { typedReader.OnMessage(event); }
+    catch (...) { OutputDebugStringA("Living Physique typed readback: lifecycle handling failed.\n"); }
+    try { legacyReader.message(event); }
     catch (...) { OutputDebugStringA("Living Physique readback: lifecycle handling failed.\n"); }
 }
 }
@@ -194,7 +228,7 @@ SKSEPluginQuery(const SKSE::QueryInterface* skse, SKSE::PluginInfo* info) {
 SKSEPluginLoad(const SKSE::LoadInterface* load) {
     try {
         if (!supportsRuntime(load) || REL::Module::IsVR() || REL::Module::get().version() != supportedRuntime ||
-            !reader.initialize(load)) return false;
+            !typedReader.Initialize(load, true) || !legacyReader.initialize()) return false;
         const auto* messaging = SKSE::GetMessagingInterface();
         return messaging && messaging->RegisterListener(message);
     } catch (...) {
