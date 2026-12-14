@@ -1,0 +1,1154 @@
+{
+  "edges": [
+    {
+      "relation": "affects",
+      "source_id": "lp-movement-backpressure-loses-interval",
+      "target_id": "lp-actor-scheduling"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-activity-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-activity-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-activity-runtime",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-actor-scheduling",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-actor-scope-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-actor-scope-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-body-morph-projection",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-body-profile-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-body-profile-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-calibrated-body-profiles",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-core-tests-06729df",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-nutrition-archive-06729df",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-nutrition-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-nutrition-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-nutrition-runtime",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-persistence-and-skee",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-portable-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-portable-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-projection-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-projection-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-readback-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-readback-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-save-entry-api",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-save-entry-source",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-se-actor-observer",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-shared-portable-core",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-workbench-tests-06729df",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "calls",
+      "source_id": "lp-core-tests-06729df",
+      "target_id": "lp-projection-entry-source"
+    },
+    {
+      "relation": "calls",
+      "source_id": "lp-workbench-tests-06729df",
+      "target_id": "lp-portable-entry-source"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-activity-decay-contract",
+      "target_id": "lp-activity-decay-model-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-activity-replay-contract",
+      "target_id": "lp-activity-jsonl-replay"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-actor-selection-contract",
+      "target_id": "lp-actor-scope-live-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-editor-replay-contract",
+      "target_id": "lp-offline-editor-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-live-activity-contract",
+      "target_id": "lp-live-activity-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-live-body-profile-contract",
+      "target_id": "lp-live-body-capture-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-live-nutrition-contract",
+      "target_id": "lp-native-nutrition-live-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-live-persistence-contract",
+      "target_id": "lp-live-persistence-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-observed-load-admission-contract",
+      "target_id": "lp-deferred-admission-pressure-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "lp-projection-order-contract",
+      "target_id": "lp-projection-jsonl-replay"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-activity-condition",
+      "target_id": "lp-activity-decay-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-activity-condition",
+      "target_id": "lp-activity-replay-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-activity-condition",
+      "target_id": "lp-live-activity-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-body-family-calibration",
+      "target_id": "lp-live-body-profile-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-deferred-actor-scopes",
+      "target_id": "lp-actor-selection-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-deferred-actor-scopes",
+      "target_id": "lp-observed-load-admission-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-optional-nutrition",
+      "target_id": "lp-live-nutrition-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-portable-editor",
+      "target_id": "lp-editor-replay-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-signed-projection",
+      "target_id": "lp-projection-order-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "lp-state-and-morph-ownership",
+      "target_id": "lp-live-persistence-contract"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-activity-entry-api",
+      "target_id": "lp-activity-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-actor-scope-entry-api",
+      "target_id": "lp-actor-scope-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-body-profile-entry-api",
+      "target_id": "lp-body-profile-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-nutrition-entry-api",
+      "target_id": "lp-nutrition-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-portable-entry-api",
+      "target_id": "lp-portable-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-projection-entry-api",
+      "target_id": "lp-projection-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-readback-entry-api",
+      "target_id": "lp-readback-entry-source"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-save-entry-api",
+      "target_id": "lp-save-entry-source"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-activity-replay-contract",
+      "target_id": "lp-activity-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-actor-selection-contract",
+      "target_id": "lp-actor-scope-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-actor-selection-contract",
+      "target_id": "lp-readback-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-editor-replay-contract",
+      "target_id": "lp-portable-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-activity-contract",
+      "target_id": "lp-activity-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-activity-contract",
+      "target_id": "lp-readback-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-body-profile-contract",
+      "target_id": "lp-body-profile-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-nutrition-contract",
+      "target_id": "lp-nutrition-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-nutrition-contract",
+      "target_id": "lp-readback-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-persistence-contract",
+      "target_id": "lp-readback-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-live-persistence-contract",
+      "target_id": "lp-save-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-observed-load-admission-contract",
+      "target_id": "lp-actor-scope-entry-api"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-projection-order-contract",
+      "target_id": "lp-projection-entry-api"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "chat-result-c1491c07901adc4e66ccae3581478faf75d53d38feecad3547eb7a624144f9bf",
+      "target_id": "lp-se-actor-observer"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-activity-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-actor-scheduling"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-body-morph-projection"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-calibrated-body-profiles"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-nutrition-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-persistence-and-skee"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-archive-requirement-index-26122889",
+      "target_id": "lp-shared-portable-core"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-autotest-07dc1c9-archive-fixture-20261214",
+      "target_id": "lp-se-actor-observer"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-develop-06729df-scope",
+      "target_id": "lp-nutrition-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-develop-06729df-scope",
+      "target_id": "lp-se-actor-observer"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-develop-checkpoint-20261214",
+      "target_id": "lp-se-actor-observer"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-durable-movement-pressure-20261206",
+      "target_id": "lp-actor-scheduling"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-fresh-dll-wasm-parity-20261214",
+      "target_id": "lp-shared-portable-core"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-morphbench-four-profile-previews-20261206",
+      "target_id": "lp-calibrated-body-profiles"
+    },
+    {
+      "relation": "reports",
+      "source_id": "lp-movement-pressure-c786-20261123",
+      "target_id": "lp-movement-backpressure-loses-interval"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-activity-condition",
+      "target_id": "lp-activity-runtime"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-body-family-calibration",
+      "target_id": "lp-calibrated-body-profiles"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-deferred-actor-scopes",
+      "target_id": "lp-actor-scheduling"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-optional-nutrition",
+      "target_id": "lp-nutrition-runtime"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-portable-editor",
+      "target_id": "lp-shared-portable-core"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-signed-projection",
+      "target_id": "lp-body-morph-projection"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-state-and-morph-ownership",
+      "target_id": "lp-persistence-and-skee"
+    },
+    {
+      "relation": "supports",
+      "source_id": "lp-decay-analytic-proof",
+      "target_id": "lp-activity-decay-model-check"
+    },
+    {
+      "relation": "supports",
+      "source_id": "lp-native-activity-replay-20261202",
+      "target_id": "lp-activity-jsonl-replay"
+    },
+    {
+      "relation": "supports",
+      "source_id": "lp-native-projection-replay-20261202",
+      "target_id": "lp-projection-jsonl-replay"
+    },
+    {
+      "relation": "supports",
+      "source_id": "lp-offline-editor-review-build-20261206",
+      "target_id": "lp-offline-editor-check"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "living-physique-reported-checkpoint-20261214",
+      "target_id": "lp-body-morph-projection"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "chat-result-c1491c07901adc4e66ccae3581478faf75d53d38feecad3547eb7a624144f9bf",
+      "kind": "observation",
+      "payload": {
+        "artifact": "c1491c07901adc4e66ccae3581478faf75d53d38feecad3547eb7a624144f9bf",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "chat-graph-result/1/chat-result-c1491c07901adc4e66ccae3581478faf75d53d38feecad3547eb7a624144f9bf",
+        "title": "Develop checkpoint 2026-12-14: the Autotest 07dc1c9 collector verified 162 archive members and rejected tampering. Fresh DLL build passed 18/18 CTest and matched the review DLL. The local-only gate refused origin delivery; a verified Git bundle retains develop."
+      }
+    },
+    {
+      "id": "lp-activity-condition",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-activity-condition"
+      }
+    },
+    {
+      "id": "lp-activity-decay-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/decay-observable.json",
+        "title": "Real-valued post-grace decay threshold"
+      }
+    },
+    {
+      "id": "lp-activity-decay-model-check",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/living-physique/decay-candidate.smt2",
+        "entry": "lp-activity-decay-model-check"
+      }
+    },
+    {
+      "id": "lp-activity-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/integration-api.md",
+        "title": "Papyrus activity submissions and same-actor condition"
+      }
+    },
+    {
+      "id": "lp-activity-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Runtime.cpp#submit",
+        "title": "Source for Papyrus activity submissions and same-actor condition"
+      }
+    },
+    {
+      "id": "lp-activity-jsonl-replay",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/living-physique/activity-candidate.smt2",
+        "entry": "lp-activity-jsonl-replay"
+      }
+    },
+    {
+      "id": "lp-activity-replay-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/activity-replay-observable.json",
+        "title": "Signed chronology and regional activity admission through JSONL"
+      }
+    },
+    {
+      "id": "lp-activity-runtime",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Regional condition, genuine activity and elapsed game time"
+      }
+    },
+    {
+      "id": "lp-actor-scheduling",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Independent actor groups, background calculation and deferred morph application"
+      }
+    },
+    {
+      "id": "lp-actor-scope-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/deferred-runtime.md",
+        "title": "Actor scopes and bounded work queues"
+      }
+    },
+    {
+      "id": "lp-actor-scope-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Deferred.cpp",
+        "title": "Source for Actor scopes and bounded work queues"
+      }
+    },
+    {
+      "id": "lp-actor-scope-live-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-actor-scope-live-check"
+      }
+    },
+    {
+      "id": "lp-actor-selection-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-actor-selection-contract.json",
+        "title": "Actor group isolation and deferred updates in SE"
+      }
+    },
+    {
+      "id": "lp-archive-requirement-index-26122889",
+      "kind": "observation",
+      "payload": {
+        "artifact": "0ae0be8475b31a3f31d0ed65c99970a4db8d35add86657da01d938a731887236",
+        "commit": "26122889d89131c0c8c548fa679e92a73be21632",
+        "locator": "ai-project-meta@26122889d89131c0c8c548fa679e92a73be21632:projects/skyrim-modding/knowledge/requirements.json",
+        "title": "Archived requirement and obligation index. Prior knowledge paths are relative to projects/skyrim-modding at this Git revision. Original observations retain their recorded scope and artifact digest."
+      }
+    },
+    {
+      "id": "lp-autotest-07dc1c9-archive-fixture-20261214",
+      "kind": "observation",
+      "payload": {
+        "artifact": "2c0f1a5c60fdfbbe768b463a4ee9d4583be8f6ae89ae7a89713154313abe65a3",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "knowledge/living-physique/develop-handoff-20261214.md",
+        "title": "Nutrition collectors verify Skyrim Autotest 07dc1c9 archive members and reject an altered retained member"
+      }
+    },
+    {
+      "id": "lp-autotest-continuous-pause-source-gap-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "6b9231939f5c8271f91757f5909fbfec34b5d028ef818ec612ceddfd9046d09c",
+        "commit": "d42893201188725f2dcabcf42e02bf8509f3b937",
+        "locator": "knowledge/living-physique/autotest-test-se-read-convergence.md",
+        "title": "Inventory source checker explicitly reports that sampled pause does not prove continuity"
+      }
+    },
+    {
+      "id": "lp-autotest-qualification-gap-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "d2343b3ebb48db38c13d151af6b69a2f1c51b0457a5cf8bc4efbd81adecbb5d9",
+        "commit": "d42893201188725f2dcabcf42e02bf8509f3b937",
+        "locator": "knowledge/living-physique/autotest-development-requirements.md",
+        "title": "Static audit of role manifests and graph finds no qualified LP semantic route"
+      }
+    },
+    {
+      "id": "lp-autotest-semantic-poll-repro-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "71dae89724b783ec8a60f12ce1d6c59a13b312795722cd6cf7256c8abd94ed9c",
+        "commit": "d42893201188725f2dcabcf42e02bf8509f3b937",
+        "locator": "knowledge/living-physique/autotest-test-se-read-convergence.md",
+        "title": "Polygon TEST SE plan compiles typed LP polling to a rejected executor step"
+      }
+    },
+    {
+      "id": "lp-autotest-test-se-q1-native-readbacks-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "25f823f2d8e5a13688eb865dd2ffb6e83e820f30c839ce86b73b25279357f6cb",
+        "commit": "d42893201188725f2dcabcf42e02bf8509f3b937",
+        "locator": "knowledge/living-physique/test-se-native-q1-20261206.md",
+        "title": "TEST SE native LP player readback observed in gameplay; paused coverage unavailable"
+      }
+    },
+    {
+      "id": "lp-body-family-calibration",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-body-family-calibration"
+      }
+    },
+    {
+      "id": "lp-body-morph-projection",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Signed activity and body profile matrices"
+      }
+    },
+    {
+      "id": "lp-body-profile-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/matrix-layers.md",
+        "title": "Four calibrated morph profile JSONs"
+      }
+    },
+    {
+      "id": "lp-body-profile-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/resources/profiles",
+        "title": "Source for Four calibrated morph profile JSONs"
+      }
+    },
+    {
+      "id": "lp-calibrated-body-profiles",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "HIMBO, CBBE, 3BA and BHUNP body profiles"
+      }
+    },
+    {
+      "id": "lp-core-tests-06729df",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/test/cpp/CoreTests.cpp#lp::evaluate",
+        "title": "Signed regional projection and invalid-input tests"
+      }
+    },
+    {
+      "id": "lp-decay-analytic-proof",
+      "kind": "evidence",
+      "payload": {
+        "method": "formal-proof",
+        "path": "knowledge/living-physique/decay-model.md",
+        "title": "Real-valued post-grace decay threshold evidence"
+      }
+    },
+    {
+      "id": "lp-deferred-actor-scopes",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-deferred-actor-scopes"
+      }
+    },
+    {
+      "id": "lp-deferred-admission-pressure-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-deferred-admission-pressure-check"
+      }
+    },
+    {
+      "id": "lp-develop-06729df-scope",
+      "kind": "observation",
+      "payload": {
+        "artifact": "e395a2fb4314fd4cfe7d8cebb2081505ef1798a9581f67c23401fb974912fa9d",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/test/docs/nutrition-boundaries.md",
+        "title": "Nutrition source-check boundary for the captured inventory movie. Live behavior requires a separate observation."
+      }
+    },
+    {
+      "id": "lp-develop-checkpoint-20261214",
+      "kind": "observation",
+      "payload": {
+        "artifact": "817c04027b300b2bbe97b3d3b26fe29a4bd4cf569ac5f55cbc2937678272050b",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "knowledge/living-physique/develop-handoff-20261214.md",
+        "title": "Develop source, exact runtime archive, test-only changes and continuation map"
+      }
+    },
+    {
+      "id": "lp-durable-movement-pressure-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "bf7777cfcc6f41f269eae719026714a708efb9f19d3184e950ad9249125010b0",
+        "commit": "093638a61823494d47edb0095689b8f4a4a4b327",
+        "locator": "knowledge/living-physique/review-build-20261206.md",
+        "title": "Reserved movement admission reproduces all 2/2/30-second windows and refuses the excluded interval in the offline pressure case"
+      }
+    },
+    {
+      "id": "lp-editor-replay-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-editor-replay-contract.json",
+        "title": "Shared source parity and Morphbench settings round trip"
+      }
+    },
+    {
+      "id": "lp-fresh-dll-wasm-parity-20261214",
+      "kind": "observation",
+      "payload": {
+        "artifact": "0187c779b42794263a242a237f4140c42958b95dfcccee10cc0ef7ee8c602357",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "knowledge/living-physique/develop-handoff-20261214.md",
+        "title": "Fresh develop build passes all 18 CTest suites, reproduces reviewed DLL and matches 1257 native/WASM requests"
+      }
+    },
+    {
+      "id": "lp-live-activity-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-live-activity-check"
+      }
+    },
+    {
+      "id": "lp-live-activity-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-live-activity-contract.json",
+        "title": "Observed SE activity and idle response"
+      }
+    },
+    {
+      "id": "lp-live-body-capture-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-live-body-capture-check"
+      }
+    },
+    {
+      "id": "lp-live-body-profile-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-live-body-profile-contract.json",
+        "title": "Four-family before and after comparisons in game"
+      }
+    },
+    {
+      "id": "lp-live-nutrition-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-live-nutrition-contract.json",
+        "title": "Nutrition, exercise and Survival timing in SE"
+      }
+    },
+    {
+      "id": "lp-live-persistence-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-live-persistence-check"
+      }
+    },
+    {
+      "id": "lp-live-persistence-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-live-persistence-contract.json",
+        "title": "Native save and load with separate morph contributions"
+      }
+    },
+    {
+      "id": "lp-morphbench-four-profile-previews-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "b5fff11ded2f93ff1033e9afaaa64bae1eb167dd7b6f129f6c8f1532249a0d9e",
+        "commit": "d64bcff0ff579e43b9dfde057fe6130774942728",
+        "locator": "knowledge/living-physique/review-build-20261206.md",
+        "title": "Seventy-two original offline PNGs and twenty-four matched comparisons at weight 50"
+      }
+    },
+    {
+      "id": "lp-morphbench-v089-ordered-preview-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "e267249697c0d284f8d761f7e4510751040a5f23d753e6ebd57fe55c016dd81e",
+        "commit": "623c2e28144ad8d4251601e187e51f20aa047fde",
+        "locator": "knowledge/living-physique/review-build-20261206.md#morphbench-scoped-sdk-observations",
+        "title": "Exact LP ordered interactions and owned before/after preview on Morphbench v089"
+      }
+    },
+    {
+      "id": "lp-morphbench-v090-ordered-preview-20261206",
+      "kind": "observation",
+      "payload": {
+        "artifact": "9174e383a596940838df1d3b7acd88e31f989214bb53b6fc12e946e316e19ddb",
+        "commit": "d9c951bc3343cefb2cf5a110421d50b13350c3c8",
+        "locator": "knowledge/living-physique/review-build-20261206.md#morphbench-scoped-sdk-observations",
+        "title": "Exact LP ordered interactions and owned before/after preview on Morphbench v090"
+      }
+    },
+    {
+      "id": "lp-movement-backpressure-loses-interval",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Numerical queue refusal consumes an observed movement interval"
+      }
+    },
+    {
+      "id": "lp-movement-pressure-c786-20261123",
+      "kind": "observation",
+      "payload": {
+        "artifact": "6301d14fb9e4237dfe853f149c1923b1ee96a50d1d296c1ff25b5cec992bce10",
+        "commit": "c786d75502bae02e35835f44a5acba878fa23a7b",
+        "locator": "Builds/lp-mixed-queue-pressure-20261123/PRESSURE.json",
+        "title": "Controlled mixed-role native workload loses one interval after admission refusal"
+      }
+    },
+    {
+      "id": "lp-native-activity-replay-20261202",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/living-physique/activity-replay-evidence.md",
+        "title": "Signed chronology and regional activity admission through JSONL evidence"
+      }
+    },
+    {
+      "id": "lp-native-nutrition-live-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-native-nutrition-live-check"
+      }
+    },
+    {
+      "id": "lp-native-projection-replay-20261202",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/living-physique/projection-replay-evidence.md",
+        "title": "Add two signed source layers before one output clamp evidence"
+      }
+    },
+    {
+      "id": "lp-nutrition-archive-06729df",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/test/python/inventory_movie_evidence.py#reviewed_executor",
+        "title": "Pinned 07dc1c9 archive identity and tampering control"
+      }
+    },
+    {
+      "id": "lp-nutrition-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/integration-api.md",
+        "title": "Mode, food-event and reserve integration"
+      }
+    },
+    {
+      "id": "lp-nutrition-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Runtime.cpp#ProcessEvent",
+        "title": "Source for Mode, food-event and reserve integration"
+      }
+    },
+    {
+      "id": "lp-nutrition-runtime",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Optional nutrition, energy, fat and Bethesda Survival integration"
+      }
+    },
+    {
+      "id": "lp-observed-load-admission-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/handoff-contracts/lp-observed-load-admission-contract.json",
+        "title": "Movement accounting with bounded queue pressure"
+      }
+    },
+    {
+      "id": "lp-offline-editor-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "lp-offline-editor-check"
+      }
+    },
+    {
+      "id": "lp-offline-editor-review-build-20261206",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/living-physique/review-build-20261206.md",
+        "title": "Reproducible native/WASM comparison and scoped editor evidence"
+      }
+    },
+    {
+      "id": "lp-optional-nutrition",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-optional-nutrition"
+      }
+    },
+    {
+      "id": "lp-persistence-and-skee",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "SKSE state and RaceMenu contribution ownership"
+      }
+    },
+    {
+      "id": "lp-portable-editor",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-portable-editor"
+      }
+    },
+    {
+      "id": "lp-portable-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/workbench.md",
+        "title": "Portable JSONL workbench protocol"
+      }
+    },
+    {
+      "id": "lp-portable-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Workbench.cpp",
+        "title": "Source for Portable JSONL workbench protocol"
+      }
+    },
+    {
+      "id": "lp-preview-editor-v089-20261123",
+      "kind": "observation",
+      "payload": {
+        "artifact": "fd0af482fe9bd2d2da773af102f22359c849912f2fe7c4bfb3c6ad228815ba12",
+        "commit": "c30fa2e3e915e1c475ed7333e78dec067b67ab65",
+        "locator": "Builds/lp-chronological-morphbench-c786d75-20261123/editor/browser/editor-ui.json",
+        "title": "Scoped LP preview editor, same-frame controls and settings round trip on Morphbench v0.8.9"
+      }
+    },
+    {
+      "id": "lp-projection-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/docs/matrix-layers.md",
+        "title": "Native signed morph projection"
+      }
+    },
+    {
+      "id": "lp-projection-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Core.cpp#evaluate",
+        "title": "Source for Native signed morph projection"
+      }
+    },
+    {
+      "id": "lp-projection-jsonl-replay",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/living-physique/projection-candidate.smt2",
+        "entry": "lp-projection-jsonl-replay"
+      }
+    },
+    {
+      "id": "lp-projection-order-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/living-physique/projection-observable.json",
+        "title": "Add two signed source layers before one output clamp"
+      }
+    },
+    {
+      "id": "lp-readback-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/test/devbench/README.md",
+        "title": "Owned-world Autotest actor-snapshot"
+      }
+    },
+    {
+      "id": "lp-readback-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Plugin.cpp#LP_CopyActorReadbackV1",
+        "title": "Source for Owned-world Autotest actor-snapshot"
+      }
+    },
+    {
+      "id": "lp-save-entry-api",
+      "kind": "interface",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Plugin.cpp#SKSEPluginLoad",
+        "title": "SKSE serialization callbacks"
+      }
+    },
+    {
+      "id": "lp-save-entry-source",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/main/cpp/Runtime.cpp#save",
+        "title": "Source for SKSE serialization callbacks"
+      }
+    },
+    {
+      "id": "lp-se-actor-observer",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Owned actor readback and archived test evidence for SE"
+      }
+    },
+    {
+      "id": "lp-shared-portable-core",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Portable native simulation and locked evaluator"
+      }
+    },
+    {
+      "id": "lp-signed-projection",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-signed-projection"
+      }
+    },
+    {
+      "id": "lp-state-and-morph-ownership",
+      "kind": "requirement",
+      "payload": {
+        "entry": "lp-state-and-morph-ownership"
+      }
+    },
+    {
+      "id": "lp-workbench-tests-06729df",
+      "kind": "symbol",
+      "payload": {
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8",
+        "locator": "src/test/cpp/WorkbenchTests.cpp#lp::workbenchRequest",
+        "title": "Portable evaluator round-trip tests"
+      }
+    },
+    {
+      "id": "living-physique-reported-checkpoint-20261214",
+      "kind": "observation",
+      "payload": {
+        "title": "Chat reports 18 passing CTest suites and 1257 matching CLI and WASM evaluations. TEST SE and visual acceptance remain open.",
+        "artifact": "346b5a0729bf3e0e105e4c0feadd598342214ecb3ba9a840435bbc03770fe626",
+        "locator": "owner-relayed-chat-summary/2026-12-14/sha256-of-summary",
+        "commit": "06729dfee1929f507cefc80d119d4407db1338d8"
+      }
+    }
+  ],
+  "product": "living-physique",
+  "version": 1
+}
