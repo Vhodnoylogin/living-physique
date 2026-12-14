@@ -504,6 +504,116 @@
       "relation": "observed-on",
       "source_id": "lp-workbench-native-parity-20261215",
       "target_id": "lp-shared-portable-core"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-morphbench-editor",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "lp-portable-editor",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "requires",
+      "source_id": "lp-morphbench-editor",
+      "target_id": "lp-shared-portable-core"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-component-api-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "lp-editor-replay-contract",
+      "target_id": "lp-editor-component-api-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-build-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-editor-component-api-568d71c",
+      "target_id": "lp-editor-build-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-timeline-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-editor-component-api-568d71c",
+      "target_id": "lp-editor-timeline-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-preview-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-editor-component-api-568d71c",
+      "target_id": "lp-editor-preview-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-matrices-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "lp-editor-component-api-568d71c",
+      "target_id": "lp-editor-matrices-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-component-test-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "calls",
+      "source_id": "lp-editor-component-test-568d71c",
+      "target_id": "lp-editor-build-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-sequence-test-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "calls",
+      "source_id": "lp-editor-sequence-test-568d71c",
+      "target_id": "lp-editor-preview-568d71c"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "lp-editor-parity-test-568d71c",
+      "target_id": "living-physique"
+    },
+    {
+      "relation": "calls",
+      "source_id": "lp-editor-parity-test-568d71c",
+      "target_id": "lp-editor-timeline-568d71c"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-editor-single-tree-20261215",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-editor-browser-20261215",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-game-archive-editor-exclusion-20261215",
+      "target_id": "lp-morphbench-editor"
     }
   ],
   "nodes": [
@@ -1176,6 +1286,116 @@
         "commit": "f8ac2cfaed0b1c60324fe04dae966f7e1c995e7f",
         "locator": "Builds/lp-projection-and-sequence-20261215/offline.json",
         "title": "Separate Living Physique Morphbench plugin 098fc1dd14db8886db6809e58aa6928e89597954 pinned this native parser. Its 18 source hashes and both CLAW Projection hashes match Git. Detached tests passed 28 of 28 with 1257 native and WASM requests each and maximum numeric difference zero. Renderer and gameplay remain untested here."
+      }
+    },
+    {
+      "id": "lp-morphbench-editor",
+      "kind": "feature",
+      "payload": {
+        "title": "Living Physique component for timeline preview, profile and matrix editing in Morphbench",
+        "state": "implemented"
+      }
+    },
+    {
+      "id": "lp-editor-component-api-568d71c",
+      "kind": "interface",
+      "payload": {
+        "title": "Build the editor from the containing LP checkout and use its scoped Morphbench UI",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/README.md"
+      }
+    },
+    {
+      "id": "lp-editor-build-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Build WebAssembly with the verified local native sources",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/main/python/build.py"
+      }
+    },
+    {
+      "id": "lp-editor-timeline-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Translate quantities, elapsed time and food into a reproducible sequence",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/main/web/sequence.js"
+      }
+    },
+    {
+      "id": "lp-editor-preview-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Own the before and after preview handles",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/main/web/main.js"
+      }
+    },
+    {
+      "id": "lp-editor-matrices-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Edit the two layers and export the result",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/main/web/editor.js"
+      }
+    },
+    {
+      "id": "lp-editor-component-test-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Reject mixed sources, invalid outputs and changed resolver",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/test/test_component.py"
+      }
+    },
+    {
+      "id": "lp-editor-sequence-test-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Drive an ordered timeline in the browser",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/test/browser/interaction-sequence.cjs"
+      }
+    },
+    {
+      "id": "lp-editor-parity-test-568d71c",
+      "kind": "symbol",
+      "payload": {
+        "title": "Compare the native CLI with WebAssembly",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "src/main/morphbench-plugin/src/test/node/offline.cjs"
+      }
+    },
+    {
+      "id": "lp-editor-single-tree-20261215",
+      "kind": "observation",
+      "payload": {
+        "artifact": "325f2e9bf0f53b25968865081f5f6e6a62115e96fccb114a7b94237659fe1056",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "Builds/claw-transition-20261215/lp-integrated-test/integrated-final.json",
+        "title": "Same-tree build of the optional editor matched the 12-member historical ZIP 08f0fd15. Detached parity passed 28 cases with 1257 requests per engine and 16384 bit-equal projection values. Foreign native roots and corrupt shared inputs were rejected."
+      }
+    },
+    {
+      "id": "lp-editor-browser-20261215",
+      "kind": "observation",
+      "payload": {
+        "artifact": "1a3648554f3d10948d4a631583fbef313e20ec8a1a4b034eca2be91d8f32de96",
+        "commit": "e0d72afd0e2d80e0b0117b3d4c3c87a094559d73",
+        "locator": "Builds/claw-transition-20261215/lp-browser/trial1/receipt.json",
+        "title": "Chrome and Morphbench 23cc6cf passed 21 layer checks and four interaction cases. A swim, melee, food and wait sequence left the first HIMBO preview neutral and changed 14503 of 14597 vertices in the second. Offline editor only."
+      }
+    },
+    {
+      "id": "lp-game-archive-editor-exclusion-20261215",
+      "kind": "observation",
+      "payload": {
+        "artifact": "3f9066a016570f21403e6935b7a1231e75efd2d0a679f181d995104d688088f7",
+        "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
+        "locator": "Builds/claw-transition-20261215/lp-integrated-test/game-package/game-parity.json",
+        "title": "The game package retained all 21 members and its exact byte stream using unchanged native and Papyrus inputs. The game manifest excludes the optional editor and its machine-local configuration."
       }
     }
   ],
