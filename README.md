@@ -35,12 +35,14 @@ or original third-party mod assets are redistributed with this source.
 See `src/main/docs/architecture.md` and `src/main/docs/build.md` for the contract
 and build instructions. The initial configuration is intentionally editable JSON.
 
-The independent `living-physique-morphbench-plugin` workbench compiles this
+The [Morphbench editor](src/main/morphbench-plugin/README.md) is part of Living Physique. It compiles this
 repository's portable C++ into WebAssembly. Its dependency lock pins the actual
 simulation, parser, activity classifiers, codec and body profiles. The JSONL
 comparison executable and protocol are documented in `src/main/docs/workbench.md`.
 The workbench edits both matrices and regional growth/decline rates, replays an
-explicit preview scenario, and exports native settings/profile JSON files.
+sequence of activity, combat and meals, and exports native settings and profiles.
+Build it from this checkout with [the editor instructions](src/main/morphbench-plugin/src/main/docs/build.md).
+Install the editor ZIP into Morphbench. The game archive stays independent.
 
 The source-grounded [matrix and actor-scheduling design](src/main/docs/matrix-runtime-design.md)
 compares CLAW and Living Physique and specifies numeric result storage. The

@@ -230,7 +230,7 @@ large-NPC streaming and companion-framework behavior. The first release remains
 private and unpublished. Preparation and startup failures are retained separately
 from passing subject evidence.
 
-The independent Morphbench plugin is an additional offline adapter. It compiles
+The bundled editor source is an additional offline adapter. It compiles
 the exact portable C++ sources into WebAssembly, with an explicit dependency lock,
 and applies evaluated morphs through the host's public scoped-preview SDK. The
 same configuration validators serve filesystem and in-memory JSON consumers.

@@ -61,7 +61,7 @@ Living Physique has no local arithmetic fallback.
 
 Native CMake verifies the header and shared interface target against
 `src/main/dependencies/projection.sha256` and `projection.cmake.sha256`, then
-compiles the dependency in place. The independent Morphbench plugin separately
+compiles the dependency in place. The bundled editor source separately
 pins its complete native-source closure; update and qualify that lock when
 adopting a changed source dependency. Neither DLL loads a shared runtime DLL.
 

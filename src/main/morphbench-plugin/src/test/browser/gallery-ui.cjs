@@ -1,0 +1,59 @@
+/* Standalone scenario gallery QA. Uses an isolated Chrome profile and local files;
+ * never starts a server, installs a plugin or rewrites source captures. */
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto"),{pathToFileURL}=require("node:url");
+const args={};for(let i=2;i<process.argv.length;i+=2){assert.ok(process.argv[i].startsWith("--")&&process.argv[i+1],"Use --name value pairs");args[process.argv[i].slice(2)]=process.argv[i+1];}
+assert.ok(args.gallery&&args.output,"Supply --gallery directory and --output directory");
+const gallery=path.resolve(args.gallery),output=path.resolve(args.output),sha=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
+require("./paths.cjs").checkEvidence(output);
+const playwright=require(args.playwright||process.env.LP_PLAYWRIGHT||"playwright");
+fs.mkdirSync(output,{recursive:true});
+const manifestBytes=fs.readFileSync(path.join(gallery,"manifest.json")),manifest=JSON.parse(manifestBytes),imageHashes={};
+const report={schema:1,kind:"standalone-scenario-gallery-ui",gallery,started:new Date().toISOString(),actualBrowserExecuted:false,gameLaunched:false,mo2FilesWritten:false,hostModified:false,tests:[],selections:[],screenshots:[],console:[],pageErrors:[],failedRequests:[],failedResponses:[],manifestSha256:sha(manifestBytes),htmlSha256:sha(fs.readFileSync(path.join(gallery,"index.html")))};
+const check=(name,evidence={})=>{report.tests.push({name,passed:true,...evidence});process.stdout.write(name+": passed\n");};
+const names=["neutral","trained","rested"],combinations=[];
+async function run(){
+ for(const [mode,data] of Object.entries(manifest.modes)){
+  const raw=fs.readFileSync(path.join(gallery,"reports",mode+".json")),capture=JSON.parse(raw);assert.equal(sha(raw),data.reportSha256);assert.equal(capture.passed,true);assert.equal(capture.mainUnchanged,true);
+  for(const profile of data.profiles)for(const view of profile.views){
+   assert.equal(view.images.length,3);const source=capture.profiles.find(p=>p.profile===profile.id).views.find(v=>v.view===view.view&&v.framing===view.framing);
+   for(let i=0;i<3;i++){const relative=view.images[i],bytes=fs.readFileSync(path.join(gallery,relative));assert.equal(sha(bytes),source.singles[i].sha256,relative);imageHashes[relative]=sha(bytes);}
+   combinations.push({mode,profile:profile.id,view:view.view,framing:view.framing,images:view.images,labels:data.labels,states:profile.states});
+  }
+ }
+ assert.equal(combinations.length,72);assert.equal(Object.keys(imageHashes).length,216);report.imageHashes=imageHashes;check("216 source PNGs match retained capture report hashes",{images:216,combinations:72});
+ const context=await playwright.chromium.launchPersistentContext(path.join(output,"chromium-profile"),{executablePath:args.chrome||process.env.LP_CHROME,headless:true,viewport:{width:1440,height:1100}});
+ try{
+  const page=context.pages()[0]||await context.newPage();report.browser=context.browser()?.version();
+  page.on("console",m=>report.console.push({type:m.type(),text:m.text()}));page.on("pageerror",e=>report.pageErrors.push(e.stack||String(e)));page.on("requestfailed",r=>report.failedRequests.push({url:r.url(),error:r.failure()?.errorText}));page.on("response",r=>{if(r.status()>=400)report.failedResponses.push({url:r.url(),status:r.status()});});
+  await page.goto(pathToFileURL(path.join(gallery,"index.html")).href,{waitUntil:"load"});report.actualBrowserExecuted=true;
+  async function loaded(){await page.waitForFunction(()=>[...document.images].length===5&&[...document.images].every(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0));}
+  async function select(item){for(const key of ["mode","profile","view","framing"])await page.locator("#"+key).selectOption(item[key]);await loaded();}
+  async function compare(pair,item){await page.locator("#pair").selectOption(pair);await loaded();const [a,b]=pair.split(",").map(Number),state=await page.evaluate(()=>({under:document.getElementById("under").getAttribute("src"),over:document.getElementById("over").getAttribute("src"),left:document.getElementById("leftLabel").textContent,right:document.getElementById("rightLabel").textContent}));assert.deepEqual(state,{under:item.images[a],over:item.images[b],left:item.labels[a],right:item.labels[b]});}
+  async function shot(name,locator){if(locator)await locator.scrollIntoViewIfNeeded();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));const file=name+".png";await page.screenshot({path:path.join(output,file)});const bytes=fs.readFileSync(path.join(output,file));report.screenshots.push({file,scope:"browser viewport",sha256:sha(bytes),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});}
+  for(const item of combinations){
+   await select(item);const cards=await page.locator("#triad article").evaluateAll(cards=>cards.map(card=>({title:card.querySelector("h2").textContent,src:card.querySelector("img").getAttribute("src"),width:card.querySelector("img").naturalWidth,height:card.querySelector("img").naturalHeight,details:card.querySelector("small").textContent})));
+   assert.equal(cards.length,3);for(let i=0;i<3;i++){assert.equal(cards[i].title,item.labels[i]);assert.equal(cards[i].src,item.images[i]);assert.ok(cards[i].width>0&&cards[i].height>0);assert.ok(cards[i].details.includes("День "+item.states[names[i]].day+" · запас "+item.states[names[i]].reserve.toFixed(3)));}
+   for(const pair of ["0,1","0,2","1,2"])await compare(pair,item);
+   report.selections.push({mode:item.mode,profile:item.profile,view:item.view,framing:item.framing,images:cards.map(c=>({src:c.src,width:c.width,height:c.height}))});
+  }
+  check("All scenario/body/view/crop selections and all three image pairs load",{selections:72,pairs:216});
+  const representative=combinations.find(c=>c.mode==="training"&&c.profile==="himbo"&&c.view==="side"&&c.framing==="torso");await select(representative);await compare("0,1",representative);
+  const geometry=await page.locator("#frame").evaluate(frame=>{const box=n=>{const r=n.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};};return{frame:box(frame),under:box(frame.querySelector("#under")),over:box(frame.querySelector("#over"))};});assert.deepEqual(geometry.under,geometry.over);assert.ok(geometry.frame.width<=800&&geometry.frame.height>0);
+  for(const split of [0,25,50,100]){await page.locator("#split").fill(String(split));const clip=await page.locator("#over").evaluate(n=>getComputedStyle(n).clipPath);assert.equal(clip,`inset(0px 0px 0px ${split}%)`);}
+  await page.locator("#split").fill("50");await shot("training-himbo-side-torso-overlay",page.locator("#frame"));check("Overlay shares one image rectangle and honors the split endpoints",{geometry});
+  await page.locator("#blink").click();assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).clipPath),"none");await page.waitForFunction(()=>document.getElementById("frame").classList.contains("base"));assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"hidden");await page.waitForFunction(()=>!document.getElementById("frame").classList.contains("base"));assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"visible");
+  await page.locator("#blink").click();assert.equal(await page.locator("#frame").getAttribute("class"),"frame");await page.waitForTimeout(750);assert.equal(await page.locator("#frame").getAttribute("class"),"frame");
+  await page.locator("#blink").click();await page.locator("#pair").selectOption("0,2");await page.waitForTimeout(750);assert.equal(await page.locator("#frame").getAttribute("class"),"frame");await page.locator("#blink").click();await page.locator("#view").selectOption("front");await page.waitForTimeout(750);assert.equal(await page.locator("#frame").getAttribute("class"),"frame");check("Blink alternates both full frames; stop, pair changes and view changes clear its timer");
+  const hold=page.locator("#hold");await hold.scrollIntoViewIfNeeded();const box=await hold.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"hidden");await page.mouse.move(5,5);await page.mouse.up();assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"visible");
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await hold.dispatchEvent("pointercancel",{pointerId:1,pointerType:"mouse"});assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"visible");await page.mouse.up();
+  await page.locator("#blink").click();await hold.scrollIntoViewIfNeeded();const next=await hold.boundingBox();await page.mouse.move(next.x+next.width/2,next.y+next.height/2);await page.mouse.down();assert.equal(await page.locator("#frame").getAttribute("class"),"frame base");await page.mouse.up();assert.equal(await page.locator("#frame").getAttribute("class"),"frame");check("Pointer hold shows the first frame, releases outside, cancels and stops blinking");
+  for(const width of [768,390]){await page.setViewportSize({width,height:1000});for(const item of combinations){await select(item);const layout=await page.evaluate(()=>({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,images:[...document.images].map(n=>{const r=n.getBoundingClientRect();return{left:r.left,right:r.right};})}));assert.ok(layout.scroll<=layout.client+1,JSON.stringify({item,width,layout}));assert.ok(layout.images.every(r=>r.left>=0&&r.right<=layout.client+1));}await page.evaluate(()=>scrollTo(0,0));await shot("gallery-width-"+width);}
+  check("All 72 selections fit tablet and narrow viewports without horizontal overflow",{widths:[768,390]});
+  await hold.focus();for(const key of ["Space","Enter"]){await page.keyboard.down(key);assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"hidden",key+" must hold the first frame");await page.keyboard.up(key);assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"visible");}await page.keyboard.down("Space");await page.locator("#blink").focus();await page.keyboard.up("Space");assert.equal(await page.locator("#over").evaluate(n=>getComputedStyle(n).visibility),"visible");check("Keyboard hold works with Space and Enter and releases on blur");
+  await page.setViewportSize({width:1440,height:1100});for(const sample of [{mode:"training",profile:"himbo",view:"front",framing:"body"},{mode:"nutrition",profile:"cbbe",view:"side",framing:"torso"},{mode:"exercise",profile:"3ba",view:"back",framing:"body"},{mode:"nutrition",profile:"bhunp",view:"front",framing:"body"}]){await select(sample);await page.evaluate(()=>scrollTo(0,0));await shot(Object.values(sample).join("-"));}
+  assert.deepEqual(report.pageErrors,[]);assert.deepEqual(report.failedRequests,[]);assert.deepEqual(report.failedResponses,[]);assert.deepEqual(report.console.filter(m=>m.type==="error"),[]);check("No browser script, console or resource errors");
+  for(const [relative,hash] of Object.entries(imageHashes))assert.equal(sha(fs.readFileSync(path.join(gallery,relative))),hash,relative);report.sourcePngBytesUnchanged=true;check("Source PNG bytes remain unchanged after browser QA");report.passed=true;
+ }finally{await context.close();}
+}
+run().catch(error=>{report.passed=false;report.error=error.stack||String(error);process.exitCode=1;}).finally(()=>{report.finished=new Date().toISOString();fs.writeFileSync(path.join(output,"gallery-ui.json"),JSON.stringify(report,null,2)+"\n");process.stdout.write(JSON.stringify({passed:report.passed,tests:report.tests.length,selections:report.selections.length,report:path.join(output,"gallery-ui.json"),error:report.error||null},null,2)+"\n");});

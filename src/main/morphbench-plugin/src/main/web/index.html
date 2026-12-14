@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Living Physique</title><link rel="stylesheet" href="style.css">
+<script src="/web/addon-sdk.js" defer></script><script src="kernel.js" defer></script>
+<script src="catalog.js" defer></script><script src="preview-framing.js" defer></script><script src="workbench.js" defer></script><script src="sequence.js" defer></script><script src="editor.js" defer></script><script src="main.js" defer></script>
+</head><body>
+<header><span class="eyebrow">LIVING PHYSIQUE</span><h1>Activity-Driven Body Morphs</h1><p>Активность формирует тело. Бездействие постепенно меняет его в обратную сторону.</p></header>
+<p id="status" role="status">Загрузка C++ → WebAssembly…</p>
+<section><h2>Тело и сравнение</h2>
+<label>Профиль тела<select id="profile"></select></label>
+<label>Модель Morphbench<select id="model"></select></label>
+<div class="buttons"><button id="open">Открыть исходное и изменённое тело</button><button id="close">Закрыть пару</button></div>
+<p id="previewStatus">Модели ещё не открыты. Слева будет исходная форма, справа — результат.</p>
+<div class="buttons"><button id="apply">Применить форму</button><label class="check"><input id="live" type="checkbox" checked>Применять после действий</label></div>
+<div class="buttons"><button id="front" class="secondary">Спереди</button><button id="side" class="secondary">Сбоку</button><button id="back" class="secondary">Сзади</button><button id="torso" class="secondary">Крупно: корпус</button><button id="align" class="secondary">Выровнять масштаб</button></div>
+<p class="note">После применения формы масштаб обеих моделей выравнивается по исходному телу. После вращения или увеличения мышью нажмите «Выровнять масштаб» для точного сравнения.</p>
+<p class="note">Фиксированная геометрия выбранного NIF. Значения относятся к вкладу Living Physique поверх исходного тела. UNP без TRI не поддерживается.</p>
+</section>
+<section id="interactionSequence"><h2>Последовательность действий</h2>
+<p class="note">Шаги выполняются сверху вниз от исходной формы. Длительность движения задаёт нагрузку. Для боя можно задать число событий или длительность и частоту засчитываемых попаданий. Игровые часы идут только на шагах бездействия.</p>
+<ol id="sequenceRows" class="sequence-rows" aria-label="Шаги расчёта"></ol>
+<div class="buttons"><button id="sequenceRun">Рассчитать последовательность</button><button id="sequenceAdd" class="secondary">Добавить шаг</button><button id="sequenceExample" class="secondary">Пример с плаванием, мечом и сыром</button></div>
+<p id="sequenceStatus" class="note" aria-live="polite"></p>
+<p id="sequenceResult" class="note" aria-live="polite"></p>
+<p class="note">Каждый предмет еды учитывается как отдельный приём с питательностью из настроек. Чтобы учитывать еду, включите <a href="#nutritionMode" id="sequenceNutrition">питание</a>.</p>
+</section>
+<section id="previewScenario"><h2>Проверочная форма для настройки</h2>
+<p class="note">Начальный пример — 30 дней плавания. Он делает влияние матриц и скорости роста видимым сразу. Любая правка заново рассчитывает тот же сценарий C++-ядром; тренировки не накапливаются и реальные часы не идут.</p>
+<label>Источник показанной формы<select id="previewMode"><option value="calibration" selected>Проверочный сценарий</option><option value="actual">Ваши действия и ручные часы</option><option value="sequence" disabled>Рассчитанная последовательность</option></select></label>
+<div class="row"><label>Действие<select id="scenarioActivity"></select></label><label>Количество за день<input id="scenarioUnits" type="number" min="0" max="10000" step="1" value="600"></label></div>
+<div class="row"><label>Дней активности<input id="scenarioDays" type="number" min="0" max="365" step="1" value="30"></label><label>Затем дней бездействия<input id="scenarioRest" type="number" min="0" max="3650" step="1" value="0"></label><label>Порций за день активности<input id="scenarioFood" type="number" min="0" max="10000" step="0.5" value="3"></label></div>
+<details><summary>Образец Survival для офлайн-проверки</summary><label>Данные источника<select id="survivalSample"><option value="none">Survival выключен / нет образца</option><option value="missing">Survival включён, данные недоступны</option><option value="manual">Ручной образец: Survival включён</option></select></label><div class="row"><label>Голод 0…1<input id="survivalHunger" type="number" min="0" max="1" step="0.05" value="0"></label><label>Граница сытости 0…&lt;1<input id="survivalThreshold" type="number" min="0" max="0.999999" step="0.05" value="0.2"></label></div><p class="note">Это введённый вручную образец, удерживаемый весь проверочный интервал. Стенд не получает телеметрию игры. Настоящий Survival сам управляет голодом; питание добавляет запас только при событии еды в состоянии сытости. Тот же образец записывается для новых ручных действий.</p></details>
+<p id="previewSource" class="preview-source" aria-live="polite"></p><p class="note">Для проверки ветви −1 задайте, например, 60 дней бездействия. Питание учитывается в автономном режиме. Режим Survival требует настоящих данных игры и здесь показывает недоступность источника.</p>
+</section>
+<section><h2>Активность и время</h2>
+<p id="clock" class="clock" aria-live="polite">Игровой день 0</p>
+<p class="note">Часы стенда двигаются только по команде. Количество активности задаёт нагрузку: 600 секунд бега сами по себе не переводят часы на 10 минут. Пока стенд открыт, время не идёт.</p>
+<div class="row"><label>Действие<select id="activity"></select></label><label><span id="unitsLabel">Количество</span><input id="units" type="number" min="0" max="10000" step="1" value="600" aria-describedby="activityNote"></label></div>
+<p id="activityNote" class="note"></p>
+<div class="buttons"><button id="train">Выполнить действие</button><button id="nextDay">Следующий игровой день</button></div>
+<div class="row"><label>Игровых часов<input id="hours" type="number" min="0" max="87600" step="0.5" value="6"></label><button id="advanceHours">Пропустить часы</button></div>
+<div class="row"><label>Дней бездействия<input id="restDays" type="number" min="0" max="3650" step="1" value="30"></label><button id="rest">Пропустить время</button></div>
+<div class="row"><label>Дней тренировок<input id="trainingDays" type="number" min="1" max="365" step="1" value="30"></label><button id="repeat">Повторять выбранное действие каждый день</button></div>
+<p class="note">Повторение сначала переводит часы на сутки, затем учитывает один пакет активности. Так повторяется каждый выбранный день. Сон, ожидание и дорога в игре также расходуют игровое время; стенд моделирует этот промежуток кнопками пропуска.</p>
+<button id="reset" class="secondary">Начать заново с исходной формы</button>
+<div class="row"><label>Порций питания<input id="foodUnits" type="number" min="0" max="10000" step="0.5" value="1"></label><button id="feed">Принять пищу (автономный режим)</button></div>
+<p class="note">Действия этой секции переключают показанную форму на ваш ручной сценарий. Период ожидания в открытом окне ничего не меняет.</p>
+</section>
+<section><h2>Вклад выбранного действия</h2>
+<p id="forecastSummary" class="note">Выберите действие и количество.</p>
+<p id="forecastNutrition" class="note"></p>
+<div class="table-scroll"><table><caption class="sr-only">Предварительный результат без изменения тела и часов</caption><thead><tr><th scope="col">Область</th><th scope="col">Запрошено</th><th scope="col">Принято</th><th scope="col">Сверх лимита</th><th scope="col">Остаток лимита</th><th scope="col">Изменение формы</th></tr></thead><tbody id="forecast"></tbody></table></div>
+<p class="note">Это предварительный расчёт, состояние не меняется. Лимит считается отдельно для каждой области. Даже действие сверх лимита обновляет время последней активности задействованных областей.</p>
+</section>
+<section id="configuration"><h2>Матрица активности → тело</h2>
+<p class="note">Изменяйте масштаб действия и вес каждой из шести областей (0…1). Под полем показана полученная C++-ядром нагрузка за единицу: масштаб × вес. Ноль отключает область. Хотя бы один вес действия должен быть положительным. «Расход питания / ед.» задаёт расход условных порций при активности: дневной лимит роста мышц этот расход не ограничивает.</p>
+<p id="editorStatus" class="editor-status" role="status" data-valid="true">Проверка настроек…</p>
+<div class="table-scroll"><table class="matrix"><caption class="sr-only">Коэффициенты всех настроенных активностей</caption><thead id="activityHead"></thead><tbody id="activityMatrix"></tbody></table></div>
+<details open><summary>Скорость развития и потери формы</summary><p id="rulesSummary" class="note"></p><div id="globalRules" class="row"></div><div class="table-scroll"><table><thead><tr><th scope="col">Область</th><th scope="col">Рост / нагрузка</th><th scope="col">Спад / игровой день</th></tr></thead><tbody id="rules"></tbody></table></div><p class="note">Рост замедляется при приближении к +1, спад направлен к −1. Это коэффициенты плавной зависимости, а не проценты изменения объёма тела.</p></details>
+<details><summary>Питание и запас тела</summary><label>Источник питания<select id="nutritionMode"><option value="off">Выключено</option><option value="standalone">Автономные порции</option><option value="survival">Survival Mode</option><option value="auto">Автоматически</option></select></label><div id="nutritionRules" class="row"></div><p class="note">Избыток и недостаток питания имеют собственные коэффициенты морфов. Без источника Survival стенд не придумывает игровые данные.</p></details>
+</section>
+<section><h2>Форма по областям</h2><p class="note">0 — исходная форма; +1 — предел развития; −1 — предел потери формы. Шкала показывает состояние, а не процент объёма.</p><div id="regions"></div>
+<p id="nutritionState" class="note"></p>
+<details><summary>Коэффициенты морфов</summary><table><thead><tr><th>Морф</th><th>Значение</th></tr></thead><tbody id="morphs"></tbody></table></details></section>
+<section><h2>Матрица областей → морфы</h2>
+<p class="note">Для каждой области редактируются отдельные подписанные коэффициенты при +1 и −1. Питание — дополнительный независимый вклад. Итог ограничивается редактируемыми минимумом и максимумом. Отрицательные коэффициенты допустимы; знак зависит от устройства морфа.</p>
+<details open><summary>Матрица выбранного тела · +1 / −1</summary><div class="table-scroll"><table class="matrix morph-matrix"><thead id="morphHead"></thead><tbody id="morphMatrix"></tbody></table></div></details>
+</section>
+<section><h2>Последний результат и история</h2><p id="effectSummary" class="note">Действий пока нет.</p>
+<div class="table-scroll"><table><caption class="sr-only">Изменение состояния последней операцией</caption><thead><tr><th scope="col">Область</th><th scope="col">До → после</th><th scope="col">От времени</th><th scope="col">От нагрузки</th></tr></thead><tbody id="effects"></tbody></table></div>
+<details><summary>Последние шаги сценария</summary><ol id="timeline" class="timeline" reversed></ol><p class="note">Показаны последние 20 шагов. В отчёте сохраняются ручная история и отдельный список операций последовательности с игровой датой каждого шага.</p></details>
+</section>
+<section><h2>Проверка и сохранение</h2><div class="buttons"><button id="roundtrip">Проверить сохранение → загрузку</button><button id="geometry">Измерить изменение вершин</button><button id="export">Экспорт отчёта</button></div>
+<h3>Настройки для установки в мод</h3>
+<div class="row"><label>Мужской профиль в Skyrim<select id="maleProfile" class="config-input"></select></label><label>Женский профиль в Skyrim<select id="femaleProfile" class="config-input"></select></label></div>
+<p class="note">Эти профили записываются в settings.json. Для сравнения используется профиль, выбранный в разделе «Тело и сравнение».</p>
+<div class="buttons"><button id="exportSettings">Сохранить settings.json</button><button id="exportConfig" class="secondary">Сохранить конфигурацию стенда</button></div><div class="row"><label>Файл профиля<select id="exportProfile"></select></label><button id="exportBodyProfile">Сохранить профиль .json</button></div>
+<p class="note">Настройки: <code>SKSE/Plugins/LivingPhysique/settings.json</code>. Профиль: <code>SKSE/Plugins/LivingPhysique/profiles/&lt;id&gt;.json</code>. Сохраняйте каждый изменённый профиль отдельно. Это готовые файлы нативного мода; отчёт и конфигурация стенда служат для продолжения работы здесь. Morphbench показывает кнопку загрузки одного подготовленного файла над панелью.</p>
+<p id="measurement">Геометрия ещё не измерена.</p>
+<label>Импорт JSON<input id="importFile" type="file" accept=".json,application/json"></label>
+<p class="note">Откройте отчёт стенда, полную конфигурацию, settings.json или файл профиля тела. Отчёт восстанавливает сохранённый сценарий, полная конфигурация начинает новый, а отдельный файл повторяет текущий сценарий с новыми настройками. C++ проверяет данные перед загрузкой.</p>
+<details><summary>Полный отчёт / текст для сохранения</summary><textarea id="report" readonly rows="8" aria-label="Отчёт JSON"></textarea></details>
+<p id="source" class="note"></p></section>
+<footer>Начальная настройка морфов проверена на четырёх статичных телах в Morphbench. Другие пресеты, одежда, RaceMenu, анимации и физика требуют проверки в игре.</footer>
+</body></html>

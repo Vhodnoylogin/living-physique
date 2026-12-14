@@ -1,0 +1,8 @@
+{
+  "id": "living-physique",
+  "name": "Living Physique — Activity-Driven Body Morphs",
+  "version": "0.2.0-dev.3",
+  "apiVersion": 1,
+  "entry": "index.html",
+  "description": "Shared C++ WebAssembly activity simulation and independent body previews."
+}
