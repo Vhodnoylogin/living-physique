@@ -39,7 +39,7 @@ The [Morphbench editor](src/main/morphbench-plugin/README.md) is part of Living 
 repository's portable C++ into WebAssembly. Its dependency lock pins the actual
 simulation, parser, activity classifiers, codec and body profiles. The JSONL
 comparison executable and protocol are documented in `src/main/docs/workbench.md`.
-The workbench edits both matrices and regional growth/decline rates, replays an
+The workbench edits both matrices and regional growth/decline rates, replays a
 sequence of activity, combat and meals, and exports native settings and profiles.
 Build it from this checkout with [the editor instructions](src/main/morphbench-plugin/src/main/docs/build.md).
 Install the editor ZIP into Morphbench. The game archive stays independent.

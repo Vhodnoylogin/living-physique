@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -43,7 +44,14 @@ def validate_dll(data: bytes) -> None:
 
 def source_hashes() -> dict[str, str]:
     files = [ROOT / name for name in ("CMakeLists.txt", "README.md", "CLAUDE.md", ".gitignore")]
-    files += sorted((ROOT / "src").rglob("*"))
+    # The SDK editor has its own build, source lock and machine-local configuration.
+    def scan_error(error: OSError) -> None:
+        raise error
+
+    for current, dirs, names in os.walk(ROOT / "src", onerror=scan_error):
+        if Path(current) == ROOT / "src/main":
+            dirs[:] = [name for name in dirs if name != "morphbench-plugin"]
+        files.extend(Path(current) / name for name in names)
     suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".yaml", ".yml", ".psc", ".md", ".txt", ".sha256"}
     return {path.relative_to(ROOT).as_posix(): digest(path.read_bytes())
             for path in files if path.is_file() and not path.is_symlink()
