@@ -494,6 +494,16 @@
       "relation": "observed-on",
       "source_id": "living-physique-reported-checkpoint-20261214",
       "target_id": "lp-body-morph-projection"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-activity-profile-offline-20261215",
+      "target_id": "lp-activity-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-workbench-native-parity-20261215",
+      "target_id": "lp-shared-portable-core"
     }
   ],
   "nodes": [
@@ -1146,6 +1156,26 @@
         "artifact": "346b5a0729bf3e0e105e4c0feadd598342214ecb3ba9a840435bbc03770fe626",
         "locator": "owner-relayed-chat-summary/2026-12-14/sha256-of-summary",
         "commit": "06729dfee1929f507cefc80d119d4407db1338d8"
+      }
+    },
+    {
+      "id": "lp-activity-profile-offline-20261215",
+      "kind": "observation",
+      "payload": {
+        "artifact": "ce45822d6d0ea085cfe6a45fef30814e93a8864004b84c8adb7c643e22892ce5",
+        "commit": "f8ac2cfaed0b1c60324fe04dae966f7e1c995e7f",
+        "locator": "Builds/lp-projection-and-sequence-20261215/ctest.log",
+        "title": "Offline CTest passed 17 of 17 including rejection of embedded NUL in activity names and a duplicate case-folded row at output slot 511. The SKSE plugin was disabled. Windows DLL readback and game acceptance remain open."
+      }
+    },
+    {
+      "id": "lp-workbench-native-parity-20261215",
+      "kind": "observation",
+      "payload": {
+        "artifact": "2f035a024921e082525d4e10f8a5953ca6749b139c24f63d9e3eaf32dfebbe38",
+        "commit": "f8ac2cfaed0b1c60324fe04dae966f7e1c995e7f",
+        "locator": "Builds/lp-projection-and-sequence-20261215/offline.json",
+        "title": "Separate Living Physique Morphbench plugin 098fc1dd14db8886db6809e58aa6928e89597954 pinned this native parser. Its 18 source hashes and both CLAW Projection hashes match Git. Detached tests passed 28 of 28 with 1257 native and WASM requests each and maximum numeric difference zero. Renderer and gameplay remain untested here."
       }
     }
   ],
