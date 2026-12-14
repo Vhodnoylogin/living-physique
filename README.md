@@ -35,7 +35,7 @@ or original third-party mod assets are redistributed with this source.
 See `src/main/docs/architecture.md` and `src/main/docs/build.md` for the contract
 and build instructions. The initial configuration is intentionally editable JSON.
 
-The independent `../living-physique-morphbench-plugin` workbench compiles this
+The independent `living-physique-morphbench-plugin` workbench compiles this
 repository's portable C++ into WebAssembly. Its dependency lock pins the actual
 simulation, parser, activity classifiers, codec and body profiles. The JSONL
 comparison executable and protocol are documented in `src/main/docs/workbench.md`.
@@ -71,6 +71,7 @@ for the player or a selected NPC and read cached condition/nutrition snapshots.
 Bounded numerical backpressure retains event receipts; a blocked hit's two actor
 commands are admitted atomically before its receipt is acknowledged. The
 [observed-form event fence](src/main/docs/event-form-boundary.md) rejects stale or
-unknown participant origins and preserves valid LPIN schema 3 receipts across
-save/load. Newly seen actors can lose an action before their first safe sample.
+unknown participant origins. LPIN schema 4 preserves sampled food rules across
+save/load, with readers for schemas 1–3. Newly seen actors can lose an action
+before their first safe sample.
 

@@ -81,6 +81,19 @@ void bindingAndResponses() {
     const auto complete = lp::evaluate(state, parse(onlyReserve), true);
     check(complete.size() == 2 && complete.at("ZeroOutput") == 0, "Result contains the full common output union");
 }
+void lastOutputSlot() {
+    auto source = definition();
+    for (int index = 1; index < 512; ++index) {
+        source["outputs"].push_back({{"name", "Body" + std::to_string(index)}, {"minimum", -1}, {"maximum", 1}});
+    }
+    auto& rows = source["matrices"]["athletic"]["rows"];
+    rows.push_back({{"output", "body511"}, {"above", {{"legs", .5}}}});
+    check(parse(source).morphs.back().above.back() == .5, "Last slot receives its case-folded input");
+    rejected([&](auto& candidate) {
+        candidate = source;
+        candidate["matrices"]["athletic"]["rows"].push_back({{"output", "BODY511"}});
+    });
+}
 void invalidDefinitions() {
     rejected([](auto& j) { j["outputs"].push_back({{"name", "mYmOrPh"}, {"minimum", 0}, {"maximum", 0}}); });
     for (const auto* layer : {"athletic", "nutrition"}) {
@@ -181,7 +194,7 @@ void immutablePlanLifetime() {
 }
 }
 int main() {
-    try { bindingAndResponses(); invalidDefinitions(); defaultsAndFrozenEndpoints(); immutablePlanLifetime(); }
+    try { bindingAndResponses(); lastOutputSlot(); invalidDefinitions(); defaultsAndFrozenEndpoints(); immutablePlanLifetime(); }
     catch (const std::exception& e) { std::cerr << "FAIL after " << checks << ": " << e.what() << '\n'; return 1; }
     std::cout << checks << " two-layer binding/default/compatibility checks passed\n";
 }

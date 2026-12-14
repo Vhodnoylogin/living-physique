@@ -198,18 +198,10 @@ simulation, activity coefficients, configuration validation and morph evaluator.
 The plugin compiles those pinned sources to WebAssembly. There is no independent
 JavaScript simulation or alternate browser balance.
 
-CLAW's sparse matrix contract is a useful representation pattern, but its
-existing `MatrixKernel` is not numerically interchangeable with Living Physique.
-CLAW normalizes coefficients to float32, omits sufficiently small gains and
-clamps a target's sum to `[0,1]` before multiplying by a positive cap no greater
-than one. Living Physique uses double coefficients, an overflow-safe compensated
-sum and an individual **signed** output interval. Replacing its evaluator with
-CLAW's existing entry point would remove negative morph contributions and alter
-established arithmetic.
-
-This implementation therefore retains the Living Physique evaluator and makes
-its matrices explicit through the common native/WASM boundary. It does not copy
-or modify CLAW. A future genuinely shared library would need an additive signed-
-range API, explicit source pinning and regression checks preserving both
-products' existing semantics. The stateful time/grace/quota simulation would
-still remain a separate layer from either static matrix.
+The [source lock](../dependencies/projection-source.json) selects CLAW's
+`Projection.h` and its CMake interface. Each DLL and each WebAssembly plugin
+compiles its own copy. Living Physique uses double coefficients, compensated
+reduction and one signed bound after combining athletic and nutrition terms.
+CLAW's `MatrixKernel` adapter uses ordered reduction, a gain cutoff and a
+nonnegative range with an output cap. Each product owns its bindings.
+Living Physique also owns time, grace periods and regional quotas.

@@ -196,6 +196,9 @@ int main() {
         rejected([](auto& j) { j["femaleProfile"] = "unp"; });
         rejected([](auto& j) { j["maleProfile"] = "missing"; });
         rejected([](auto& j) { j["rules"]["gain"]["armz"] = 1; });
+        rejected([](auto& j) {
+            j["activities"][std::string("run\0extra", 9)] = j["activities"]["run"];
+        });
         rejected([](auto& j) { j["activities"]["run"]["regions"]["legs"] = -1; });
         rejected([](auto& j) { j["activities"]["run"]["scale"] = 0; });
         rejected([](auto& j) { j["activities"]["run"]["energyPerUnit"] = -1; });

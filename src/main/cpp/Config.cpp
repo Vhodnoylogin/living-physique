@@ -1,14 +1,15 @@
 #include "living_physique/Config.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <fstream>
-#include <set>
 #include <stdexcept>
 
 namespace lp {
 namespace {
 using Json = nlohmann::json;
+constexpr std::size_t maxProfileOutputs = 512;
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::invalid_argument(message);
 }
@@ -60,7 +61,8 @@ Profile profile(const Json& data) {
     p.supported = data.at("supported").get<bool>();
     if (p.schemaVersion == 1) {
       require(!data.contains("outputs") && !data.contains("matrices"), "Mixed profile layouts");
-      require(data.at("morphs").is_array() && data.at("morphs").size() <= 512, "Invalid morph list");
+      require(data.at("morphs").is_array() && data.at("morphs").size() <= maxProfileOutputs, "Invalid morph list");
+      p.morphs.reserve(data.at("morphs").size());
       for (const auto& entry : data.at("morphs")) {
         MorphRule m;
         m.name = entry.at("name").get<std::string>();
@@ -75,7 +77,8 @@ Profile profile(const Json& data) {
     } else {
         keys(data, {"schema", "id", "description", "supported", "outputs", "matrices"});
         const auto& outputs = data.at("outputs");
-        require(outputs.is_array() && outputs.size() <= 512, "Invalid output list");
+        require(outputs.is_array() && outputs.size() <= maxProfileOutputs, "Invalid output list");
+        p.morphs.reserve(outputs.size());
         for (const auto& output : outputs) {
             keys(output, {"name", "minimum", "maximum"});
             MorphRule m;
@@ -92,8 +95,8 @@ Profile profile(const Json& data) {
             auto& defaultResponse = nutrition ? p.nutritionResponse : p.athleticResponse;
             if (layer.contains("response")) defaultResponse = response(layer.at("response"));
             const auto& rows = layer.at("rows");
-            require(rows.is_array() && rows.size() <= 512, "Invalid matrix rows");
-            std::set<std::size_t> seen;
+            require(rows.is_array() && rows.size() <= maxProfileOutputs, "Invalid matrix rows");
+            std::bitset<maxProfileOutputs> seen;
             for (const auto& row : rows) {
                 keys(row, {"output", "above", "below", "response"});
                 const auto name = row.at("output").get<std::string>();
@@ -102,7 +105,8 @@ Profile profile(const Json& data) {
                 });
                 require(target != p.morphs.end(), "Undeclared matrix output: " + name);
                 const auto index = static_cast<std::size_t>(target - p.morphs.begin());
-                require(seen.insert(index).second, "Duplicate output row in one matrix: " + name);
+                require(!seen.test(index), "Duplicate output row in one matrix: " + name);
+                seen.set(index);
                 auto& overrideResponse = nutrition ? target->nutritionResponse : target->athleticResponse;
                 if (row.contains("response")) overrideResponse = response(row.at("response"));
                 for (const bool above : {false, true}) {
@@ -118,9 +122,8 @@ Profile profile(const Json& data) {
             }
         }
     }
-    require(valid(p), "Invalid profile: " + p.id);
     require(!p.supported || !p.morphs.empty(), "Supported profile needs morphs: " + p.id);
-    compileProfile(p);
+    compileProfile(p);  // Validates the complete profile before constructing the projection.
     return p;
 }
 Settings settings(const Json& data) {
@@ -206,7 +209,8 @@ Settings settings(const Json& data) {
     const auto& activities = data.at("activities");
     require(activities.is_object() && activities.size() <= 128, "Invalid activity catalogue");
     for (const auto& [name, entry] : activities.items()) {
-        require(!name.empty() && name.size() <= 128, "Invalid activity name");
+        require(!name.empty() && name.size() <= 128 && name.find('\0') == std::string::npos,
+                "Invalid activity name");
         Activity a;
         a.weights = regions(entry.at("regions"));
         a.scale = number(entry.at("scale"));

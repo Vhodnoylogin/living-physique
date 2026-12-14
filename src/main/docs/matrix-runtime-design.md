@@ -3,8 +3,8 @@
 Status: source-grounded design reviewed 2026-11-03; the bounded background
 multi-actor runtime is now implemented. See [deferred-runtime.md](deferred-runtime.md)
 for exact switches, capture limits, persistence, actual numeric-map implementation
-and verified offline workloads. Indexed immutable profile compilation remains a
-proposal. CLAW and Living Physique now invoke one shared numerical matrix
+and verified offline workloads. `compileProfile` builds an immutable indexed
+projection for each accepted profile. CLAW and Living Physique invoke one shared numerical matrix
 evaluator, described in [shared-matrix-proposal.md](shared-matrix-proposal.md).
 
 ## Matrix-vector work, not matrix-matrix work
