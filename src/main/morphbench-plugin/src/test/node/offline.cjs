@@ -10,7 +10,8 @@ const {spawn} = require("node:child_process");
 const root = path.resolve(__dirname, "../../..");
 const plugin = path.resolve(process.argv[2] || path.join(root, "target/plugin"));
 const cli = process.argv[3] && path.resolve(process.argv[3]);
-if (!cli) throw new Error("Usage: node src/test/node/offline.cjs <built-plugin-folder> <native-workbench-cli.exe> [report.json]");
+const previewsOnly = process.argv[2] === "--previews-only";
+if (!cli && !previewsOnly) throw new Error("Pass --previews-only or <built-plugin-folder> <native-workbench-cli.exe> [report.json]");
 const sha = filename => crypto.createHash("sha256").update(fs.readFileSync(filename)).digest("hex");
 const copy = value => JSON.parse(JSON.stringify(value));
 const tolerance = 2e-12;
@@ -103,6 +104,92 @@ class MockSdk {
 function deferred(){let resolve;const promise=new Promise(value=>{resolve=value;});return {promise,resolve};}
 
 async function previewTests(PreviewPair) {
+  await test("invalid or repeated preview IDs never alias the reference",async()=>{
+    for(const id of [null,""," ","owned-1"]){
+      const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);
+      sdk.request=async(method,args)=>method==="previews.create"&&sdk.counter===1?{preview:id}:request(method,args);
+      await rejected(()=>pair.open("body",["A"]));
+      equal(sdk.calls.filter(call=>call.method==="previews.close").map(call=>call.params.preview),["owned-1"],"Only the unique acquired handle is closed once");
+      check(!sdk.calls.some(call=>call.method==="previews.link"),"Invalid pair never linked");
+      equal(sdk.models.size,1,"Foreign preview survives");
+    }
+  });
+  await test("wrong or missing write acknowledgements cannot commit",async()=>{
+    for(const corrupt of [
+      ()=>undefined,reply=>({...reply,preview:"owned-1"}),reply=>({...reply,names:["a","B"]}),
+      reply=>({...reply,values:{A:false,B:.25}}),reply=>({...reply,values:{B:.25}}),
+      reply=>({...reply,values:{A:.5}}),reply=>({...reply,values:{A:.5,B:.25,C:1}})
+    ]){
+      const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);
+      await pair.open("body",["A"]);
+      sdk.models.get("owned-2").values.B=.25;
+      sdk.request=async(method,args)=>{
+        const reply=await request(method,args);
+        return method==="previews.morphs.set"?corrupt(reply):reply;
+      };
+      await rejected(()=>pair.apply({A:.5}));
+      equal(pair.applied,null,"No false receipt");
+      equal(pair.handles,[],"Uncertain pair disposed");
+      equal(sdk.models.size,1,"Foreign preview survives");
+    }
+  });
+  await test("Morphbench omits zero sliders without losing other controls",async()=>{
+    const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);
+    await pair.open("body",["A"]);
+    const right=sdk.models.get("owned-2");right.values.B=.75;
+    sdk.request=async(method,args)=>{
+      const reply=await request(method,args);
+      if(method==="previews.morphs.set"&&reply.values.A===0){delete reply.values.A;delete right.values.A;}
+      return reply;
+    };
+    await pair.apply({a:.5});
+    check(await pair.apply({a:0}),"Missing zero entry is valid");
+    equal(right.values,{B:.75},"Non-owned slider preserved");
+    equal(pair.applied,{a:0},"Published authored zero");
+    await pair.close();
+  });
+  await test("editor cancellation during read or write cannot publish a stale result",async()=>{
+    for(const phase of ["previews.morphs.get","previews.morphs.set"]){
+      const sdk=new MockSdk(),pair=new PreviewPair(sdk);
+      const handles=await pair.open("body",["A","B"]);
+      await pair.apply({A:.1});
+      sdk.calls.length=0;
+      let current=true;
+      sdk.hook=async method=>{if(method===phase)current=false;};
+      equal(await pair.apply({B:.25},()=>current),false,"Stale revision is not accepted");
+      equal(pair.applied,{A:.1},"The previously confirmed form stays published");
+      equal(pair.handles,handles,"A superseded editor draft keeps the same pair");
+      equal(sdk.models.get(handles[1]).values.A,.1,"The removed output is restored");
+      equal(sdk.models.get(handles[1]).values.B??0,0,"The new output is restored to zero");
+      if(phase==="previews.morphs.get"){
+        check(!sdk.calls.some(call=>call.method==="previews.morphs.set"),"No stale write");
+      }else equal(sdk.calls.filter(call=>call.method==="previews.morphs.set").length,2,"One write and one rollback");
+      sdk.hook=null;
+      check(await pair.apply({B:.75}),"The latest draft still commits on those handles");
+      equal(pair.handles,handles);
+      equal(sdk.models.get(handles[1]).values.A??0,0);
+      equal(sdk.models.get(handles[1]).values.B,.75);
+      equal(sdk.models.get(handles[0]).values,{},"Reference stays neutral");
+      await pair.close();
+      equal(sdk.models.size,1,"Foreign preview survives");
+    }
+  });
+  await test("an unconfirmed rollback removes only the owned pair",async()=>{
+    const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);
+    await pair.open("body",["A"]);
+    let writes=0,current=true;
+    sdk.request=async(method,args)=>{
+      const reply=await request(method,args);
+      if(method!=="previews.morphs.set")return reply;
+      current=false;
+      return ++writes===2?{...reply,values:{A:.5}}:reply;
+    };
+    await rejected(()=>pair.apply({A:.5},()=>current));
+    equal(writes,2,"An actual rollback was attempted");
+    equal(pair.handles,[]);
+    equal(pair.applied,null);
+    equal(sdk.models.size,1,"Foreign preview survives");
+  });
   await test("morph identities bind to each TRI spelling and retain the authored desired snapshot",async()=>{
     const sdk=new MockSdk();sdk.namesForCreate=index=>index===1?["Muscle"]:["MUSCLE"];
     const pair=new PreviewPair(sdk);await pair.open("body",["mUsClE"]);
@@ -230,6 +317,12 @@ async function previewTests(PreviewPair) {
 }
 
 async function main() {
+  if(previewsOnly){
+    require(path.join(root,"src/main/web/preview-framing.js"));
+    await previewTests(require(path.join(root,"src/main/web/workbench.js")).PreviewPair);
+    report.passed=true;
+    return;
+  }
   const kernelPath=path.join(plugin,"kernel.js"), sourcePath=path.join(plugin,"source.json");
   report.inputs={plugin,cli,nativeCliSha256:sha(cli),kernelAssetSha256:sha(kernelPath),sourceLockSha256:sha(sourcePath),source:JSON.parse(fs.readFileSync(sourcePath,"utf8"))};
   require(path.join(plugin,"catalog.js"));
@@ -519,6 +612,7 @@ async function main() {
 
 main().catch(error=>{report.passed=false;report.error=error.stack;process.exitCode=1;console.error(error.stack);}).finally(()=>{
   report.finished=new Date().toISOString();report.caseCount=report.cases.length;
+  if(previewsOnly)return console.log(JSON.stringify({kind:"source-preview-tests",passed:report.passed,cases:report.caseCount,assertions:report.assertions}));
   const output=process.argv[4]?path.resolve(process.argv[4]):path.join(root,"target/test-results/offline.json");fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(report,null,2)+"\n");
   console.log(JSON.stringify({passed:report.passed,cases:report.caseCount,assertions:report.assertions,nativeRequests:report.nativeRequests,wasmRequests:report.wasmRequests,maximumNumericDifference:report.maximumNumericDifference,report:output},null,2));
 });

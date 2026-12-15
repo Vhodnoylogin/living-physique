@@ -21,6 +21,12 @@ instantiated WASM byte hash and native/source/asset identities in
 `std::exp` implementations; exact equality in measured cases is not a universal
 bit-identity claim.
 
+Run `node src/test/node/offline.cjs --previews-only` to exercise the SDK
+boundary without WASM or a native build. The cases cover duplicated handles,
+unconfirmed slider values, sparse zero entries and a superseded edit while
+the host is reading or writing. A confirmed rollback preserves the last valid
+form and its two previews. A failed rollback closes only those owned previews.
+
 The browser runner installs/updates only `living-physique` in the explicitly
 selected loopback host, using the public plugin HTTP routes. **Use a private
 development host**, since installation changes that host's plugin registry.
