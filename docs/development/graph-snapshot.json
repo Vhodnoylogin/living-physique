@@ -629,6 +629,36 @@
       "relation": "reports",
       "source_id": "lp-paired-readback-20261215",
       "target_id": "lp-editor-stale-ack-20261215"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-demo-ownership-1215",
+      "target_id": "lp-calibrated-body-profiles"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-demo-ownership-1215",
+      "target_id": "lp-activity-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-demo-ownership-1215",
+      "target_id": "lp-nutrition-runtime"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-demo-ownership-1215",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "affects",
+      "source_id": "lp-strong-profile-calibration-1215",
+      "target_id": "lp-calibrated-body-profiles"
+    },
+    {
+      "relation": "reports",
+      "source_id": "lp-demo-ownership-1215",
+      "target_id": "lp-strong-profile-calibration-1215"
     }
   ],
   "nodes": [
@@ -1429,6 +1459,24 @@
       "payload": {
         "title": "Never claim an acknowledged preview after a stale write, duplicate handle or unconfirmed values.",
         "state": "resolved"
+      }
+    },
+    {
+      "id": "lp-demo-ownership-1215",
+      "kind": "observation",
+      "payload": {
+        "title": "Test-only scenario coefficients and ZIP review. Six cases with 12 states and 27 channels measured on HIMBO 5.8 NeverNude. Archived 21 runtime and 12 editor members with no body file entries. SE e9912a on prior unchanged runtime exercised 600 seconds via SubmitActivityFor and one real apple consumed via SkyUI. Five keys matched, apple reserve +0.02374. Shutdown failed and restored. Owner paused development. No LP launch after e9912a. Prior test runs, comparisons, failures, capture recovery and the unlaunched next draft are catalogued in LP-PAUSE.json. This does not qualify released balance or ordinary swimming.",
+        "commit": "110ea7704cbd91932f4a96db716159729b5a1abc",
+        "artifact": "347b432edd84117739791ceb04729e28e74a137f43302ca81223b53e486dd9c3",
+        "locator": "Local/chats/claw/acceptance-1215/living-physique.json"
+      }
+    },
+    {
+      "id": "lp-strong-profile-calibration-1215",
+      "kind": "issue",
+      "payload": {
+        "title": "Adjust the excessive roundness at the pectoral endpoint. Keep compatibility with equipped outfits and both weight endpoints. Original HIMBO slider data remain external.",
+        "state": "open"
       }
     }
   ],
