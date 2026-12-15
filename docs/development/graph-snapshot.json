@@ -614,6 +614,21 @@
       "relation": "observed-on",
       "source_id": "lp-game-archive-editor-exclusion-20261215",
       "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "lp-paired-readback-20261215",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "affects",
+      "source_id": "lp-editor-stale-ack-20261215",
+      "target_id": "lp-morphbench-editor"
+    },
+    {
+      "relation": "reports",
+      "source_id": "lp-paired-readback-20261215",
+      "target_id": "lp-editor-stale-ack-20261215"
     }
   ],
   "nodes": [
@@ -1396,6 +1411,24 @@
         "commit": "568d71c3575ec1dd42394e677a56592bb79ec422",
         "locator": "Builds/claw-transition-20261215/lp-integrated-test/game-package/game-parity.json",
         "title": "The game package retained all 21 members and its exact byte stream using unchanged native and Papyrus inputs. The game manifest excludes the optional editor and its machine-local configuration."
+      }
+    },
+    {
+      "id": "lp-paired-readback-20261215",
+      "kind": "observation",
+      "payload": {
+        "title": "PreviewPair rejects stale or unconfirmed changes. 18 mock cases, 647 assertions and 6 Python tests passed. Real host JS and one synthetic vertex verified neutral left geometry and preservation of another slider.",
+        "commit": "4dbdb3a997ed5b99e5065c0df6f018eebd64c476",
+        "artifact": "6753e95ae09013db2cf9720852c5e0acf8d89c8d3f3762ec166507156644f459",
+        "locator": "Local/chats/claw/delivery-20261215/living-physique.json"
+      }
+    },
+    {
+      "id": "lp-editor-stale-ack-20261215",
+      "kind": "issue",
+      "payload": {
+        "title": "Never claim an acknowledged preview after a stale write, duplicate handle or unconfirmed values.",
+        "state": "resolved"
       }
     }
   ],
