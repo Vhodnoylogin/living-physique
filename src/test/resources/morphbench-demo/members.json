@@ -1,0 +1,39 @@
+{
+  "game": [
+    "NOTICES.txt",
+    "NOTICES/CommonLibSSE-NG-COPYING.txt",
+    "NOTICES/CommonLibSSE-NG-EXCEPTIONS.md",
+    "NOTICES/CommonLibSSE-NG-Legacy-MIT.txt",
+    "NOTICES/CommonLibSSE-NG-license-context.md",
+    "NOTICES/DirectXMath-LICENSE.txt",
+    "NOTICES/DirectXTK-LICENSE.txt",
+    "NOTICES/OpenVR-LICENSE.txt",
+    "NOTICES/fmt-LICENSE.txt",
+    "NOTICES/nlohmann-json-LICENSE.MIT.txt",
+    "NOTICES/provenance.json",
+    "NOTICES/rapidcsv-LICENSE.txt",
+    "NOTICES/spdlog-LICENSE.txt",
+    "SKSE/Plugins/LivingPhysique.dll",
+    "SKSE/Plugins/LivingPhysique/profiles/3ba.json",
+    "SKSE/Plugins/LivingPhysique/profiles/bhunp.json",
+    "SKSE/Plugins/LivingPhysique/profiles/cbbe.json",
+    "SKSE/Plugins/LivingPhysique/profiles/himbo.json",
+    "SKSE/Plugins/LivingPhysique/settings.json",
+    "Scripts/LivingPhysique.pex",
+    "USER.md"
+  ],
+  "editor": [
+    "addon.json",
+    "catalog.js",
+    "editor.js",
+    "index.html",
+    "kernel.js",
+    "main.js",
+    "notices.json",
+    "preview-framing.js",
+    "sequence.js",
+    "source.json",
+    "style.css",
+    "workbench.js"
+  ]
+}

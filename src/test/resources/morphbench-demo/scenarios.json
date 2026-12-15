@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "profile": "himbo",
+  "initialDay": 0,
+  "cases": {
+    "weight": {
+      "nutrition": "standalone",
+      "phases": [
+        {
+          "repeat": 5,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "food",
+              "quantity": 8
+            }
+          ],
+          "day": 5
+        },
+        {
+          "repeat": 5,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "food",
+              "quantity": 8
+            }
+          ],
+          "day": 10
+        }
+      ]
+    },
+    "muscle": {
+      "nutrition": "off",
+      "phases": [
+        {
+          "repeat": 8,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 10,
+              "unit": "minutes"
+            }
+          ],
+          "day": 8
+        },
+        {
+          "repeat": 34,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 10,
+              "unit": "minutes"
+            }
+          ],
+          "day": 42
+        }
+      ]
+    },
+    "loss": {
+      "nutrition": "standalone",
+      "phases": [
+        {
+          "repeat": 1,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 14400
+            }
+          ],
+          "day": 10
+        },
+        {
+          "repeat": 1,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 115200
+            }
+          ],
+          "day": 90
+        }
+      ]
+    },
+    "crossed": {
+      "nutrition": "standalone",
+      "phases": [
+        {
+          "repeat": 13,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 2.5,
+              "unit": "minutes"
+            }
+          ],
+          "day": 13
+        },
+        {
+          "repeat": 20,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "food",
+              "quantity": 7
+            }
+          ],
+          "day": 33
+        }
+      ]
+    },
+    "opposite": {
+      "nutrition": "standalone",
+      "phases": [
+        {
+          "repeat": 9,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "food",
+              "quantity": 8
+            }
+          ],
+          "day": 9
+        },
+        {
+          "repeat": 26,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 2.5,
+              "unit": "minutes"
+            }
+          ],
+          "day": 35
+        }
+      ]
+    },
+    "combined": {
+      "nutrition": "standalone",
+      "phases": [
+        {
+          "repeat": 7,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 10,
+              "unit": "minutes"
+            },
+            {
+              "kind": "food",
+              "quantity": 6
+            }
+          ],
+          "day": 7
+        },
+        {
+          "repeat": 20,
+          "steps": [
+            {
+              "kind": "wait",
+              "quantity": 1440
+            },
+            {
+              "kind": "activity",
+              "activity": "swim",
+              "quantity": 10,
+              "unit": "minutes"
+            },
+            {
+              "kind": "food",
+              "quantity": 6
+            }
+          ],
+          "day": 27
+        }
+      ]
+    }
+  }
+}

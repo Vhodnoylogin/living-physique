@@ -1,0 +1,362 @@
+{
+  "schema": 2,
+  "id": "himbo",
+  "description": "HIMBO high-weight NeverNude photo profile. Core simulation rates unchanged. Revised athletic and nutritional coefficients, additional targeted channels. Not a release default.",
+  "supported": true,
+  "outputs": [
+    {
+      "name": "ArmsBiceps",
+      "minimum": -0.72,
+      "maximum": 0.17
+    },
+    {
+      "name": "ArmsBicepsBack",
+      "minimum": -0.62,
+      "maximum": 1.6
+    },
+    {
+      "name": "ArmsDelts",
+      "minimum": -0.84,
+      "maximum": 1.7
+    },
+    {
+      "name": "ArmsFore",
+      "minimum": -0.76,
+      "maximum": 1.65
+    },
+    {
+      "name": "ArmsShoulders",
+      "minimum": -0.4,
+      "maximum": 0.85
+    },
+    {
+      "name": "ArmsTraps",
+      "minimum": 0,
+      "maximum": 0.7
+    },
+    {
+      "name": "LegsCalfSize",
+      "minimum": -0.74,
+      "maximum": 1.4
+    },
+    {
+      "name": "LegsGlutes",
+      "minimum": -0.62,
+      "maximum": 1
+    },
+    {
+      "name": "LegsThigh",
+      "minimum": -0.79,
+      "maximum": 1.5
+    },
+    {
+      "name": "Muscle",
+      "minimum": 0,
+      "maximum": 0.95
+    },
+    {
+      "name": "PecsMass",
+      "minimum": -0.9,
+      "maximum": 1.75
+    },
+    {
+      "name": "PecsSize",
+      "minimum": -0.47,
+      "maximum": 1.5
+    },
+    {
+      "name": "PecsWidth",
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    {
+      "name": "TorsoBackDefinition",
+      "minimum": 0,
+      "maximum": 0.18
+    },
+    {
+      "name": "TorsoBackSize",
+      "minimum": -0.88,
+      "maximum": 1.6
+    },
+    {
+      "name": "TorsoMass",
+      "minimum": -0.13,
+      "maximum": 0.06
+    },
+    {
+      "name": "TorsoWidth",
+      "minimum": -0.84,
+      "maximum": 0.32
+    },
+    {
+      "name": "BellySmooth",
+      "minimum": 0,
+      "maximum": 0.65
+    },
+    {
+      "name": "Chubby",
+      "minimum": 0,
+      "maximum": 0.13
+    },
+    {
+      "name": "Lean",
+      "minimum": 0,
+      "maximum": 0.82
+    },
+    {
+      "name": "LegsChubby",
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    {
+      "name": "LegsThinner",
+      "minimum": 0,
+      "maximum": 0.33
+    },
+    {
+      "name": "TorsoBelly",
+      "minimum": -0.05,
+      "maximum": 1.33
+    },
+    {
+      "name": "TorsoBellyChub",
+      "minimum": 0,
+      "maximum": 0.68
+    },
+    {
+      "name": "TorsoBellyLHandles",
+      "minimum": 0,
+      "maximum": 0.9
+    },
+    {
+      "name": "TorsoMassSmooth",
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    {
+      "name": "TorsoWaistSize",
+      "minimum": 0,
+      "maximum": 0.24
+    }
+  ],
+  "matrices": {
+    "athletic": {
+      "response": "signedSmoothstep",
+      "rows": [
+        {
+          "output": "ArmsBiceps",
+          "above": {
+            "arms": 0.17
+          },
+          "below": {
+            "arms": -0.72
+          }
+        },
+        {
+          "output": "ArmsBicepsBack",
+          "above": {
+            "arms": 1.6
+          },
+          "below": {
+            "arms": -0.62
+          }
+        },
+        {
+          "output": "ArmsDelts",
+          "above": {
+            "shoulders": 1.7
+          },
+          "below": {
+            "shoulders": -0.84
+          }
+        },
+        {
+          "output": "ArmsFore",
+          "above": {
+            "arms": 1.65
+          },
+          "below": {
+            "arms": -0.76
+          }
+        },
+        {
+          "output": "ArmsShoulders",
+          "above": {
+            "shoulders": 0.85
+          },
+          "below": {
+            "shoulders": -0.4
+          }
+        },
+        {
+          "output": "ArmsTraps",
+          "above": {
+            "shoulders": 0.7
+          }
+        },
+        {
+          "output": "LegsCalfSize",
+          "above": {
+            "legs": 1.4
+          },
+          "below": {
+            "legs": -0.74
+          }
+        },
+        {
+          "output": "LegsGlutes",
+          "above": {
+            "legs": 1
+          },
+          "below": {
+            "legs": -0.62
+          }
+        },
+        {
+          "output": "LegsThigh",
+          "above": {
+            "legs": 1.5
+          },
+          "below": {
+            "legs": -0.79
+          }
+        },
+        {
+          "output": "Muscle",
+          "above": {
+            "core": 0.95
+          }
+        },
+        {
+          "output": "PecsMass",
+          "above": {
+            "chest": 1.75
+          },
+          "below": {
+            "chest": -0.9
+          }
+        },
+        {
+          "output": "PecsSize",
+          "above": {
+            "chest": 1.5
+          },
+          "below": {
+            "chest": -0.47
+          }
+        },
+        {
+          "output": "PecsWidth",
+          "above": {
+            "chest": 0.5
+          }
+        },
+        {
+          "output": "TorsoBackDefinition",
+          "above": {
+            "back": 0.18
+          }
+        },
+        {
+          "output": "TorsoBackSize",
+          "above": {
+            "back": 1.6
+          },
+          "below": {
+            "back": -0.88
+          }
+        },
+        {
+          "output": "TorsoMass",
+          "above": {
+            "core": 0.06
+          },
+          "below": {
+            "core": -0.13
+          }
+        },
+        {
+          "output": "TorsoWidth",
+          "above": {
+            "chest": 0.32
+          },
+          "below": {
+            "chest": -0.84
+          }
+        }
+      ]
+    },
+    "nutrition": {
+      "response": "signedSmoothstep",
+      "rows": [
+        {
+          "output": "BellySmooth",
+          "above": {
+            "reserve": 0.65
+          }
+        },
+        {
+          "output": "Chubby",
+          "above": {
+            "reserve": 0.13
+          }
+        },
+        {
+          "output": "Lean",
+          "below": {
+            "reserve": 0.82
+          }
+        },
+        {
+          "output": "LegsChubby",
+          "above": {
+            "reserve": 0.5
+          }
+        },
+        {
+          "output": "LegsThinner",
+          "below": {
+            "reserve": 0.33
+          }
+        },
+        {
+          "output": "TorsoBelly",
+          "above": {
+            "reserve": 1.33
+          },
+          "below": {
+            "reserve": -0.05
+          }
+        },
+        {
+          "output": "TorsoBellyChub",
+          "above": {
+            "reserve": 0.68
+          }
+        },
+        {
+          "output": "TorsoBellyLHandles",
+          "above": {
+            "reserve": 0.9
+          }
+        },
+        {
+          "output": "TorsoMassSmooth",
+          "above": {
+            "reserve": 0.5
+          }
+        },
+        {
+          "output": "TorsoWaistSize",
+          "above": {
+            "reserve": 0.05
+          },
+          "below": {
+            "reserve": 0.24
+          }
+        }
+      ]
+    }
+  }
+}
