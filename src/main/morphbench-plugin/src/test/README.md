@@ -3,6 +3,14 @@
 Use Node.js with Playwright and its Chromium installation, or set LP_PLAYWRIGHT and LP_CHROME. Run from the editor folder. Browser output defaults to target/evidence. For an external destination set LP_EVIDENCE_ROOT to a dedicated folder and use a child of it for each run.
 
 Run `python -B src/test/test_component.py` for the checkout, source-lock and output checks.
+Run `node src/test/node/offline.cjs --previews-only` to exercise the editor source
+against the detached SDK mock, including cancelled revisions, duplicate handles,
+and missing or inconsistent slider acknowledgements. This reports to stdout,
+uses no compiled artifacts and leaves native/WASM parity results untouched.
+
+Run `node src/test/node/host-preview.cjs <trusted-morphbench-checkout>` to load
+the real host, slider and geometry code against one synthetic vertex. The test
+reports source hashes. It simulates the DOM, camera, discovery and transport.
 
 The parity tests use the actual generated WebAssembly and the exact native JSONL comparator.
 Build both targets before running these commands from the editor directory:

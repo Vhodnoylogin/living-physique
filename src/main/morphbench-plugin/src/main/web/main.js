@@ -96,7 +96,15 @@
   function replaySequence(config,profile,definition=sequenceDefinition){
     return definition?scenarioApi.replay(simulation.kernel,config,profile,definition):null;
   }
-  async function apply(isCurrent=()=>true){const displayed=displaySimulation();pair.validateNames(displayed.describe().morphMatrix.rows.map(row=>row.name));if(await pair.apply(displayed.result.morphs,isCurrent)&&isCurrent())await pair.frame();}
+  async function apply(isCurrent=()=>true){
+    const displayed=displaySimulation();
+    pair.validateNames(displayed.describe().morphMatrix.rows.map(row=>row.name));
+    const applied=await pair.apply(displayed.result.morphs,isCurrent);
+    if(applied&&isCurrent())await pair.frame();
+    if(!applied&&!pair.handles.length){
+      $("previewStatus").textContent="Настройки изменились во время записи. Откройте обе модели заново.";
+    }
+  }
   async function sync(){render();invalidateMeasurement();if($("live").checked&&pair.handles.length===2)await apply();}
   function number(id,min,max){const value=Number($(id).value);if(!$(id).value||!Number.isFinite(value)||value<min||value>max)throw new Error("Допустимый диапазон "+min+"…"+max+".");return value;}
   function readScenario(){

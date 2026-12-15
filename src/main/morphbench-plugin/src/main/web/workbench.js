@@ -14,6 +14,30 @@
     }
     return index;
   }
+  function previewValues(reply,preview,names){
+    // Morphbench returns the complete active slider map, omitting zero entries.
+    const values=reply?.values;
+    if(!values||typeof values!=="object"||![Object.prototype,null].includes(Object.getPrototypeOf(values))||
+       (Object.hasOwn(reply,"preview")&&reply.preview!==preview)||
+       !Array.isArray(reply.names)||reply.names.length!==names.length||
+       names.some((name,index)=>name!==reply.names[index])){
+      throw new Error("Morphbench не подтвердил модель и имена морфов.");
+    }
+    const available=new Set(names);
+    for(const [name,value] of Object.entries(values)){
+      if(!available.has(name)||!Number.isFinite(value))throw new Error("Некорректный ответ Morphbench: "+name);
+    }
+    return values;
+  }
+  function verifyPreviewWrite(handles,names,reply,expected){
+    if(handles.length!==2||handles[0]===handles[1])throw new Error("Для сравнения нужны две разные модели.");
+    const actual=previewValues(reply,handles[1],names);
+    for(const name of names){
+      const observed=Object.hasOwn(actual,name)?actual[name]:0;
+      const requested=Object.hasOwn(expected,name)?expected[name]:0;
+      if(observed!==requested)throw new Error("Morphbench не подтвердил значение морфа: "+name);
+    }
+  }
   class Kernel {
     constructor(module){this.module=module;}
     static async create(factory){return new Kernel(await factory({printErr: text=>console.error(text)}));}
@@ -85,7 +109,11 @@
         await this.closeOwned();
         try{
           for(let i=0;i<2;i++){
-            const created=await this.sdk.request("previews.create",{name});this.handles.push(created.preview);
+            const created=await this.sdk.request("previews.create",{name});
+            if(typeof created?.preview!=="string"||!created.preview.trim()||this.handles.includes(created.preview)){
+              throw new Error("Morphbench не выдал отдельный идентификатор модели.");
+            }
+            this.handles.push(created.preview);
             if(epoch!==this.epoch)throw new Error("Открытие отменено.");
             const vector=await this.sdk.request("previews.morphs.get",{preview:created.preview});
             const available=morphNameIndex(vector.names);
@@ -124,13 +152,21 @@
           const actual=available.get(morphIdentity(name));
           if(!Object.hasOwn(resolved,actual))resolved[actual]=0;
         }
-        const preview=this.handles[1];
+        const preview=this.handles[1],names=this.names[1];
+        let current;
         try{
-          await this.sdk.request("previews.morphs.set",{preview,values:resolved});
+          const before=await this.sdk.request("previews.morphs.get",{preview});
           if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
-          this.applied=detached;
-          return true;
+          if(!isCurrent())return false;
+          const expected={...previewValues(before,preview,names),...resolved};
+          const reply=await this.sdk.request("previews.morphs.set",{preview,values:resolved});
+          if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
+          verifyPreviewWrite(this.handles,names,reply,expected);
+          current=isCurrent();
         }catch(error){this.applied=null;try{await this.closeOwned();}catch(cleanup){throw new Error(error.message+" "+cleanup.message);}throw error;}
+        if(!current){await this.closeOwned();return false;}
+        this.applied=detached;
+        return true;
       });
     }
     frame(options={}){
