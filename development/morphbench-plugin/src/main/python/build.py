@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
-PRODUCT = ROOT.parents[2]
+PRODUCT = ROOT.parent
 LOCK = ROOT / "src/main/resources/native-source.json"
 SHARED_FILES = (
     "src/main/dependencies/projection.sha256",

@@ -1,6 +1,6 @@
 # Rebuild the workbench
 
-Run the commands here from the editor directory at development/src/main/morphbench-plugin.
+Run the commands here from the editor directory at development/morphbench-plugin.
 The build uses the enclosing Living Physique checkout. The native-source.json lock
 covers 18 native inputs, the projection and the external JSON headers. The revision
 in this lock identifies the reviewed native baseline. Unrelated commits leave the

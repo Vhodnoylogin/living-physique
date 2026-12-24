@@ -18,7 +18,7 @@ class GameArchiveInputs(unittest.TestCase):
             (root / "development/src/main/cpp/Core.cpp").write_bytes(b"native")
             before = runtime_package.source_hashes()
             self.assertIn("development/src/main/cpp/Core.cpp", before)
-            editor = root / "development/src/main/morphbench-plugin"
+            editor = root / "development/morphbench-plugin"
             for name in ("build.local.json", "target/plugin/source.json", "src/main/web/addon.json"):
                 path = editor / name
                 path.parent.mkdir(parents=True, exist_ok=True)

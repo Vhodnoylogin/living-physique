@@ -18,7 +18,7 @@ The parity tests use the actual generated WebAssembly and the exact native JSONL
 Build both targets before running these commands from the editor directory:
 
 ```powershell
-node src/test/node/offline.cjs target/plugin '../../../../target/native/Release/living-physique-workbench-cli.exe'
+node src/test/node/offline.cjs target/plugin '../../target/native/Release/living-physique-workbench-cli.exe'
 node src/test/browser/run.cjs --url http://127.0.0.1:55572 --output 'target/evidence/results-final'
 node src/test/browser/matrix-time-ui.cjs --url http://127.0.0.1:55572 --output 'target/evidence/ui'
 ```

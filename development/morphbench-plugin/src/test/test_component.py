@@ -16,7 +16,7 @@ SPEC.loader.exec_module(build)
 class IntegratedEditor(unittest.TestCase):
     def test_native_files_belong_to_this_tree(self):
         source = build.native_root(None)
-        self.assertEqual(source / "src/main/morphbench-plugin", EDITOR)
+        self.assertEqual(source / "morphbench-plugin", EDITOR)
         self.assertEqual(build.native_root(str(source)), source)
         self.assertEqual(build.native_root(str(source.parent)), source)
         lock = json.loads(build.LOCK.read_bytes())

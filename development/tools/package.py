@@ -49,7 +49,7 @@ def source_hashes() -> dict[str, str]:
         raise error
 
     for current, dirs, names in os.walk(ROOT / "development", onerror=scan_error):
-        if Path(current) == ROOT / "development/src/main":
+        if Path(current) == ROOT / "development":
             dirs[:] = [name for name in dirs if name != "morphbench-plugin"]
         files.extend(Path(current) / name for name in names)
     suffixes = {".cpp", ".hpp", ".h", ".py", ".json", ".yaml", ".yml", ".psc", ".md", ".txt", ".sha256"}

@@ -1,6 +1,6 @@
 # Living Physique editor for Morphbench
 
-This optional editor belongs to [Living Physique](../../../../README.md). Install
+This optional editor belongs to [Living Physique](../../README.md). Install
 its ZIP into Morphbench. Skyrim uses the core package on its own.
 
 An offline activity and body-morph workbench for Living Physique. The native mod's
