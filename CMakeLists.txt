@@ -21,13 +21,13 @@ set(LP_SKEE_HEADER "" CACHE FILEPATH "Pinned official RaceMenu IPluginInterface.
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 add_library(living-physique-core STATIC
-    src/main/cpp/Core.cpp
-    src/main/cpp/Config.cpp)
-target_include_directories(living-physique-core PUBLIC src/main/cpp/include)
+    development/src/main/cpp/Core.cpp
+    development/src/main/cpp/Config.cpp)
+target_include_directories(living-physique-core PUBLIC development/src/main/cpp/include)
 set(LP_PROJECTION_DIR "" CACHE PATH "Explicit directory containing both pinned projection files; otherwise acquire frozen source")
 option(LP_DEPENDENCIES_OFFLINE "Forbid projection downloads; require verified cache or explicit source" OFF)
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-set(projection_command "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/main/python/projection.py"
+set(projection_command "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/python/projection.py"
     --cache-dir "${CMAKE_CURRENT_BINARY_DIR}/_deps/projection")
 if(LP_PROJECTION_DIR)
     list(APPEND projection_command --source-dir "${LP_PROJECTION_DIR}")
@@ -43,17 +43,17 @@ endif()
 message(STATUS "Verified frozen projection source: ${projection_source}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${projection_source}/Projection.h" "${projection_source}/CMakeLists.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/python/projection.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection-source.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256")
+    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/python/projection.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection-source.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256"
+    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.cmake.sha256")
 file(SHA256 "${projection_source}/Projection.h" projection_sha256)
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.sha256" expected_projection)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256" expected_projection)
 if(NOT projection_sha256 STREQUAL expected_projection)
     message(FATAL_ERROR "Portable projection dependency differs from the pinned source in the build instructions")
 endif()
 file(SHA256 "${projection_source}/CMakeLists.txt" projection_cmake_sha256)
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/main/dependencies/projection.cmake.sha256" expected_projection_cmake)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.cmake.sha256" expected_projection_cmake)
 if(NOT projection_cmake_sha256 STREQUAL expected_projection_cmake)
     message(FATAL_ERROR "Portable projection CMake target differs from the pinned source")
 endif()
@@ -61,7 +61,7 @@ add_subdirectory("${projection_source}" "${CMAKE_CURRENT_BINARY_DIR}/projection"
 target_link_libraries(living-physique-core PRIVATE morph-matrix-projection)
 
 target_link_libraries(living-physique-core PUBLIC nlohmann_json::nlohmann_json)
-add_library(living-physique-deferred STATIC src/main/cpp/Deferred.cpp src/main/cpp/Observation.cpp)
+add_library(living-physique-deferred STATIC development/src/main/cpp/Deferred.cpp development/src/main/cpp/Observation.cpp)
 target_link_libraries(living-physique-deferred PUBLIC living-physique-core Threads::Threads)
 if(MSVC)
     target_compile_options(living-physique-deferred PRIVATE /W4 /permissive- /utf-8)
@@ -71,25 +71,25 @@ if(MSVC)
 endif()
 
 if(LP_BUILD_WORKBENCH OR LP_BUILD_TESTS)
-    add_library(living-physique-workbench STATIC src/main/cpp/Workbench.cpp)
+    add_library(living-physique-workbench STATIC development/src/main/cpp/Workbench.cpp)
     target_link_libraries(living-physique-workbench PUBLIC living-physique-core)
     if(MSVC)
         target_compile_options(living-physique-workbench PRIVATE /W4 /permissive- /utf-8)
     endif()
 endif()
 if(LP_BUILD_WORKBENCH)
-    add_executable(living-physique-workbench-cli src/main/cpp/WorkbenchCli.cpp)
+    add_executable(living-physique-workbench-cli development/src/main/cpp/WorkbenchCli.cpp)
     target_link_libraries(living-physique-workbench-cli PRIVATE living-physique-workbench)
 endif()
 
 if(LP_BUILD_TESTS)
     enable_testing()
     add_test(NAME living-physique-projection-dependency COMMAND "${Python3_EXECUTABLE}" -I
-        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python"
+        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/development/src/test/python"
         -p test_projection_dependency.py -v)
     foreach(test IN ITEMS Core Config Layers ModeSelection)
         string(TOLOWER "${test}" name)
-        add_executable(living-physique-${name}-tests src/test/cpp/${test}Tests.cpp)
+        add_executable(living-physique-${name}-tests development/src/test/cpp/${test}Tests.cpp)
         target_link_libraries(living-physique-${name}-tests PRIVATE living-physique-core)
         if(MSVC)
             target_compile_options(living-physique-${name}-tests PRIVATE /W4 /permissive- /utf-8)
@@ -97,13 +97,13 @@ if(LP_BUILD_TESTS)
         add_test(NAME living-physique-${name} COMMAND living-physique-${name}-tests)
     endforeach()
     target_link_libraries(living-physique-layers-tests PRIVATE Threads::Threads)
-    add_executable(living-physique-workbench-tests src/test/cpp/WorkbenchTests.cpp)
+    add_executable(living-physique-workbench-tests development/src/test/cpp/WorkbenchTests.cpp)
     target_link_libraries(living-physique-workbench-tests PRIVATE living-physique-workbench)
     add_test(NAME living-physique-workbench COMMAND living-physique-workbench-tests)
-    add_executable(living-physique-deferred-tests src/test/cpp/DeferredTests.cpp)
+    add_executable(living-physique-deferred-tests development/src/test/cpp/DeferredTests.cpp)
     target_link_libraries(living-physique-deferred-tests PRIVATE living-physique-deferred)
     add_test(NAME living-physique-deferred COMMAND living-physique-deferred-tests)
-    add_executable(living-physique-worker-fault-tests src/test/cpp/WorkerFaultTests.cpp)
+    add_executable(living-physique-worker-fault-tests development/src/test/cpp/WorkerFaultTests.cpp)
     target_link_libraries(living-physique-worker-fault-tests PRIVATE living-physique-deferred)
     if(MSVC)
         target_compile_options(living-physique-worker-fault-tests PRIVATE /W4 /permissive- /utf-8)
@@ -112,15 +112,15 @@ if(LP_BUILD_TESTS)
         add_test(NAME living-physique-worker-fault-${fault} COMMAND living-physique-worker-fault-tests ${fault})
         set_tests_properties(living-physique-worker-fault-${fault} PROPERTIES TIMEOUT 25)
     endforeach()
-    add_executable(living-physique-cosave-inspect src/test/cpp/CosaveInspect.cpp)
+    add_executable(living-physique-cosave-inspect development/src/test/cpp/CosaveInspect.cpp)
     target_link_libraries(living-physique-cosave-inspect PRIVATE living-physique-deferred)
     add_test(NAME living-physique-cosave-envelope COMMAND "${Python3_EXECUTABLE}" -I
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python/check_cosave_inspect.py" "$<TARGET_FILE:living-physique-cosave-inspect>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/development/src/test/python/check_cosave_inspect.py" "$<TARGET_FILE:living-physique-cosave-inspect>")
     add_test(NAME living-physique-live-evidence COMMAND "${Python3_EXECUTABLE}" -I
-        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python" -p "test_compare_*.py" -v)
+        -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/development/src/test/python" -p "test_compare_*.py" -v)
     foreach(test IN ITEMS Observation Scheduling)
         string(TOLOWER "${test}" name)
-        add_executable(living-physique-${name}-tests src/test/cpp/${test}Tests.cpp)
+        add_executable(living-physique-${name}-tests development/src/test/cpp/${test}Tests.cpp)
         target_link_libraries(living-physique-${name}-tests PRIVATE living-physique-deferred)
         add_test(NAME living-physique-${name} COMMAND living-physique-${name}-tests)
     endforeach()
@@ -136,7 +136,7 @@ if(LP_BUILD_PLUGIN)
         endif()
     endforeach()
     file(SHA256 "${LP_COMMONLIB_DIR}/include/SKSE/Version.h" sdk_version_hash)
-    file(SHA256 "${LP_COMMONLIB_DIR}/src/RE/T/TypeInfo.cpp" sdk_typeinfo_hash)
+    file(SHA256 "${LP_COMMONLIB_DIR}/development/src/RE/T/TypeInfo.cpp" sdk_typeinfo_hash)
     if(NOT sdk_version_hash STREQUAL "e3bc95b877ed9fea8e21561dc86bbdb82871254881a3575e5aec9fb50389271f" OR
        NOT sdk_typeinfo_hash STREQUAL "31b164ac21f2be29a7ed41cc3df763f5a668a7a6dfc228b1bc86c851dc8fe0ce")
         message(FATAL_ERROR "SDK sentinels differ from CommonLibSSE-NG 0c95630c29ff98f64caeea83c29ca373cf93e58b")
@@ -204,7 +204,7 @@ if(LP_BUILD_PLUGIN)
 
     get_filename_component(skee_include "${LP_SKEE_HEADER}" DIRECTORY)
     # Keep Plugin.obj first so MSVC links its stable formatter instantiation.
-    add_library(LivingPhysique SHARED src/main/cpp/Plugin.cpp src/main/cpp/Runtime.cpp src/main/cpp/Skee.cpp)
+    add_library(LivingPhysique SHARED development/src/main/cpp/Plugin.cpp development/src/main/cpp/Runtime.cpp development/src/main/cpp/Skee.cpp)
     target_include_directories(LivingPhysique PRIVATE "${skee_include}")
     target_link_libraries(LivingPhysique PRIVATE living-physique-deferred CommonLibSSE::CommonLibSSE)
     target_precompile_headers(LivingPhysique PRIVATE <RE/Skyrim.h> <SKSE/SKSE.h>)
@@ -217,7 +217,7 @@ if(LP_BUILD_PLUGIN)
     set_target_properties(LivingPhysique PROPERTIES PREFIX "" OUTPUT_NAME LivingPhysique)
     if(LP_BUILD_TESTS)
         add_test(NAME living-physique-readback-export
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/test/python/check_readback_export.py"
+            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/development/src/test/python/check_readback_export.py"
                 "$<TARGET_FILE:LivingPhysique>")
     endif()
 endif()
