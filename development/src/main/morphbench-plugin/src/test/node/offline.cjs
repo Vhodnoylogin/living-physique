@@ -151,17 +151,44 @@ async function previewTests(PreviewPair) {
   await test("editor cancellation during read or write cannot publish a stale result",async()=>{
     for(const phase of ["previews.morphs.get","previews.morphs.set"]){
       const sdk=new MockSdk(),pair=new PreviewPair(sdk);
-      await pair.open("body",["A"]);
+      const handles=await pair.open("body",["A","B"]);
+      await pair.apply({A:.1});
+      sdk.calls.length=0;
       let current=true;
       sdk.hook=async method=>{if(method===phase)current=false;};
-      equal(await pair.apply({A:.25},()=>current),false,"Stale revision is not accepted");
-      equal(pair.applied,null,"No stale publication");
+      equal(await pair.apply({B:.25},()=>current),false,"Stale revision is not accepted");
+      equal(pair.applied,{A:.1},"The previously confirmed form stays published");
+      equal(pair.handles,handles,"A superseded editor draft keeps the same pair");
+      equal(sdk.models.get(handles[1]).values.A,.1,"The removed output is restored");
+      equal(sdk.models.get(handles[1]).values.B??0,0,"The new output is restored to zero");
       if(phase==="previews.morphs.get"){
         check(!sdk.calls.some(call=>call.method==="previews.morphs.set"),"No stale write");
-        await pair.close();
-      }else equal(pair.handles,[],"Uncertain write discarded");
+      }else equal(sdk.calls.filter(call=>call.method==="previews.morphs.set").length,2,"One write and one rollback");
+      sdk.hook=null;
+      check(await pair.apply({B:.75}),"The latest draft still commits on those handles");
+      equal(pair.handles,handles);
+      equal(sdk.models.get(handles[1]).values.A??0,0);
+      equal(sdk.models.get(handles[1]).values.B,.75);
+      equal(sdk.models.get(handles[0]).values,{},"Reference stays neutral");
+      await pair.close();
       equal(sdk.models.size,1,"Foreign preview survives");
     }
+  });
+  await test("an unconfirmed rollback removes only the owned pair",async()=>{
+    const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);
+    await pair.open("body",["A"]);
+    let writes=0,current=true;
+    sdk.request=async(method,args)=>{
+      const reply=await request(method,args);
+      if(method!=="previews.morphs.set")return reply;
+      current=false;
+      return ++writes===2?{...reply,values:{A:.5}}:reply;
+    };
+    await rejected(()=>pair.apply({A:.5},()=>current));
+    equal(writes,2,"An actual rollback was attempted");
+    equal(pair.handles,[]);
+    equal(pair.applied,null);
+    equal(sdk.models.size,1,"Foreign preview survives");
   });
   await test("morph identities bind to each TRI spelling and retain the authored desired snapshot",async()=>{
     const sdk=new MockSdk();sdk.namesForCreate=index=>index===1?["Muscle"]:["MUSCLE"];

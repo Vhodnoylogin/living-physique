@@ -56,12 +56,19 @@ const sdk={async request(method,params){return structuredClone(await host.reques
  await pair.close();
  assert.equal(host.items.size,0);
  const stale=new PreviewPair(sdk);
- await stale.open('body',['muscle']);
+ const handles=await stale.open('body',['muscle']);
+ assert.equal(await stale.apply({muscle:.3}),true);
+ const confirmed=await vertices(handles[1]);
  let current=true;
  const original=sdk.request;
  sdk.request=async(method,params)=>{const result=await original(method,params);if(method==='previews.morphs.set')current=false;return result};
  assert.equal(await stale.apply({muscle:1},()=>current),false);
+ assert.equal(host.items.size,2);
+ assert.deepEqual(stale.handles,handles);
+ assert.deepEqual(stale.applied,{muscle:.3});
+ assert.deepEqual(await vertices(handles[1]),confirmed);
+ await stale.close();
  assert.equal(host.items.size,0);
- assert.equal(stale.applied,null);
- console.log(JSON.stringify({passed:true,source,realHost:'AddonPreviewHost.request, BenchMirror._stageSliderEntries, addon_session, Deltas.applyTo, AddonPreviewSurface.perform',simulated:'one synthetic vertex, DOM, renderer, camera, discovery and iframe transport',after,beforeClose,staleReleasedBoth:host.items.size===0},null,2))
+
+ console.log(JSON.stringify({passed:true,source,realHost:'AddonPreviewHost.request, BenchMirror._stageSliderEntries, addon_session, Deltas.applyTo, AddonPreviewSurface.perform',simulated:'one synthetic vertex, DOM, renderer, camera, discovery and iframe transport',after,beforeClose,rollbackVerified:true},null,2))
 })().catch(err=>{console.error(err);process.exitCode=1});

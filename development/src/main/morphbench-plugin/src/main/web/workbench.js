@@ -29,9 +29,8 @@
     }
     return values;
   }
-  function verifyPreviewWrite(handles,names,reply,expected){
-    if(handles.length!==2||handles[0]===handles[1])throw new Error("Для сравнения нужны две разные модели.");
-    const actual=previewValues(reply,handles[1],names);
+  function verifyPreviewWrite(preview,names,reply,expected){
+    const actual=previewValues(reply,preview,names);
     for(const name of names){
       const observed=Object.hasOwn(actual,name)?actual[name]:0;
       const requested=Object.hasOwn(expected,name)?expected[name]:0;
@@ -153,18 +152,24 @@
           if(!Object.hasOwn(resolved,actual))resolved[actual]=0;
         }
         const preview=this.handles[1],names=this.names[1];
-        let current;
         try{
-          const before=await this.sdk.request("previews.morphs.get",{preview});
+          const snapshot=await this.sdk.request("previews.morphs.get",{preview});
           if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
           if(!isCurrent())return false;
-          const expected={...previewValues(before,preview,names),...resolved};
+          const before={...previewValues(snapshot,preview,names)};
           const reply=await this.sdk.request("previews.morphs.set",{preview,values:resolved});
           if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
-          verifyPreviewWrite(this.handles,names,reply,expected);
-          current=isCurrent();
+          verifyPreviewWrite(preview,names,reply,{...before,...resolved});
+          if(!isCurrent()){
+            // Keep the last confirmed form while the editor validates its newer draft.
+            const previous=Object.create(null);
+            for(const name of Object.keys(resolved))previous[name]=Object.hasOwn(before,name)?before[name]:0;
+            const restored=await this.sdk.request("previews.morphs.set",{preview,values:previous});
+            if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
+            verifyPreviewWrite(preview,names,restored,before);
+            return false;
+          }
         }catch(error){this.applied=null;try{await this.closeOwned();}catch(cleanup){throw new Error(error.message+" "+cleanup.message);}throw error;}
-        if(!current){await this.closeOwned();return false;}
         this.applied=detached;
         return true;
       });
