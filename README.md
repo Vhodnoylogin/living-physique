@@ -1,5 +1,9 @@
 # Living Physique — Activity-Driven Body Morphs
 
+Living Physique is free of charge and open source. The original code and
+documentation are available under the [MIT License](LICENSE). Third-party
+components retain their own licenses.
+
 An independent Skyrim SKSE plugin with separate player, companion and all-NPC
 switches. Activities train six body regions;
 inactivity gradually reduces condition and may take it below the starting form.
