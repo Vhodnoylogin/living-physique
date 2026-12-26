@@ -24,7 +24,7 @@ add_library(living-physique-core STATIC
     development/src/main/cpp/Core.cpp
     development/src/main/cpp/Config.cpp)
 target_include_directories(living-physique-core PUBLIC development/src/main/cpp/include)
-set(LP_PROJECTION_DIR "" CACHE PATH "Explicit directory containing both pinned projection files; otherwise acquire frozen source")
+set(LP_PROJECTION_DIR "" CACHE PATH "Explicit directory containing CLAW include and src directories; otherwise acquire frozen source")
 option(LP_DEPENDENCIES_OFFLINE "Forbid projection downloads; require verified cache or explicit source" OFF)
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 set(projection_command "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/python/projection.py"
@@ -42,22 +42,14 @@ if(NOT projection_status EQUAL 0)
 endif()
 message(STATUS "Verified frozen projection source: ${projection_source}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${projection_source}/Projection.h" "${projection_source}/CMakeLists.txt"
+    "${projection_source}/src/Projection.inl"
+    "${projection_source}/src/CMakeLists.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/python/projection.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection-source.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256"
-    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.cmake.sha256")
-file(SHA256 "${projection_source}/Projection.h" projection_sha256)
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256" expected_projection)
-if(NOT projection_sha256 STREQUAL expected_projection)
-    message(FATAL_ERROR "Portable projection dependency differs from the pinned source in the build instructions")
-endif()
-file(SHA256 "${projection_source}/CMakeLists.txt" projection_cmake_sha256)
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.cmake.sha256" expected_projection_cmake)
-if(NOT projection_cmake_sha256 STREQUAL expected_projection_cmake)
-    message(FATAL_ERROR "Portable projection CMake target differs from the pinned source")
-endif()
-add_subdirectory("${projection_source}" "${CMAKE_CURRENT_BINARY_DIR}/projection")
+    "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/development/src/main/dependencies/projection.sha256" MORPH_MATRIX_PROJECTION_HEADER_SHA256)
+configure_file(development/src/main/dependencies/projection-source.json projection-inputs.json COPYONLY)
+add_subdirectory("${projection_source}/src" "${CMAKE_CURRENT_BINARY_DIR}/projection")
 target_link_libraries(living-physique-core PRIVATE morph-matrix-projection)
 
 target_link_libraries(living-physique-core PUBLIC nlohmann_json::nlohmann_json)
@@ -136,7 +128,7 @@ if(LP_BUILD_PLUGIN)
         endif()
     endforeach()
     file(SHA256 "${LP_COMMONLIB_DIR}/include/SKSE/Version.h" sdk_version_hash)
-    file(SHA256 "${LP_COMMONLIB_DIR}/development/src/RE/T/TypeInfo.cpp" sdk_typeinfo_hash)
+    file(SHA256 "${LP_COMMONLIB_DIR}/src/RE/T/TypeInfo.cpp" sdk_typeinfo_hash)
     if(NOT sdk_version_hash STREQUAL "e3bc95b877ed9fea8e21561dc86bbdb82871254881a3575e5aec9fb50389271f" OR
        NOT sdk_typeinfo_hash STREQUAL "31b164ac21f2be29a7ed41cc3df763f5a668a7a6dfc228b1bc86c851dc8fe0ce")
         message(FATAL_ERROR "SDK sentinels differ from CommonLibSSE-NG 0c95630c29ff98f64caeea83c29ca373cf93e58b")

@@ -24,30 +24,31 @@ SPEC.loader.exec_module(projection)
 
 class ProjectionDependencyTests(unittest.TestCase):
     def setUp(self) -> None:
-        temporary_root = ROOT / "target/dependency-tests"
+        temporary_root = ROOT.parent / "target/dependency-tests"
         temporary_root.mkdir(parents=True, exist_ok=True)
         temporary = tempfile.TemporaryDirectory(prefix="lp-projection-test-", dir=temporary_root)
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.cache = self.directory / "cache with spaces"
         self.inputs = {
-            "Projection.h": b"#pragma once\n// Frozen fixture header.\n",
-            "CMakeLists.txt": b"add_library(morph-matrix-projection INTERFACE)\n",
+            "include/Projection.h": b"#pragma once\n// Frozen fixture header.\n",
+            "src/Projection.inl": b"// implementation",
+            "src/CMakeLists.txt": b"add_library(morph-matrix-projection INTERFACE)\n",
         }
         dependencies = self.directory / "dependencies"
         dependencies.mkdir()
         self.identity = {
-            "schema": 1,
+            "schema": 2,
             "repository": "https://github.com/Vhodnoylogin/claw",
-            "revision": "c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb",
-            "directory": "src/main/cpp/shared",
+            "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "directory": "development/common part",
             "files": {name: hashlib.sha256(data).hexdigest()
                       for name, data in self.inputs.items()},
         }
         self.manifest = dependencies / "projection-source.json"
         self.write_manifest()
-        for name, pin in projection.PINS.items():
-            (dependencies / pin).write_text(self.identity["files"][name] + "\n", encoding="ascii")
+        (dependencies / "projection.sha256").write_text(
+            self.identity["files"][projection.HEADER] + "\n", encoding="ascii")
 
     def write_manifest(self) -> None:
         self.manifest.write_text(json.dumps(self.identity), encoding="utf-8")
@@ -55,7 +56,7 @@ class ProjectionDependencyTests(unittest.TestCase):
     def download(self, request: object, *, timeout: int) -> io.BytesIO:
         self.assertGreater(timeout, 0)
         expected = ("https://raw.githubusercontent.com/Vhodnoylogin/claw/" +
-                    self.identity["revision"] + "/src/main/cpp/shared/")
+                    self.identity["revision"] + "/development/common%20part/")
         self.assertTrue(request.full_url.startswith(expected))
         name = request.full_url.removeprefix(expected)
         return io.BytesIO(self.inputs[name])
@@ -66,15 +67,15 @@ class ProjectionDependencyTests(unittest.TestCase):
     def populate(self) -> Path:
         with mock.patch.object(projection.urllib.request, "urlopen", side_effect=self.download) as network:
             result = self.acquire()
-        self.assertEqual(network.call_count, 2)
+        self.assertEqual(network.call_count, len(self.inputs))
         return result
 
-    def test_download_publishes_complete_pair_and_offline_reuses_without_network(self) -> None:
+    def test_download_publishes_complete_tree_and_offline_reuses_without_network(self) -> None:
         result = self.populate()
         self.assertTrue(result.is_absolute())
         self.assertEqual(result.parent, self.cache)
         self.assertEqual({path.name for path in result.iterdir()},
-                         {"Projection.h", "CMakeLists.txt", "source.json"})
+                         {"include", "src", "source.json"})
         for name, data in self.inputs.items():
             self.assertEqual((result / name).read_bytes(), data)
         self.assertEqual(json.loads((result / "source.json").read_text(encoding="utf-8")), self.identity)
@@ -107,6 +108,7 @@ class ProjectionDependencyTests(unittest.TestCase):
         source = self.directory / "explicit source"
         source.mkdir()
         for name, data in self.inputs.items():
+            (source / name).parent.mkdir(exist_ok=True)
             (source / name).write_bytes(data)
         with mock.patch.object(projection.urllib.request, "urlopen") as network:
             self.assertEqual(self.acquire(source=source, offline=True), source.resolve())
@@ -117,12 +119,12 @@ class ProjectionDependencyTests(unittest.TestCase):
                         self.acquire(source=source)
                     self.assertEqual((source / name).read_bytes(), b"changed override")
                     (source / name).write_bytes(self.inputs[name])
-            (source / "CMakeLists.txt").unlink()
+            (source / "src/CMakeLists.txt").unlink()
             with self.assertRaisesRegex(ValueError, "missing or changed"):
                 self.acquire(source=source)
         network.assert_not_called()
         self.assertFalse(self.cache.exists())
-        self.assertEqual({path.name for path in source.iterdir()}, {"Projection.h"})
+        self.assertFalse((source / "source.json").exists())
 
     def test_missing_offline_cache_never_contacts_network_or_creates_directory(self) -> None:
         with mock.patch.object(projection.urllib.request, "urlopen") as network:
@@ -132,7 +134,7 @@ class ProjectionDependencyTests(unittest.TestCase):
         self.assertFalse(self.cache.exists())
 
     def test_interrupted_second_download_does_not_publish_partial_generation(self) -> None:
-        responses = [io.BytesIO(self.inputs["Projection.h"]), urllib.error.URLError("interrupted")]
+        responses = [io.BytesIO(self.inputs["include/Projection.h"]), urllib.error.URLError("interrupted")]
         with mock.patch.object(projection.urllib.request, "urlopen", side_effect=responses) as network:
             with self.assertRaises(urllib.error.URLError):
                 self.acquire()
@@ -148,7 +150,7 @@ class ProjectionDependencyTests(unittest.TestCase):
                                  (b"x" * (projection.MAX_FILE_BYTES + 1), "size limit")):
             with self.subTest(message=message):
                 def download(request: object, *, timeout: int) -> io.BytesIO:
-                    if request.full_url.endswith("CMakeLists.txt"):
+                    if request.full_url.endswith("src/CMakeLists.txt"):
                         return io.BytesIO(payload)
                     return self.download(request, timeout=timeout)
                 with mock.patch.object(projection.urllib.request, "urlopen", side_effect=download):
@@ -156,18 +158,29 @@ class ProjectionDependencyTests(unittest.TestCase):
                         self.acquire()
                 self.assertEqual(list(self.cache.iterdir()), [])
 
-    def test_manifest_cannot_change_either_authoritative_pin(self) -> None:
-        for name in self.inputs:
-            with self.subTest(name=name):
-                expected = self.identity["files"][name]
-                self.identity["files"][name] = "0" * 64
-                self.write_manifest()
-                with mock.patch.object(projection.urllib.request, "urlopen") as network:
-                    with self.assertRaisesRegex(ValueError, "disagrees with"):
-                        self.acquire()
-                network.assert_not_called()
-                self.assertFalse(self.cache.exists())
-                self.identity["files"][name] = expected
+    def test_manifest_cannot_change_interface_pin(self) -> None:
+        self.identity["files"][projection.HEADER] = "0" * 64
+        self.write_manifest()
+        with mock.patch.object(projection.urllib.request, "urlopen") as network:
+            with self.assertRaisesRegex(ValueError, "disagrees with"):
+                self.acquire()
+        network.assert_not_called()
+        self.assertFalse(self.cache.exists())
+
+    def test_unpublished_snapshot_never_uses_base_revision_for_download(self):
+        self.identity.update(revision=None, baseRevision="a" * 40)
+        self.write_manifest()
+        with mock.patch.object(projection.urllib.request, "urlopen") as network:
+            with self.assertRaisesRegex(ValueError, "Local CLAW snapshot"):
+                self.acquire()
+        network.assert_not_called()
+
+    def test_reviewed_implementation_change_rekeys_cache_without_changing_interface(self):
+        first = self.populate()
+        self.inputs["src/Projection.inl"] += b"\n// reviewed change"
+        self.identity["files"]["src/Projection.inl"] = hashlib.sha256(self.inputs["src/Projection.inl"]).hexdigest()
+        self.write_manifest()
+        self.assertNotEqual(self.populate(), first)
 
     def test_malformed_manifest_is_rejected_before_network(self) -> None:
         malformed = ([], {**self.identity, "revision": 123}, {**self.identity, "files": []})
@@ -185,7 +198,7 @@ class ProjectionDependencyTests(unittest.TestCase):
 
         def download(request: object, *, timeout: int) -> io.BytesIO:
             response = self.download(request, timeout=timeout)
-            if request.full_url.endswith("CMakeLists.txt"):
+            if request.full_url.endswith("src/CMakeLists.txt"):
                 downloads_ready.wait(timeout=10)
             return response
 
@@ -194,7 +207,7 @@ class ProjectionDependencyTests(unittest.TestCase):
                 first = builders.submit(self.acquire)
                 second = builders.submit(self.acquire)
                 results = [first.result(timeout=15), second.result(timeout=15)]
-        self.assertEqual(network.call_count, 4)
+        self.assertEqual(network.call_count, 2 * len(self.inputs))
         self.assertEqual(results[0], results[1])
         self.assertEqual(list(self.cache.iterdir()), [results[0]])
         for name, data in self.inputs.items():

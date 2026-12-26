@@ -139,6 +139,15 @@ void defaultsAndFrozenEndpoints() {
             butt->nutritionAbove = -.30;
             butt->nutritionBelow = .15;
             lp::compileProfile(expected);
+        } else if (expected.id == "3ba") {
+            // The NeverNude centre strip also deforms under combined reserve and training.
+            for (auto& rule : expected.morphs) {
+                if (rule.name == "Thighs")
+                    rule.maximum = rule.above[static_cast<std::size_t>(lp::Region::legs)] = .14;
+                if (rule.name == "ChubbyLegs") rule.maximum = rule.nutritionAbove = .04;
+                if (rule.name == "ChubbyButt") rule.maximum = rule.nutritionAbove = .20;
+            }
+            lp::compileProfile(expected);
         } else if (expected.id == "cbbe") {
             // Preserve the older reference and apply only the NeverNude calibration.
             const auto rule = [&expected](std::string_view name) -> lp::MorphRule& {

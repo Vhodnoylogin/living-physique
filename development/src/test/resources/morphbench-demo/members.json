@@ -1,15 +1,18 @@
 {
   "game": [
     "NOTICES.txt",
+    "NOTICES/CLAW-LICENSE.txt",
     "NOTICES/CommonLibSSE-NG-COPYING.txt",
     "NOTICES/CommonLibSSE-NG-EXCEPTIONS.md",
     "NOTICES/CommonLibSSE-NG-Legacy-MIT.txt",
     "NOTICES/CommonLibSSE-NG-license-context.md",
     "NOTICES/DirectXMath-LICENSE.txt",
     "NOTICES/DirectXTK-LICENSE.txt",
+    "NOTICES/LivingPhysique-MIT.txt",
     "NOTICES/OpenVR-LICENSE.txt",
     "NOTICES/fmt-LICENSE.txt",
     "NOTICES/nlohmann-json-LICENSE.MIT.txt",
+    "NOTICES/projection-source.json",
     "NOTICES/provenance.json",
     "NOTICES/rapidcsv-LICENSE.txt",
     "NOTICES/spdlog-LICENSE.txt",

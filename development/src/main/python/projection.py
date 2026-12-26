@@ -8,30 +8,34 @@ from pathlib import Path
 import re
 import tempfile
 import urllib.error
+from urllib.parse import quote
 import urllib.request
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "src/main/dependencies/projection-source.json"
-PINS = {"Projection.h": "projection.sha256", "CMakeLists.txt": "projection.cmake.sha256"}
+HEADER = "include/Projection.h"
+FILES = {HEADER, "src/Projection.inl", "src/CMakeLists.txt"}
 MAX_FILE_BYTES = 1024 * 1024
 
 
 def load_manifest(path: Path = MANIFEST) -> dict:
     identity = json.loads(path.read_text(encoding="utf-8"))
-    if (not isinstance(identity, dict) or identity.get("schema") != 1 or
-            identity.get("repository") != "https://github.com/Vhodnoylogin/claw" or
-            not isinstance(identity.get("revision"), str) or
-            not re.fullmatch(r"[0-9a-f]{40}", identity.get("revision", "")) or
-            identity.get("directory") != "src/main/cpp/shared" or
-            not isinstance(identity.get("files"), dict) or
-            set(identity.get("files", {})) != set(PINS)):
+    if not isinstance(identity, dict) or "revision" not in identity:
         raise ValueError("Invalid frozen projection source manifest")
-    for name, pin in PINS.items():
-        expected = identity["files"][name]
-        if (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected) or
-                expected != (path.parent / pin).read_text(encoding="ascii").strip()):
-            raise ValueError(f"Projection source manifest disagrees with {pin}")
+    revision = identity["revision"] if identity["revision"] is not None else identity.get("baseRevision")
+    if (identity.get("schema") != 2 or
+            identity.get("repository") != "https://github.com/Vhodnoylogin/claw" or
+            not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or
+            identity.get("directory") != "development/common part" or
+            not isinstance(identity.get("files"), dict) or
+            set(identity.get("files", {})) != FILES):
+        raise ValueError("Invalid frozen projection source manifest")
+    if any(not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{64}", v)
+           for v in identity["files"].values()):
+        raise ValueError("Invalid projection digest")
+    if identity["files"][HEADER] != (path.parent / "projection.sha256").read_text(encoding="ascii").strip():
+        raise ValueError("Projection source manifest disagrees with projection.sha256")
     return identity
 
 
@@ -55,10 +59,12 @@ def acquire(cache: Path, *, source: Path | None = None, offline: bool = False,
     if destination.exists():
         return verify(destination, identity)  # Corruption is an error, never silently repaired.
     if offline:
-        raise ValueError("Frozen projection cache is absent in offline mode; populate it online or supply --source-dir")
+        raise ValueError("Frozen projection cache is absent in offline mode; supply --source-dir")
+    if identity["revision"] is None:
+        raise ValueError("Local CLAW snapshot: supply --source-dir pointing to the reviewed common part")
     cache.mkdir(parents=True, exist_ok=True)
     base = ("https://raw.githubusercontent.com/Vhodnoylogin/claw/" + identity["revision"] +
-            "/" + identity["directory"] + "/")
+            "/" + quote(identity["directory"]) + "/")
     # Publish only a complete, verified generation. Interrupted/network failures leave no usable cache.
     with tempfile.TemporaryDirectory(prefix=".projection-", dir=cache) as temporary:
         staging = Path(temporary) / "source"
@@ -69,6 +75,7 @@ def acquire(cache: Path, *, source: Path | None = None, offline: bool = False,
                 data = response.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
                 raise ValueError(f"Projection download exceeds size limit: {name}")
+            (staging / name).parent.mkdir(exist_ok=True)
             (staging / name).write_bytes(data)
         verify(staging, identity)
         (staging / "source.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
@@ -84,7 +91,7 @@ def acquire(cache: Path, *, source: Path | None = None, offline: bool = False,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir", required=True, type=Path)
-    parser.add_argument("--source-dir", type=Path, help="Explicit offline input containing both pinned files")
+    parser.add_argument("--source-dir", type=Path, help="Explicit offline input containing the pinned CLAW include and src directories")
     parser.add_argument("--offline", action="store_true", help="Forbid network access; require cache or explicit input")
     args = parser.parse_args()
     try:

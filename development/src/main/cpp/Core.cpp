@@ -7,6 +7,8 @@
 #include <limits>
 #include <stdexcept>
 
+static_assert(morph_matrix::interfaceVersion == 1);
+
 namespace lp {
 namespace {
 constexpr double maximumDayExclusive = 9223372036854775808.0; // 2^63

@@ -129,6 +129,14 @@
       "repository": "https://github.com/ValveSoftware/openvr",
       "upstreamFile": "LICENSE",
       "sha256": "f56ff606104d4ef18e617921a75c73ad73b5a1a1d70c69590c29de16919e04ad"
+    },
+    {
+      "file": "CLAW-LICENSE.txt",
+      "dependency": "CLAW Projection",
+      "versionOrRevision": "interface v1 / local snapshot, see projection-source.json",
+      "repository": "https://github.com/Vhodnoylogin/claw",
+      "upstreamFile": "LICENSE",
+      "sha256": "f6c5af7c88ae77d2f65085eff9885b780b15f559cff42dd403f2a8dfa42b43c1"
     }
   ]
 }

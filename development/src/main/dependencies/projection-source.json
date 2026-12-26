@@ -1,10 +1,12 @@
 {
-  "schema": 1,
+  "schema": 2,
   "repository": "https://github.com/Vhodnoylogin/claw",
-  "revision": "c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb",
-  "directory": "src/main/cpp/shared",
+  "revision": null,
+  "baseRevision": "9ed12c0d208f3480db5fd5b257233380cca16954",
+  "directory": "development/common part",
   "files": {
-    "Projection.h": "3004482a0bc1cd861f968678700650c1616666b78942fbf90352b5952a011790",
-    "CMakeLists.txt": "c2c6b24bf85212bae4e72ed822bfd2e97e0f6101b20647dcbd18d21f39e9eaef"
+    "include/Projection.h": "2282d90131e6ab335154987b0ca6c432506af0eda9002361e9412014562b4fab",
+    "src/Projection.inl": "d8ebb46b868509bc3491754d6c2815a018a263666fd919786876d3e15cb8adb4",
+    "src/CMakeLists.txt": "100277b5266768e8376029a3283c6c7d7b2397bb1101d962d4bd84151607335d"
   }
 }

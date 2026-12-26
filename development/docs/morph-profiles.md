@@ -82,8 +82,12 @@ CBBE `Thighs` growth is limited to 0.28. The NeverNude `Panty` centre strip
 crossed its centreline at larger combined training and reserve inputs. The
 revised limit preserves the measured day-21 athletic morph values. CBBE still
 uses `MuscleLegs`, `CalfSize`, `MuscleButt` and `Butt` for leg and glute growth.
-3BA uses a `Thighs` limit of 0.50 after its internal geometry showed reversals
-at 0.80.
+3BA NeverNude showed 11 opposed triangle normals on the underwear after
+30 days of swimming with the previous 0.50 Thighs endpoint. At maximum
+training and full reserve the count reached 16. The positive endpoints
+for Thighs, ChubbyLegs and ChubbyButt are now 0.14, 0.04 and 0.20.
+Scaling the positive coefficients as well as the limits preserves a smooth
+response through intermediate states. Negative endpoints are unchanged.
 
 BHUNP deliberately excludes the broad `Arms`, `Thighs`, `Legs` and `CalfSize`
 targets. In the inspected NeverNude output they move a wrist or ankle cut ring,

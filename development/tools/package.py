@@ -43,7 +43,7 @@ def validate_dll(data: bytes) -> None:
 
 
 def source_hashes() -> dict[str, str]:
-    files = [ROOT / name for name in ("CMakeLists.txt", "README.md", ".gitignore")]
+    files = [ROOT / name for name in ("CMakeLists.txt", "README.md", ".gitignore", "LICENSE")]
     # The SDK editor has its own build, source lock and machine-local configuration.
     def scan_error(error: OSError) -> None:
         raise error
@@ -131,6 +131,8 @@ def main() -> int:
             if notice.suffix.casefold() not in {".txt", ".md"}:
                 raise ValueError(f"Only notice text belongs in NOTICES: {notice}")
             payload[f"NOTICES/{notice.relative_to(notices).as_posix()}"] = read_required(notice)
+    payload["NOTICES/LivingPhysique-MIT.txt"] = read_required(ROOT / "LICENSE")
+    payload["NOTICES/projection-source.json"] = read_required(ROOT / "development/src/main/dependencies/projection-source.json")
     licenses = resources / "licenses"
     provenance_data = read_required(licenses / "provenance.json")
     provenance = json.loads(provenance_data)

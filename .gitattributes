@@ -1,2 +1,2 @@
 * text eol=lf
-src/main/resources/licenses/** -text
+development/src/main/resources/licenses/** -text whitespace=cr-at-eol
