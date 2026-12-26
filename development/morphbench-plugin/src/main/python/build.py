@@ -22,7 +22,6 @@ PRODUCT = ROOT.parent
 LOCK = ROOT / "src/main/resources/native-source.json"
 SHARED_FILES = (
     "src/main/dependencies/projection.sha256",
-    "src/main/dependencies/projection.cmake.sha256",
     "src/main/dependencies/projection-source.json",
     "src/main/python/projection.py",
     "src/main/cpp/Core.cpp",
@@ -62,7 +61,8 @@ def sha(path: Path) -> str:
 
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+                    newline="\n" if path == LOCK else None)
 
 
 def resolve(value: str) -> Path:
@@ -103,14 +103,11 @@ def source_identity(source: Path, json_include: Path, projection_dir: Path) -> d
         if not path.is_file():
             raise ValueError(f"Missing shared source input: {path}")
         files[relative] = sha(path)
-    projection = sha(projection_dir / "Projection.h")
-    if projection != (source / "src/main/dependencies/projection.sha256").read_text(encoding="ascii").strip():
-        raise ValueError("CLAW Projection.h differs from the Living Physique native dependency pin")
-    projection_cmake = sha(projection_dir / "CMakeLists.txt")
-    if projection_cmake != (source / "src/main/dependencies/projection.cmake.sha256").read_text(encoding="ascii").strip():
-        raise ValueError("Projection CMake target differs from the native dependency pin")
-    return {"schema": 2, "repository": "living-physique", "projectionSha256": projection,
-            "projectionCmakeSha256": projection_cmake,
+    manifest = json.loads((source / "src/main/dependencies/projection-source.json").read_bytes())
+    inputs = {name: sha(projection_dir / name) for name in manifest["files"]}
+    if inputs != manifest["files"]:
+        raise ValueError("CLAW inputs differ from the reviewed native snapshot")
+    return {"schema": 3, "repository": "living-physique", "projection": inputs,
             "revision": git_revision(source), "files": files,
             "jsonHeaders": json_identity(json_include)}
 
@@ -122,9 +119,9 @@ def verify_source(source: Path, json_include: Path, projection_dir: Path, pin: b
     if not LOCK.is_file():
         raise ValueError("No shared-source lock exists; review inputs and run --pin-source once")
     expected = json.loads(LOCK.read_text(encoding="utf-8"))
-    if expected.get("schema") != 2 or expected.get("repository") != "living-physique":
+    if expected.get("schema") != 3 or expected.get("repository") != "living-physique":
         raise ValueError("Invalid shared-source lock")
-    if any(expected.get(key) != actual[key] for key in ("files", "projectionSha256", "projectionCmakeSha256")):
+    if any(expected.get(key) != actual[key] for key in ("files", "projection")):
         raise ValueError("Shared Living Physique inputs differ from native-source.json; review before --pin-source")
     if expected.get("jsonHeaders") != actual["jsonHeaders"]:
         raise ValueError("nlohmann/json headers differ from native-source.json; review before --pin-source")
@@ -134,8 +131,12 @@ def verify_source(source: Path, json_include: Path, projection_dir: Path, pin: b
 
 def runtime_notices(local: dict, source: Path) -> dict:
     result = {
-        "notice": "Living Physique development workbench. No licence grant for the authored product has been selected. Third-party notices below apply to their respective components.",
-        "components": [{"name": "nlohmann/json", "license": "MIT",
+        "notice": "Living Physique workbench. Original code and documentation: MIT. Third-party notices below apply to their respective components.",
+        "components": [{"name": "Living Physique", "license": "MIT",
+                        "text": (source.parent / "LICENSE").read_text(encoding="utf-8")},
+                       {"name": "CLAW Projection v1", "license": "MIT",
+                        "text": (source / "src/main/resources/licenses/CLAW-LICENSE.txt").read_text(encoding="utf-8")},
+                       {"name": "nlohmann/json", "license": "MIT",
                         "text": (source / "src/main/resources/licenses/nlohmann-json-LICENSE.MIT.txt").read_text(encoding="utf-8")}],
     }
     notices = local.get("runtimeNotices", {})
@@ -175,7 +176,7 @@ def build(args: argparse.Namespace) -> dict:
     # A deliberate --pin-source is the reviewed opt-in to new native build inputs.
     if not args.pin_source:
         expected = json.loads(LOCK.read_text(encoding="utf-8"))
-        if not isinstance(expected, dict) or expected.get("schema") != 2 or expected.get("repository") != "living-physique":
+        if not isinstance(expected, dict) or expected.get("schema") != 3 or expected.get("repository") != "living-physique":
             raise ValueError("Invalid shared-source lock")
         for relative in SHARED_FILES:
             if expected.get("files", {}).get(relative) != sha(source / relative):
@@ -231,7 +232,7 @@ def build(args: argparse.Namespace) -> dict:
     ))
     command = [*compiler, "-std=c++23", "-O2", "-fexceptions", "-ffp-contract=off", "-fno-fast-math",
                *path_maps,
-               "-I", str(source / "src/main/cpp/include"), "-I", str(json_include), "-I", str(projection_dir),
+               "-I", str(source / "src/main/cpp/include"), "-I", str(json_include), "-I", str(projection_dir / "include"),
                str(source / "src/main/cpp/Core.cpp"), str(source / "src/main/cpp/Config.cpp"),
                str(source / "src/main/cpp/Workbench.cpp"),
                "-sSINGLE_FILE=1", "-sMODULARIZE=1", "-sEXPORT_NAME=LivingPhysiqueModule",
@@ -245,7 +246,7 @@ def build(args: argparse.Namespace) -> dict:
     print("Compiling shared Living Physique C++ into embedded WebAssembly...", flush=True)
     subprocess.run(command, cwd=ROOT, check=True)
     after_source = source_identity(source, json_include, projection_dir)
-    if any(after_source[key] != locked[key] for key in ("files", "jsonHeaders", "projectionSha256", "projectionCmakeSha256")):
+    if any(after_source[key] != locked[key] for key in ("files", "jsonHeaders", "projection")):
         raise ValueError("Shared inputs changed during compilation; package was not produced")
     after_web = {path.relative_to(web).as_posix(): sha(path)
                  for path in sorted(web.rglob("*")) if path.is_file()}
@@ -297,7 +298,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", help="Path to the local build configuration")
     parser.add_argument("--native-source", help="Optional check of the containing product path")
-    parser.add_argument("--projection-dir", help="Explicit directory containing both pinned projection source files")
+    parser.add_argument("--projection-dir", help="Explicit directory containing the CLAW include and src directories")
     parser.add_argument("--offline", action="store_true", help="Require verified projection cache or explicit source without downloads")
     parser.add_argument("--emscripten", "--emxx", help="External em++ compiler")
     parser.add_argument("--json-include", help="External include folder containing nlohmann/json.hpp")

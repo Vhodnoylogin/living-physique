@@ -42,7 +42,7 @@ class IntegratedEditor(unittest.TestCase):
         envelope = json.loads(build.LOCK.read_bytes())
         with patch.object(build, "source_identity", return_value=dict(envelope, revision="1" * 40)):
             self.assertEqual(build.verify_source(None, None, None, False), envelope)
-        for name in ("projectionSha256", "projectionCmakeSha256", "files", "jsonHeaders"):
+        for name in ("projection", "files", "jsonHeaders"):
             changed = dict(envelope)
             changed[name] = None
             with self.subTest(name=name), patch.object(build, "source_identity", return_value=changed):

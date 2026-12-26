@@ -71,9 +71,16 @@ async function run(){
   check("Activity weights, regional growth and signed morph coefficients immediately recalculate and update the owned result preview");
 
   const input=setting("morph.ArmsBiceps.above.arms");await input.evaluate(n=>{n.dataset.identity="retained";n.focus();});
-  await page.evaluate(()=>{globalThis.__lpEditorWrites=[];addEventListener("message",event=>{const message=event.data;if(message?.type==="morphbench-addon:request"&&message.method==="previews.morphs.set")globalThis.__lpEditorWrites.push(message.params);});});
+  await page.evaluate(()=>{globalThis.__lpEditorWrites=[];addEventListener("message",event=>{const message=event.data;if(message?.type==="morphbench-addon:request"&&["previews.morphs.set","previews.morphs.batch"].includes(message.method))globalThis.__lpEditorWrites.push({method:message.method,params:message.params});});});
   for(const value of ["0.21","0.22","0.23","0.24"])await input.fill(value);await editorIdle();assert.equal(await input.getAttribute("data-identity"),"retained");assert.equal(await input.evaluate(n=>document.activeElement===n),true);assert.equal(await input.inputValue(),"0.24");
-  const rapid=await snapshot("rapid-latest-edit"),editedProfile=rapid.config.profiles.find(p=>p.id==="himbo");assert.equal((editedProfile.schema===2?editedProfile.matrices.athletic.rows.find(m=>m.output==="ArmsBiceps"):editedProfile.morphs.find(m=>m.name==="ArmsBiceps")).above.arms,.24);assert.equal(await page.evaluate(()=>__lpEditorWrites.length),1);await assertPair(rapid);
+  const rapid=await snapshot("rapid-latest-edit"),editedProfile=rapid.config.profiles.find(p=>p.id==="himbo");assert.equal((editedProfile.schema===2?editedProfile.matrices.athletic.rows.find(m=>m.output==="ArmsBiceps"):editedProfile.morphs.find(m=>m.name==="ArmsBiceps")).above.arms,.24);const writes=await page.evaluate(()=>__lpEditorWrites);
+  assert.equal(writes.length,1);
+  if((await sdk("host.info")).capabilities.includes("previews.morphs.batch")){
+    assert.equal(writes[0].method,"previews.morphs.batch");
+    assert.deepEqual(writes[0].params.updates.map(item=>item.preview),owned);
+    assert.ok(Number.isSafeInteger(writes[0].params.inputRevision)&&writes[0].params.inputRevision>0);
+  }else assert.equal(writes[0].method,"previews.morphs.set");
+  await assertPair(rapid);
   check("Rapid typing is debounced to one latest write and preserves the same focused input node");
 
   const beforeInvalid=copy(rapid),rightBefore=(await sdk("previews.morphs.get",{preview:owned[1]})).values;

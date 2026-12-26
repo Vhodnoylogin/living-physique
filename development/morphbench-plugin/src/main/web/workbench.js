@@ -93,7 +93,10 @@
     snapshot(source){return {schema:1,kind:"living-physique-workbench",source,config:clone(this.config),profile:this.profile,state:this.result.state.slice(),result:clone(this.result),trace:clone(this.trace),scenario:clone(this.scenario)};}
   }
   class PreviewPair {
-    constructor(sdk){this.sdk=sdk;this.handles=[];this.names=[];this.epoch=0;this.queue=Promise.resolve();this.applied=null;this.resource=null;}
+    constructor(sdk,capabilities=[]){
+      this.batch=capabilities.includes("previews.morphs.batch");
+      this.inputRevision=0;
+      this.sdk=sdk;this.handles=[];this.names=[];this.epoch=0;this.queue=Promise.resolve();this.applied=null;this.resource=null;}
     serialize(operation){const next=this.queue.then(operation);this.queue=next.catch(()=>{});return next;}
     async closeOwned(){
       const failed=[];
@@ -136,6 +139,19 @@
       if(missing.length)throw new Error("В выбранной TRI нет морфов: "+missing.join(", "));
       return available[1];
     }
+    async writePair(reference,result,epoch){
+      const inputRevision=++this.inputRevision;
+      const updates=[reference,result].map((values,i)=>({preview:this.handles[i],values}));
+      const reply=await this.sdk.request("previews.morphs.batch",{inputRevision,updates});
+      if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
+      if(reply?.revision!==inputRevision||!Array.isArray(reply.updates)||reply.updates.length!==2)
+        throw new Error("Morphbench не подтвердил ревизию пары.");
+      for(const [i,{preview,values}] of updates.entries()){
+        const confirmed=reply.updates[i];
+        if(confirmed?.preview!==preview)throw new Error("Morphbench не подтвердил порядок моделей.");
+        verifyPreviewWrite(preview,this.names[i],confirmed,values);
+      }
+    }
     apply(values,isCurrent=()=>true){
       const epoch=this.epoch,detached=clone(values);
       return this.serialize(async()=>{
@@ -157,17 +173,31 @@
           if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
           if(!isCurrent())return false;
           const before={...previewValues(snapshot,preview,names)};
-          const reply=await this.sdk.request("previews.morphs.set",{preview,values:resolved});
-          if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
-          verifyPreviewWrite(preview,names,reply,{...before,...resolved});
-          if(!isCurrent()){
-            // Keep the last confirmed form while the editor validates its newer draft.
-            const previous=Object.create(null);
-            for(const name of Object.keys(resolved))previous[name]=Object.hasOwn(before,name)?before[name]:0;
-            const restored=await this.sdk.request("previews.morphs.set",{preview,values:previous});
+          // Batch replaces both complete maps. Preserve unrelated sliders on each side.
+          if(this.batch){
+            const left=this.handles[0];
+            const baseline=await this.sdk.request("previews.morphs.get",{preview:left});
+            if(epoch!==this.epoch)throw new Error("Модель была закрыта во время чтения.");
+            if(!isCurrent())return false;
+            const reference={...previewValues(baseline,left,this.names[0])};
+            await this.writePair(reference,{...before,...resolved},epoch);
+            if(!isCurrent()){
+              await this.writePair(reference,before,epoch);
+              return false;
+            }
+          }else{
+            const reply=await this.sdk.request("previews.morphs.set",{preview,values:resolved});
             if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
-            verifyPreviewWrite(preview,names,restored,before);
-            return false;
+            verifyPreviewWrite(preview,names,reply,{...before,...resolved});
+            if(!isCurrent()){
+              // Keep the last confirmed form while the editor validates its newer draft.
+              const previous=Object.create(null);
+              for(const name of Object.keys(resolved))previous[name]=Object.hasOwn(before,name)?before[name]:0;
+              const restored=await this.sdk.request("previews.morphs.set",{preview,values:previous});
+              if(epoch!==this.epoch)throw new Error("Модель была закрыта во время применения.");
+              verifyPreviewWrite(preview,names,restored,before);
+              return false;
+            }
           }
         }catch(error){this.applied=null;try{await this.closeOwned();}catch(cleanup){throw new Error(error.message+" "+cleanup.message);}throw error;}
         this.applied=detached;

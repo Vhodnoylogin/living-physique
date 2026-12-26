@@ -104,6 +104,48 @@ class MockSdk {
 function deferred(){let resolve;const promise=new Promise(value=>{resolve=value;});return {promise,resolve};}
 
 async function previewTests(PreviewPair) {
+  await test("batch preserves unrelated sliders and rolls back both windows at a newer revision",async()=>{
+    for(const fault of ["none","revision","order","missing","value","rollback"]){
+      const sdk=new MockSdk(),pair=new PreviewPair(sdk,["previews.morphs.batch"]);
+      const [left,right]=await pair.open("body",["A"]);
+      sdk.models.get(left).values.B=.125;
+      sdk.models.get(right).values.B=.375;
+      const original=sdk.request.bind(sdk), revisions=[];
+      let current=true;
+      sdk.request=async(method,params)=>{
+        if(method!=="previews.morphs.batch")return original(method,params);
+        const {inputRevision:revision,updates}=params;
+        revisions.push(revision);
+        const reply={revision,updates:updates.map(({preview,values})=>{
+          const model=sdk.models.get(preview);
+          model.values=copy(values);
+          return {preview,...copy(model)};
+        })};
+        if(revision===2){
+          current=false;
+          if(fault==="revision")reply.revision--;
+          if(fault==="order")reply.updates.reverse();
+          if(fault==="missing")reply.updates.pop();
+          if(fault==="value")reply.updates[0].values.B=0;
+        }
+        if(fault==="rollback"&&revision===3)reply.updates[1].values.A=.9;
+        return reply;
+      };
+      check(await pair.apply({A:.2}));
+      if(fault==="none"){
+        equal(await pair.apply({A:.75},()=>current),false);
+        equal(revisions,[1,2,3]);
+        equal(sdk.models.get(left).values,{B:.125});
+        equal(sdk.models.get(right).values,{A:.2,B:.375});
+        equal(pair.applied,{A:.2});
+        await pair.close();
+      }else{
+        await rejected(()=>pair.apply({A:.75},()=>current));
+        equal(pair.handles,[]);
+      }
+      equal(sdk.models.size,1);
+    }
+  });
   await test("invalid or repeated preview IDs never alias the reference",async()=>{
     for(const id of [null,""," ","owned-1"]){
       const sdk=new MockSdk(),pair=new PreviewPair(sdk),request=sdk.request.bind(sdk);

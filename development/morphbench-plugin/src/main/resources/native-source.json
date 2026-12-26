@@ -1,15 +1,17 @@
 {
-  "schema": 2,
+  "schema": 3,
   "repository": "living-physique",
-  "projectionSha256": "3004482a0bc1cd861f968678700650c1616666b78942fbf90352b5952a011790",
-  "projectionCmakeSha256": "c2c6b24bf85212bae4e72ed822bfd2e97e0f6101b20647dcbd18d21f39e9eaef",
-  "revision": "f8ac2cfaed0b1c60324fe04dae966f7e1c995e7f",
+  "projection": {
+    "include/Projection.h": "2282d90131e6ab335154987b0ca6c432506af0eda9002361e9412014562b4fab",
+    "src/Projection.inl": "d8ebb46b868509bc3491754d6c2815a018a263666fd919786876d3e15cb8adb4",
+    "src/CMakeLists.txt": "100277b5266768e8376029a3283c6c7d7b2397bb1101d962d4bd84151607335d"
+  },
+  "revision": "3f9e708a76559f473e846a0e4719788d3abb6507",
   "files": {
-    "src/main/dependencies/projection.sha256": "8ea74b2106345e18cab9b3e18829558a679d513ce3e8e0f25bd1fa77e42e1a11",
-    "src/main/dependencies/projection.cmake.sha256": "929af2569a68a8a32beebc4c9b2220ddbf8d3a1193d5e5cfc74385e696e79bf8",
-    "src/main/dependencies/projection-source.json": "a032781faadb7f911acd1e0facdd949f65150e63ae41ab409797f637241a165a",
-    "src/main/python/projection.py": "681ab72bcc04dbab2109d6cc3439fdbbb5bb9bc0854063730bf636a1a055f618",
-    "src/main/cpp/Core.cpp": "0efae5cb900e8099a1c20bcb6428bfd68e073f9af37d7c2214236437f5df301a",
+    "src/main/dependencies/projection.sha256": "28fe905af9646a636e008334ffc951d53b11e7f4044a961a69bdae04c844b124",
+    "src/main/dependencies/projection-source.json": "89c9fd014daa5d44276a6c664dda5ea0dda3cbba743f7a78054b66c1b8bbf128",
+    "src/main/python/projection.py": "ca916e9545fa97d8820aae3105319e2db7453bbf933597b92db2a5f739109ada",
+    "src/main/cpp/Core.cpp": "c90f0b0c005431e4f44178294be5258f1c60087d7cb8106d19d06aa23cc33295",
     "src/main/cpp/Config.cpp": "d87004b4b8fe532d8bf6f7443ec28aaa4111bc221f34531fe8edf95cb4914dc0",
     "src/main/cpp/Workbench.cpp": "df627fe2a183f7a9056eafff7fa5dc874d6cc1c9001e73626ef2e4df22f10032",
     "src/main/cpp/include/living_physique/Core.hpp": "3223fea5a7670587a11b259a3b5e93f5ffa550386b098a5443e7f74e0344302c",
@@ -19,7 +21,7 @@
     "src/main/resources/settings.json": "dd6d39736614827614d2c5c8090f9428872e75ec63d57e8fe89b9a1f5b11a28d",
     "src/main/resources/profiles/himbo.json": "c5f84417c3a5cd7bb0865b18880f1aa815d52cab84b736d5a5fbfe5ca335398a",
     "src/main/resources/profiles/cbbe.json": "f403871f88f549f765f3f0a6d94c568b3bb03c152a7b4d73b54cc7e86a016fb7",
-    "src/main/resources/profiles/3ba.json": "914dde395d4043a13cb390857253c4aa44474f8f20c6bfb6505c42381c6bf858",
+    "src/main/resources/profiles/3ba.json": "a5f6e2985fd5a5986ccfff8e7a5fbe5e0cd9074a0307aeacfbdd8ae9102236bd",
     "src/main/resources/profiles/bhunp.json": "0fa88d410d4fe279b14c10e78daddb4e1547985510cd6ff67ce75d6afb4b0cc6",
     "src/main/resources/profiles/unp.json": "8fe2fb4cfa8e8877e10b684225790897f2adda20254406aa50671f2cec75e933",
     "src/main/resources/licenses/nlohmann-json-LICENSE.MIT.txt": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603"

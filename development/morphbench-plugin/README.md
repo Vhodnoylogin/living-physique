@@ -8,9 +8,9 @@ actual C++ simulation, configuration parser, activity classifiers and state code
 are compiled into embedded WebAssembly. JavaScript supplies UI and scoped Morphbench
 preview operations, with no second simulation formula.
 
-The shipped profile revision includes initial visual calibration on exact HIMBO,
-CBBE, 3BA and BHUNP high-weight fixtures. Reproducible captures and a comparison
-gallery use the real shared C++/WASM and public preview SDK; see `src/test/README.md`.
+The gallery uses real captured frames for HIMBO, CBBE, 3BA and BHUNP,
+with two body-weight endpoints for training. Morphbench SDK v1 on
+0.11.0 RC2 was used for the release comparisons. See `src/test/README.md`.
 The workbench edits both matrices, regional growth/decline rates, grace and
 quotas with an immediate C++ scenario preview. It exports native settings.json
 and body profile JSON files, alongside replayable workbench reports. Optional
@@ -31,17 +31,18 @@ game activity capture, animation and physics require separate game testing.
 
 Production source belongs in `src/main/`, tests in `src/test/`, generated packages,
 compiler output and reports in ignored `target/`. Native inputs come from this same Living Physique checkout and are hash-pinned. No body meshes or TRI assets are bundled.
-The source lock records the reviewed Living Physique revision and the common numeric evaluator from
-CLAW commit `c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb`. The native mod and this
-workbench use that same evaluator, retaining signed endpoint terms, scaled
-compensated reduction, signed clamps and final float32 results.
-The locked native resolver acquires both evaluator files from that immutable
-commit into a checked generated cache. No sibling CLAW checkout is required;
-`--offline` accepts a verified cache or explicit pinned source directory.
+The editor lock pins the native source baseline and the three shared CLAW
+projection inputs. Native and WASM compile the same v1 numerical evaluator,
+including signed endpoints, compensated reduction, clamps and float32 results.
+Supply the verified snapshot described in the build guide with `--projection-dir`.
+The host needs neither the game DLL nor the CLAW mod.
+
+On hosts advertising `previews.morphs.batch`, paired previews share a monotonic
+input revision. The editor checks the revision and both returned morph maps.
+Older hosts keep the individual update route.
 
 See `src/main/docs/workbench.md` for use and `src/main/docs/build.md` for rebuilding.
 
 The editor preserves schema-2 athletic and nutrition layers,
 common output bounds and inherited/per-row S responses while editing. Zero links
-are omitted on export. Legacy schema-1 configurations remain editable; no browser
-formula substitutes for the compiled evaluator. This is a development snapshot.
+are omitted on export. Legacy schema-1 configurations remain editable; the compiled evaluator supplies all simulation results.

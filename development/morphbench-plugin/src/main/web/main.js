@@ -184,7 +184,7 @@
     const required=["models.list","previews.create","previews.close","previews.morphs.get","previews.morphs.set","previews.link","previews.view.get","previews.view.set","previews.geometry","previews.scene.get"];
     const missingMethods=required.filter(name=>!host.capabilities.includes(name));
     if(missingMethods.length)throw new Error("В Morphbench недоступны обязательные методы: "+missingMethods.join(", "));
-    pair=new api.PreviewPair(MorphbenchAddon);
+    pair=new api.PreviewPair(MorphbenchAddon,host.capabilities);
     const models=await MorphbenchAddon.request("models.list");
     for(const model of models.entries)option($("model"),model.name,model.name);
     populate();sequenceForm.replace(scenarioApi.example);render();

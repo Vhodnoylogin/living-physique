@@ -38,7 +38,7 @@ It starts an isolated headless system Chrome profile and closes it on completion
 it never attaches to existing user tabs or starts Skyrim. Playwright and Chrome
 are external dependencies (`--playwright` and `--chrome` override local defaults).
 
-Prepare a Morphbench 0.8.8 host with four original-source NIF/TRI resources at
+Prepare an isolated Morphbench 0.11.0 RC2 host with four local NIF/TRI resources at
 these exact catalog names: `HIMBO-5.8/malebody_1.nif`,
 `CBBE-2.0.3/femalebody_1.nif`, `3BA-2.48/femalebody_1.nif`, and
 `BHUNP-3.34-NeverNude/femalebody_1.nif`. Assets are external, independently
