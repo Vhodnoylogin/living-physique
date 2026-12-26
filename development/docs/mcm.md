@@ -14,7 +14,10 @@ SkyUI's runtime scripts; leave its ESP disabled when SkyUI is absent. Its plugin
 has only Skyrim.esm as a master and no ESM/ESL flag. No VR ESL support dependency
 is introduced. Compilation and record checks do not qualify an SE/AE/VR menu.
 
-The unchanged MCM03 component and native03 DLL passed the scoped SE1.7.104 user
+For the December 0.2.0 packages, see the [release report](release-0.2.0.md).
+The following run describes the earlier November pair.
+
+The MCM03 component and native03 DLL passed the scoped SE1.7.104 user
 flow in `20261113-020609-c8ae6d`: natural widget registration, real choices
 0, 1, 2, 1 with applied native values and visible labels, then confirmed choice 1
 save, native mode 0, owned load and restored native mode 1/visible label without
@@ -78,7 +81,6 @@ python development/tools/build.py mcm --build-dir <external-build>
 This emits mcm/LivingPhysiqueMCM.esp and mcm/Scripts/LivingPhysique.pex plus
 LivingPhysiqueMCM.pex, without installing or launching anything. Spriggit0.41
 builds the source-authored YAML records. Existing core-only Papyrus compilation
-does not require SkyUI interfaces. For a later reviewed private runtime archive,
-package.py --mcm-dir <external-build>/mcm opts into these three matching files;
-without that flag the existing core package omits the optional menu. No SkyUI
+does not require SkyUI interfaces. To include all three matching files,
+use `package.py --mcm-dir <external-build>/mcm`. The Core package omits the menu. No SkyUI
 PEX, interface header, source PSC, compiler or plugin record source is packaged.

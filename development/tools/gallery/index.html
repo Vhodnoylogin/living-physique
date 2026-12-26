@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline';">
+<title>Living Physique · Morphbench</title>
+<link rel="stylesheet" href="gallery.css">
+<script defer src="data.js"></script>
+<script defer src="gallery.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg width="54" height="54" viewBox="0 0 60 60" fill="none" aria-hidden="true">
+    <path stroke="currentColor" stroke-width="1.7" d="M30 3 56 30 30 57 4 30Z M11 36 23 18 36 38 M26 22l5-8 18 23 M20 44l8-14 11 18"/>
+    <path d="M29 7l2 3-2 3-2-3z M17 36l6-10 5 9-6-3z M34 22l9 13-7-4z" fill="currentColor"/>
+  </svg><span>Living Physique</span></div>
+  <div class="eyebrow game">Skyrim SE <i></i> 0.2.0</div>
+  <button id="lang" type="button" class="control">Русский</button>
+</header>
+<nav id="tools">
+  <label><span id="storyLabel"></span><select id="story"></select></label>
+  <label><span id="profileLabel"></span><select id="profile"></select></label>
+  <label><span id="weightLabel"></span><select id="weight"></select></label>
+  <label><span id="viewLabel"></span><select id="view"></select></label>
+  <label><span id="modeLabel"></span><select id="mode"></select></label>
+</nav>
+<section class="intro">
+  <div><h1 id="title"></h1><p id="detail"></p></div>
+  <div class="meta"><strong id="model"></strong><div id="brief"></div></div>
+</section>
+<section id="plates" aria-live="polite"></section>
+<section id="split" hidden>
+  <div class="stack">
+    <img id="base" alt=""><img id="changed" alt="">
+    <div class="line"></div>
+    <input type="range" id="divider" min="0" max="100" value="50">
+  </div>
+  <div class="pair"><select id="left"></select><select id="right"></select></div>
+  <p id="how"></p>
+</section>
+<section id="metric"><div class="legend"><span id="stat"></span><span id="scale"></span></div><div id="chart"></div></section>
+<footer><span id="source"></span><span id="note"></span></footer>
+<details><summary id="about"></summary><p id="method"></p><p id="limits"></p></details>
+</main>
+</body>
+</html>

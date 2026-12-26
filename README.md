@@ -4,43 +4,49 @@ Living Physique is free of charge and open source. The original code and
 documentation are available under the [MIT License](LICENSE). Third-party
 components retain their own licenses.
 
-An independent Skyrim SKSE plugin with separate player, companion and all-NPC
-switches. Activities train six body regions;
-inactivity gradually reduces condition and may take it below the starting form.
-RaceMenu/SKEE supplies morph application and remains a separate dependency.
-Optional nutrition tracks visual depletion and fat independently of muscle
-condition. It can run alone or read Bethesda Survival Mode; it is off by default.
+Living Physique is a Skyrim SKSE plugin. Movement and combat change six body
+regions independently. Rest can gradually lower condition below the starting
+shape. Optional nutrition tracks a visual reserve separately. Only the
+player is tracked by default, with nutrition off.
 
-The optional [SkyUI MCM](development/docs/mcm.md) adds one three-choice menu: fitness
-only, fitness with Living Physique nutrition, or fitness with official Bethesda
-Survival hunger. Its regular ESP/PEX component is separate from the core DLL and
-JSON configuration. Its scoped SE selection and saved-choice restoration case
-passed; [release readiness](development/docs/release-readiness-20261111.md) records
-the exact private candidate and the remaining runtime/visual limits.
+## First release · 0.2.0 for Skyrim SE
+
+Choose **Core** for the ESP-free game plugin and Papyrus API, or **With MCM**
+for the same files plus the [SkyUI menu](development/docs/mcm.md). Install
+the matching RaceMenu, SKSE, Address Library and a BodySlide body with morphs.
+See the [player guide](development/src/main/resources/USER.md) for body
+selection, installation, settings, troubleshooting and save behavior.
+[Руководство на русском языке](development/docs/guide.ru.md).
+
+The [first release report](development/docs/release-0.2.0.md) records what
+was tested on SE 1.7.104. The older [November report](development/docs/release-readiness-20261111.md)
+describes different binaries. A build that targets multiple versions of Skyrim
+does not establish that it runs on all of them.
+
+## Runtime and development
 
 One below-normal-priority numerical worker folds timestamped actions and projects
 morphs outside the game thread. A separate bounded queue applies ready results
-through SKEE on the game thread. Player-only remains the default; companions and
-other NPCs are opt-ins. Unloaded actors keep their state and catch up lazily, with
+through SKEE on the game thread. Companions and other NPCs can be enabled
+independently. Unloaded actors keep their state and catch up lazily, with
 no invented offscreen exercise or meals. See
 [deferred-runtime.md](development/docs/deferred-runtime.md) for switches, limits,
 save semantics and reproducible offline load tests.
 
-This is unreleased development source. Native build coverage and actual game
-qualification are separate. The four supported profiles have initial static
-Morphbench calibration on source-accounted high-weight bodies; a successful
-compilation does not qualify other presets, outfits or game compatibility.
+The release gallery shows covered HIMBO, CBBE, CBBE 3BA and BHUNP examples.
+The independent [Morphbench editor](development/morphbench-plugin/README.md)
+uses the same C++ model. Both weight endpoints are checked for the training
+series. Clothing, custom presets, animation and physics can change the result.
 
 Production code and resources live in `development/src/main/`.
 Offline tests and inspection scenarios live in `development/src/test/`. Generated files are
-kept in ignored `target/` or an explicit external build directory. No dependencies
-or original third-party mod assets are redistributed with this source.
+kept in ignored `target/` or an explicit external build directory. The development checkout excludes game assets and external SDKs.
+The separate source companion contains matching redistributable build inputs.
 
-See `development/docs/architecture.md` and `development/docs/build.md` for the contract
-and build instructions. The initial configuration is intentionally editable JSON.
+See the [architecture](development/docs/architecture.md), [build guide](development/docs/build.md)
+and [gallery recipe](development/tools/gallery/README.md). The initial configuration is editable JSON.
 
-The [Morphbench editor](development/morphbench-plugin/README.md) is a separate module. It compiles this
-repository's portable C++ into WebAssembly. Its dependency lock pins the actual
+The editor compiles this repository’s portable C++ into WebAssembly. Its dependency lock pins the actual
 simulation, parser, activity classifiers, codec and body profiles. The JSONL
 comparison executable and protocol are documented in `development/docs/workbench.md`.
 The workbench edits both matrices and regional growth/decline rates, replays a
@@ -53,24 +59,18 @@ compares CLAW and Living Physique and specifies numeric result storage. The
 background actor runtime binds its named state and morph outputs to the same
 pinned numerical matrix evaluator used by CLAW. Activity, nutrition and engine
 interpretation remain outside that evaluator. Native and Morphbench builds
-compile the shared header directly.
-
-Both builds acquire that exact source through an immutable commit/hash manifest
-and checked generated caches. A sibling CLAW checkout is unnecessary; offline
-builds accept a verified cache or explicit source directory. See
-[build instructions](development/docs/build.md) for the dependency boundary.
+compile CLAW's projection v1 header and template implementation separately.
+The [input manifest](development/src/main/dependencies/projection-source.json)
+identifies this local snapshot by file hashes and records its base commit.
+Use the matching snapshot in the source companion or provide a verified
+projection directory. No CLAW installation is needed to play. See the
+[build instructions](development/docs/build.md).
 
 The [two-layer profile format](development/docs/matrix-layers.md) authors athletic
 and nutrition coefficients separately over one shared output list. Current
 defaults use signed endpoint S responses with provisional endpoint coefficients.
-Native and private WASM builds have exact numerical parity checks. Controlled SE
-cases exercised signed responses and the actual MCM; default pacing, outfits,
-active Survival timing and AE/VR remain unqualified. Historical RC7
-acceptance belongs to its retained linear profiles and exact DLL.
-
-The [first-release readiness record](development/docs/release-readiness-20261111.md)
-records the qualified SE scenarios, current private package scope and remaining
-game coverage. The initial Nexus draft remains unpublished.
+Native and WebAssembly results matched exactly in the release scenarios.
+Default pacing remains a balance choice.
 
 [Papyrus integrations](development/docs/integration-api.md) can report actual actions
 for the player or a selected NPC and read cached condition/nutrition snapshots.
@@ -81,9 +81,8 @@ unknown participant origins. LPIN schema 4 preserves sampled food rules across
 save/load, with readers for schemas 1–3. Newly seen actors can lose an action
 before their first safe sample.
 
-
 ## Architecture and source layout
 
-The [graph snapshot](architecture/graph/graph-snapshot.json) retains historical paths from 9df8c13f4820943379b9c68558a67d14aa39cd22. Resolve old src/ under development/, main and test docs under development/docs/ and development/docs/testing/, and native build and package scripts under development/tools/. The editor lock uses paths relative to development/.
+The repository’s `architecture/graph/graph-snapshot.json` retains historical paths from 9df8c13f4820943379b9c68558a67d14aa39cd22. Resolve old src/ under development/, main and test docs under development/docs/ and development/docs/testing/, and native build and package scripts under development/tools/. The editor lock uses paths relative to development/.
 
 See [runtime boundaries](development/docs/runtime-constraints.md) and [editor constraints](development/docs/editor-constraints.md).

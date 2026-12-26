@@ -32,6 +32,47 @@ def run(arguments: list[str], *, cwd: Path = ROOT) -> None:
     subprocess.run(arguments, cwd=cwd, check=True)
 
 
+def clean_pex(data: bytes, script: str) -> bytes:
+    """Remove builder identity and timestamps from our Skyrim PEX 3.2 output."""
+    if len(data) < 16 or data[:8] != bytes.fromhex("fa57c0de 0302 0001"):
+        raise ValueError("Expected a Skyrim PEX 3.2 script")
+    offset = 16
+
+    def consume(n: int) -> bytes:
+        nonlocal offset
+        if offset + n > len(data):
+            raise ValueError("Truncated PEX metadata")
+        part = data[offset:offset + n]
+        offset += n
+        return part
+
+    def size() -> int:
+        return int.from_bytes(consume(2), "big")
+
+    def string() -> bytes:
+        return consume(size())
+
+    source = string()
+    if source != (script + ".psc").encode("ascii"):
+        raise ValueError("PEX source name differs from the compiled script")
+    string()  # Compiler account
+    string()  # Build machine
+    table = offset
+    for _ in range(size()):
+        string()
+    debug = consume(1)
+    if debug not in (b"\0", b"\1"):
+        raise ValueError("Invalid PEX debug marker")
+    # These strings precede the index-based string table. Leave its contents,
+    # every debug line record and the complete script body byte-for-byte intact.
+    prefix = data[:8] + bytes(8) + data[16:18 + len(source)] + bytes(4)
+    if debug == b"\1":
+        edited = offset
+        consume(8)
+        return prefix + data[table:edited] + bytes(8) + data[offset:]
+    return prefix + data[table:]
+
+
 def build_papyrus(settings: dict, *, mcm: bool = False, destination: Path | None = None) -> None:
     if not settings.get("papyrusCompiler") or not settings.get("papyrusFlags"):
         raise ValueError("Set papyrusCompiler and papyrusFlags in ignored build.local.json")
@@ -69,9 +110,7 @@ def build_papyrus(settings: dict, *, mcm: bool = False, destination: Path | None
              f"-i={';'.join(str(path) for path in imports)}", f"-o={destination}"], cwd=source)
         if not compiled.is_file() or compiled.stat().st_mtime_ns == previous_write:
             raise ValueError(f"Papyrus compiler did not refresh {compiled}")
-        data = compiled.read_bytes()
-        if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde":
-            raise ValueError("Papyrus compiler output is not a compiled Skyrim PEX")
+        compiled.write_bytes(clean_pex(compiled.read_bytes(), name))
     print(f"Compiled authored Papyrus into {destination}; no game files were installed.")
 
 

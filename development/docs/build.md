@@ -4,50 +4,58 @@ Use Python 3.10 or newer, CMake 3.25 or newer and an x64 C++23 compiler. The
 SKSE DLL needs Windows/MSVC and the pinned external SDK below. Offline core and
 configuration tests can be built with `LP_BUILD_PLUGIN=OFF` without game SDKs.
 All builds require the header-only `nlohmann_json` CMake package. Dependencies
-remain external. Configuration downloads only the two frozen projection files
-when their generated cache is absent; use `--offline` to forbid this. Commands
-never install mods or launch Skyrim.
+remain external. This release uses a verified local projection snapshot.
+Pass `--offline` to prevent any resolver network access. The commands here
+build files without installing mods or launching Skyrim.
 
 Production sources and resources live in `development/src/main/`; test sources live in
 `development/src/test/`. Generated files belong under ignored `target/` or an explicit
 external build directory. A directory inside the source tree outside `target/`,
 or a game/mod/overwrite/download destination, is refused by the Python tools.
 
+## Source companion
+
+The matching source ZIP includes `upstream/` beside `development/`. Use an x64
+Visual Studio developer shell with CMake and Ninja on PATH. Provide the
+official external RaceMenu header identified below. The dependency command
+verifies the inventory, unpacks the pinned CommonLib SDK, supplies OpenVR
+and builds the six CMake dependencies in an empty work directory. It writes
+a candidate local configuration. Merge it into an existing `build.local.json`
+or copy it when creating a fresh checkout.
+
+```powershell
+python -B development/tools/build_dependencies.py --skee-header "<SKEE>/IPluginInterface.h"
+Copy-Item -LiteralPath target/deps/build.local.json -Destination build.local.json -ErrorAction Stop
+python -B development/tools/build.py all --source-sdk --offline --reproducible --jobs 4 --build-dir target/native
+```
+
+The repository alone omits the `upstream/` source companion. In that case
+supply the external inputs below. Skyrim, SKSE, SkyUI, the RaceMenu runtime,
+mod manager profiles, Papyrus compiler, Spriggit, the compiler toolchain
+and Emscripten are separate installations. No game directory is a build output.
+
 ## External inputs
 
-- The CLAW-owned shared numerical matrix evaluator consists of
-  `src/main/cpp/shared/Projection.h` and its CMake interface target. The required
-  signed endpoint S implementation comes from CLAW revision
-  `c2ce5497ea70393e9a88ada5ba9fd72ea6802ebb` (header SHA256
-  `3004482a0bc1cd861f968678700650c1616666b78942fbf90352b5952a011790`);
-  the CMake interface target remains unchanged. The required
-  source identities are the two SHA256 files below; the earlier primitive-only
-  dependency from commit `48b8d4f5984b1eb4b7940af3330e88d97af08bd6` does not satisfy
-  this evaluator pin. Native and
-  Morphbench WASM builds verify both files against the two `.sha256` pins.
-  `projection-source.json` records the canonical repository, full commit and
-  file hashes, cross-checked against those pins. The native-owned standard-library
-  Python resolver `development/src/main/python/projection.py` is used by both consumers.
-  It downloads only these two files from immutable commit URLs, verifies the
-  complete pair, then atomically publishes a content-addressed cache generation.
-  Every reuse checks both files; corrupt/incomplete caches fail without fallback
-  or silent repair. A `source.json` receipt records upstream identity. No branch
-  tip, Git status or sibling repository is consulted. Both game DLLs still compile
-  the same header-only `morph-matrix-projection` target independently.
-  Native cache: `<build-dir>/_deps/projection/<manifest-digest>`; WASM cache:
-  `<output-parent>/dependencies/projection/<manifest-digest>`.
-  Supply `--projection-dir <path/to/shared>` or local `projectionDir` for explicit
-  read-only inputs containing **both** pinned files. This override never downloads
-  or repairs files. With CMake directly use `-DLP_PROJECTION_DIR=<path/to/shared>`;
-  `-DLP_DEPENDENCIES_OFFLINE=ON` requires a valid cache or override. A first
-  offline build without either fails clearly. To prepare an offline input:
+- The CLAW-owned numerical evaluator uses interface `morph_matrix::v1`.
+  The complete input directory must contain `include/Projection.h`,
+  `src/Projection.inl` and `src/CMakeLists.txt`, with the LF bytes recorded in
+  [projection-source.json](../src/main/dependencies/projection-source.json).
+  [projection.sha256](../src/main/dependencies/projection.sha256) independently
+  pins the public header. Implementation and build hashes identify this release.
+  The snapshot came from local work based on CLAW `9ed12c0`. Its `revision`
+  is null because the base commit alone does not contain these files.
+  Point `projectionDir` or `--projection-dir` at the supplied snapshot root
+  or at a matching `development/common part` checkout. With CMake use
+  `-DLP_PROJECTION_DIR=<directory>` and `-DLP_DEPENDENCIES_OFFLINE=ON`.
+  Both native and WebAssembly builds validate the same three inputs with the
+  [shared resolver](../src/main/python/projection.py). They compile the
+  templates separately with strict floating-point settings. The CLAW mod
+  is unnecessary at runtime.
 
-  ```text
-  python development/src/main/python/projection.py --cache-dir target/dependencies/projection
-  python development/tools/build.py all --offline --projection-dir <printed-directory>
-  ```
-
-  For normal builds no CLAW checkout is required. End users only need the DLL.
+  The resolver rejects mismatched overrides. Automatic download is available
+  only for a manifest with a full immutable upstream revision. A locally
+  pinned snapshot must be provided explicitly. A branch tip or an arbitrary
+  sibling checkout is never selected automatically.
 
 - CommonLibSSE-NG 9.1.0, revision
   `0c95630c29ff98f64caeea83c29ca373cf93e58b` in
@@ -91,6 +99,7 @@ Keep absolute machine paths in ignored root `build.local.json`:
 {
   "cmake": "<CMake installation>/bin/cmake.exe",
   "generator": "Visual Studio 18 2026",
+  "projectionDir": "<verified CLAW projection root>",
   "commonlib": "<populated pinned CommonLib source>",
   "prefix": "<external dependency prefix>",
   "skeeHeader": "<official header directory>/IPluginInterface.h",
@@ -140,7 +149,11 @@ The `papyrus` command does not require CMake. It invokes the configured compiler
 with `LivingPhysique.psc`, `-f=<flags>`, `-i=<source directory>` and
 `-o=<target/papyrus>` as separate arguments, from `development/src/main/papyrus`. It creates
 the output directory and verifies that the compiler produced a refreshed Skyrim
-PEX. No game script directory is used as output.
+PEX. The compiler's account, host and timestamp fields are blanked in our
+Skyrim 3.2 PEX metadata. This keeps the source basename, indexed strings,
+line records and bytecode intact. The compiler can still emit different string
+table orderings across invocations. Reuse one validated API PEX for both game
+archives. No game script directory is used as output.
 Actor-typed signatures require external Bethesda/SKSE script sources. Import
 search order is this product's `development/src/main/papyrus`, then the directories listed
 in optional `papyrusImports` (an array in build.local.json). Without that array,
@@ -203,3 +216,51 @@ payload hash, maintained source hashes, API inclusion status and the explicit
 absence of game qualification. The ZIP is reopened and its content checked
 against every input after creation. Packaging itself does not run tests, install
 anything or publish an archive.
+
+## Rebuild the two release variants
+
+Start with the native build above. For a full build add the Papyrus compiler,
+flags, source imports, SkyUI public headers and Spriggit 0.41 to your ignored
+configuration as described in [mcm.md](mcm.md). Keep the two game packages
+on one compiled API. The commands below use the native output directly under
+`target/native` with the single-configuration Ninja generator.
+
+```powershell
+python -B development/tools/build.py mcm --build-dir target/component
+python -B development/src/test/python/run_suite.py --native target/native --component target/component/mcm
+python -B development/tools/package.py --build-dir target/native --script target/component/mcm/Scripts/LivingPhysique.pex --require-api --output target/package/LivingPhysique-0.2.0-SE-Core.zip
+python -B development/tools/package.py --build-dir target/native --mcm-dir target/component/mcm --require-api --output target/package/LivingPhysique-0.2.0-SE-With-MCM.zip
+```
+
+Core can also use a standalone compilation of LivingPhysique.psc. The
+`--component` argument to the suite is optional for developers working
+without the SkyUI build inputs. The Python suite reports missing historical
+fixtures as skips. Those scenarios require the original external input
+sets and are separate from the [December release checks](release-0.2.0.md).
+
+For the [editor](../morphbench-plugin/src/main/docs/build.md), use Emscripten
+6.0.13, its runtime notices and the same compiled dependency prefix. In a
+fresh source companion, the editor's `jsonInclude` points to
+`target/deps/prefix/include` and `projectionDir` to `upstream/projection`,
+both relative to the companion root. Use absolute paths in the editor's
+own ignored configuration. Run `python -B build.py --offline` from
+`development/morphbench-plugin`. There is no reason to update the source
+lock when reproducing this version. See the [gallery recipe](../tools/gallery/README.md)
+for isolated preview checks.
+
+## Comparing repeated Papyrus builds
+
+Copy each pair of the authored PEX files into its own temporary directory.
+Run `PapyrusAssembler.exe LivingPhysique -D` and
+`PapyrusAssembler.exe LivingPhysiqueMCM -D` in each directory. Compare the
+resulting listings from the product root with
+
+```text
+python -B development/src/test/python/compare_pex_listings.py <tested-listings> <rebuilt-listings>
+```
+
+The helper compares these specific scripts after sorting declaration blocks
+and renaming jump labels consistently. It preserves operation order and
+branch destinations. It is useful when matching source and toolchain produce
+different PEX table orderings. A successful comparison is separate from
+running the exact PEX files in the game.

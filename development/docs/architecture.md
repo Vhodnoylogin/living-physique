@@ -216,8 +216,8 @@ Offline checks exercise formulas, caps, time and regional independence, signed
 projection, validation, corrupt/truncated serialization, actual distributed JSON
 and movement/combat admission. They do not establish event delivery, SKEE task
 ordering, equipped-mesh deformation or visual quality in any Skyrim runtime.
-Those require separate in-game scenarios. The current RC6 DLL has focused SE
-acceptance for exact-zero key removal with a foreign provider preserved;
+The [0.2.0 report](release-0.2.0.md) separates the current game runs from
+older evidence. The November RC6 DLL had focused SE acceptance for exact-zero key removal with a foreign provider preserved;
 human/wolf source retention and save/load with CLAW; real unarmed combat;
 scope/scripted-movement exclusion; and standalone NPC nutrition, post-cap
 expenditure and food/potion classification. The reports bind the exact DLL and
@@ -240,7 +240,7 @@ The `describe` operation exposes both matrices and time rules from C++; activity
 and time operations also return regional decay/training deltas and accepted
 load. The game and workbench adapters share activity scaling rather than
 maintaining separate formulas. Both products perform source-to-target projection.
-The shared `Projection.h` owns one numerical matrix evaluator: transforms,
+CLAW's `Projection.h` and `Projection.inl` provide the shared numerical evaluator for transforms,
 products, reduction, target bounds, scaling and final precision conversion.
 `Core.cpp` binds six region values and optional reserve to seven opaque numeric
 indices, and maps target indices back to profile names after successful numeric
@@ -250,21 +250,21 @@ scaled compensated reduction, signed bounds, scale one and float32 results.
 These are numerical settings; the shared code knows no activity, nutrition,
 body, actor, engine, provider or application meaning. Workspace and output
 buffers belong to the caller; all numeric checks finish before output publication.
-Its source and CMake target are SHA256-pinned at configuration time. Native CMake
-and the WASM builder use the native-owned frozen-source resolver, with immutable
-commit URLs and a checked generated cache. Neither defaults to a sibling CLAW
-checkout; explicit offline inputs must satisfy both pins. See [build.md](build.md).
+Native CMake and the WASM builder share a source resolver. The 0.2.0 release
+requires an explicit local snapshot. SHA-256 checks cover the public header,
+template implementation and CMake target. A sibling checkout is never selected
+automatically. See [build.md](build.md) for the corresponding source package.
 Matrix-vector complexity, compiled-profile/result structures and
 deferred actor work are described in [matrix-runtime-design.md](matrix-runtime-design.md).
 
 The implementation has editable JSON, a Morphbench matrix/rate editor with
 native-file exports, an integration API and an optional SkyUI MCM with three
 nutrition choices (fitness only, standalone nutrition, read-only Bethesda
-Survival). The scoped SE MCM evidence and remaining coverage are recorded in
-[release-readiness-20261111.md](release-readiness-20261111.md). The earlier
+Survival). The current [SE release report](release-0.2.0.md) covers the
+menu, readbacks, captures and scope of in-game testing. The earlier
 [shared-matrix-proposal.md](shared-matrix-proposal.md) records design considerations
 for the implemented shared evaluator and the remaining repository/ABI proposal.
 Authored exercise animations, automatic craft detectors and a morph-equipped
 plain-UNP asset set are subsequent work. The four supported profiles have static
-Morphbench calibration; other presets, outfits, animation and game appearance
-remain separate verification work.
+Morphbench calibration. The SE photos show one HIMBO setup. Other presets,
+outfits and animation require individual checks.

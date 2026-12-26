@@ -1,5 +1,42 @@
 # Verification inputs
 
+## Release checks on SE
+
+For a fresh native build run `python -B development/src/test/python/run_suite.py
+--native target/native --component target/component/mcm` from the product root.
+The command locates the native CLI and co-save inspector, configures the
+component checks and reports skipped historical fixtures separately. The
+[build guide](../../docs/build.md) describes the native and optional script tools.
+
+The disposable tests use a private build of [LPReleaseRead.psc](papyrus/LPReleaseRead.psc)
+to expose actor-based getters and a bounded menu wait to Skyrim Autotest.
+Compile **only LPReleaseRead** against the product Papyrus sources, Bethesda
+scripts and the [test-only declaration](papyrus/imports/NiOverride.psc).
+RaceMenu supplies the actual runtime function. Never build or deploy that
+declaration as NiOverride.pex. The game archives exclude these test probes.
+
+For the separate 90-day photography scenario, [LPReleaseClock.psc](papyrus/LPReleaseClock.psc)
+is a test-only global script. It accepts only the disposable QASmoke cell
+and the default time scale of 20. It advances the clock by up to 2.1 game
+days per call with a bounded temporary time scale, then restores and verifies
+20. A target is an absolute game day including its fractional part. Check that
+the world is unpaused, the first Journal tutorial is closed and the original
+time scale has returned. End the disposable session on a timeout and avoid
+saving it or repeating an uncertain call. This exercise probes the elapsed
+calendar path. Ordinary waiting, sleeping and fast travel are separate cases.
+
+Use a dedicated test profile and fresh disposable fixture. Keep user saves
+and the original profiles untouched. Verify the delivered DLL, JSON, profiles
+and scripts in the virtual filesystem. For live checks use the shared queue
+through the managed runner. Check restoration and closure on every attempt.
+The test progression and values are recorded in the
+[release report](../../docs/release-0.2.0.md). For menu screenshots verify
+the images themselves in addition to querying GFx values. Avoid engine
+screenshot fallback with a reset profile counter. Its default filenames
+can collide with existing images in the game directory.
+
+## Earlier verification plans
+
 Offline native tests run with the production core and configuration parser.
 Build Release and run CTest through development/tools/build.py; assertions are not
 used as the test oracle, so Release does not erase the checks.
@@ -136,7 +173,7 @@ and side captures for each of three shapes to the original calendar, player,
 wardrobe and Living Physique observations.
 
 No test order, profile installation or launch is performed by these sources.
-When requested, prepare a Skyrim-Polygon order with exact DLL/PEX/config hashes,
+For a new Skyrim Autotest scenario record exact DLL/PEX/config hashes,
 runtime/SKSE/Address Library/RaceMenu/body/TRI and equipped-outfit identities.
 Treat SE, AE and VR runtime acceptance independently.
 

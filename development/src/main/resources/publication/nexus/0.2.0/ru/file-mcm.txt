@@ -1,0 +1,1 @@
+Содержит полный Core и меню для SkyUI. Установите вместо Core. Включите LivingPhysiqueMCM.esp после SkyUI и выберите профили тела в settings.json.

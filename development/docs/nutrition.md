@@ -123,7 +123,7 @@ reconstruction. SE/AE/VR game delivery and timing remain unqualified.
 
 Local read-only primary evidence inspected on 2026-11-02:
 
-* `D:/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/ccQDRSSE001-SurvivalMode.esl`,
+* `Data/ccQDRSSE001-SurvivalMode.esl`,
   240724 bytes, SHA256 `0aeb0734128137f77fed4c2c329fd4ce71a4d043a2093871886ad84e5821ac47`.
 * `Data/Source/Scripts/Survival_NeedHunger.psc`, 9748 bytes, SHA256
   `8aa72b2a252b5941f4839f73f29bb06dd826ef0e2c9b8abc2979d1276b69e9eb`.

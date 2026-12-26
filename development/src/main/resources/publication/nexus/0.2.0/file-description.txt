@@ -1,1 +1,1 @@
-Activity-driven body morphs for HIMBO, CBBE, CBBE 3BA and BHUNP. Player enabled by default; optional NPC and nutrition settings. Requires RaceMenu and morph-enabled body/outfit builds. Configure the body profiles in settings.json before playing.
+Core includes the SKSE plugin, four profiles, settings, user guide and Papyrus API. No ESP or SkyUI required. Choose this OR With MCM. Build body and outfit morphs in BodySlide before playing.

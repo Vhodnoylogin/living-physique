@@ -1,0 +1,1 @@
+Source for Living Physique 0.2.0 and the Morphbench editor, including the shared CLAW projection snapshot, CommonLibSSE-NG sources and build instructions. For developers. Keep outside the game directory.

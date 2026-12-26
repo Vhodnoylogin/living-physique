@@ -1,0 +1,1 @@
+Optional Living Physique editor for Morphbench. Preview training and nutrition, adjust the matrices and export settings and profiles. Load this ZIP in Morphbench. Keep it outside Skyrim’s Data folder.

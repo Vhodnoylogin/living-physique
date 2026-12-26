@@ -50,6 +50,9 @@ def native_milestones(model, capture, config):
 
 
 def fixture_owned_reloads(model, directory, capture, config, *, pending=True):
+    # Keep the original key spelling identical to the resolved checkpoint path,
+    # including Windows TEMP paths whose on-disk casing differs.
+    directory = directory.resolve(strict=True)
     call, milestones = native_milestones(model, capture, config)
     mode = capture["nutritionMode"]
     world = capture["waits"][0]["result"]["evidence"]

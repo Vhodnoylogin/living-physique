@@ -199,7 +199,7 @@ The plugin compiles those pinned sources to WebAssembly. There is no independent
 JavaScript simulation or alternate browser balance.
 
 The [source lock](../src/main/dependencies/projection-source.json) selects CLAW's
-`Projection.h` and its CMake interface. Each DLL and each WebAssembly plugin
+`Projection.h`, `Projection.inl` and their CMake interface. Each DLL and each WebAssembly plugin
 compiles its own copy. Living Physique uses double coefficients, compensated
 reduction and one signed bound after combining athletic and nutrition terms.
 CLAW's `MatrixKernel` adapter uses ordered reduction, a gain cutoff and a

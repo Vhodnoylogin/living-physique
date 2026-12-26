@@ -51,8 +51,8 @@ evaluator consumes that single plan and input vector, adds both layers before
 one target clamp and one binary32 conversion, and publishes one complete named
 morph vector. There are no independent layer clamps, rounding, gain cutoffs or
 SKEE writes. Nutrition disabled/unavailable supplies true zero and zero endpoint
-gains for its edges. All arithmetic lives in the pinned common Projection.h;
-the common evaluator knows no athletic, nutrition, Skyrim or provider semantics.
+gains for its edges. The pinned `Projection.inl` implements `Projection.h`.
+The evaluator knows no athletic, nutrition, Skyrim or provider semantics.
 
 Profile is a source-level value API as well. evaluate(const Profile&) never
 mutates a cache or global state: an absent plan or edited source copy is bound to

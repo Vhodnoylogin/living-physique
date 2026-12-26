@@ -1,0 +1,1 @@
+Includes the entire Core package and a SkyUI menu with three modes. Install this OR Core. Enable LivingPhysiqueMCM.esp after SkyUI. Match the profiles in settings.json to your installed bodies.

@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import importlib.util
+import os
 import shutil
 import struct
 import sys
@@ -16,7 +17,16 @@ package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
 
 
+COMPONENT = Path(os.environ["LP_TEST_MCM"]).resolve(strict=True) if os.environ.get("LP_TEST_MCM") else None
+SCRATCH = Path(os.environ["LP_TEST_SCRATCH"]).resolve(strict=True) if os.environ.get("LP_TEST_SCRATCH") else None
+
+
 class ComponentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if COMPONENT is None or SCRATCH is None:
+            raise unittest.SkipTest("provide a compiled MCM and scratch directory")
+
     def test_actual_authored_outputs(self):
         files = package.mcm_payload(COMPONENT)
         self.assertEqual(set(files), {"LivingPhysiqueMCM.esp", "Scripts/LivingPhysique.pex", "Scripts/LivingPhysiqueMCM.pex"})

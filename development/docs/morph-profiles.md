@@ -165,18 +165,17 @@ shape sliders do not establish morph support in a plain UNP installation.
 
 ## Source provenance
 
-All paths below are read-only evidence from this workstation, not runtime
-dependencies or portable installation paths. Package versions and Nexus IDs
-were read from the corresponding `meta.ini`; no claim is made about the latest
-upstream release. SHA-256 hashes identify the exact inspected files.
+Paths below are relative to the original mod manager's mods directory.
+The installed package versions and Nexus IDs come from each `meta.ini`.
+SHA-256 hashes identify the exact inspected files.
 
 | Family | Installed package version | Nexus Skyrim SE ID | Slider set | Inspected body TRI |
 | --- | --- | --- | --- | --- |
-| HIMBO | 5.8.0.0 | 46311 | [HIMBO.osp](<D:/Skyrim VR Modding/MO2 SE/mods/HIMBO/CalienteTools/BodySlide/SliderSets/HIMBO.osp>) | [malebody.tri](<D:/Skyrim VR Modding/MO2 SE/mods/HIMBO/meshes/actors/character/character assets/malebody.tri>) |
-| CBBE | 2.0.3.0 | 198 | [CBBE.osp](<D:/Skyrim VR Modding/MO2 SE/mods/Caliente's Beautiful Bodies Enhancer - CBBE/CalienteTools/BodySlide/SliderSets/CBBE.osp>) | [femalebody.tri](<D:/Skyrim VR Modding/MO2 SE/mods/Caliente's Beautiful Bodies Enhancer - CBBE/meshes/actors/character/character assets/femalebody.tri>) |
-| CBBE 3BA | 2.48.0.0 | 30174 | [SE 3BBB Amazing.osp](<D:/Skyrim VR Modding/MO2 SE/mods/CBBE 3BA (3BBB)/CalienteTools/BodySlide/SliderSets/SE 3BBB Amazing.osp>) | [femalebody.tri](<D:/Skyrim VR Modding/MO2 SE/mods/CBBE 3BA (3BBB)/meshes/actors/character/character assets/femalebody.tri>) |
-| BHUNP | 3.34.0.0 | 31126 | [BHUNP 3BBB Advanced.osp](<D:/Skyrim VR Modding/MO2 SE/mods/BHUNP (UUNP Next Generation) SSE/CalienteTools/BodySlide/SliderSets/BHUNP 3BBB Advanced.osp>) | [existing NeverNude output femalebody.tri](<D:/Skyrim VR Modding/MO2 SE/mods/BodySlide Output - BHUNP NeverNude/meshes/actors/character/character assets/femalebody.tri>) |
-| UNP Renewal | 4.6.0.0 | 1699 | None observed | None observed; [package metadata](<D:/Skyrim VR Modding/MO2 SE/mods/UNP Female Body Renewal - A female face and body replacer/meta.ini>) |
+| HIMBO | 5.8.0.0 | 46311 | `HIMBO/CalienteTools/BodySlide/SliderSets/HIMBO.osp` | `HIMBO/meshes/actors/character/character assets/malebody.tri` |
+| CBBE | 2.0.3.0 | 198 | `Caliente's Beautiful Bodies Enhancer - CBBE/CalienteTools/BodySlide/SliderSets/CBBE.osp` | `Caliente's Beautiful Bodies Enhancer - CBBE/meshes/actors/character/character assets/femalebody.tri` |
+| CBBE 3BA | 2.48.0.0 | 30174 | `CBBE 3BA (3BBB)/CalienteTools/BodySlide/SliderSets/SE 3BBB Amazing.osp` | `CBBE 3BA (3BBB)/meshes/actors/character/character assets/femalebody.tri` |
+| BHUNP | 3.34.0.0 | 31126 | `BHUNP (UUNP Next Generation) SSE/CalienteTools/BodySlide/SliderSets/BHUNP 3BBB Advanced.osp` | `BodySlide Output - BHUNP NeverNude/meshes/actors/character/character assets/femalebody.tri` |
+| UNP Renewal | 4.6.0.0 | 1699 | None observed | None observed; `UNP Female Body Renewal - A female face and body replacer/meta.ini` |
 
 | Evidence file | SHA-256 |
 | --- | --- |

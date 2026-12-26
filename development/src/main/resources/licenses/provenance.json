@@ -3,7 +3,8 @@
   "sourceClosure": "claw-release-20261031/nexus-0.7.0.0-v2/source-extracted",
   "sdkClosure": "claw-release-20261031/commonlib-source-closure-v2",
   "dependencyPrefix": "claw-release-20261031/dependency-closure-v2/prefix",
-  "sdkLibrarySha256": "7c66d088b907afaed5786ac11922dd5d721d452d1a66dac657a7bfa568368d5a",
+  "referencePrebuiltSdkLibrarySha256": "7c66d088b907afaed5786ac11922dd5d721d452d1a66dac657a7bfa568368d5a",
+  "releaseSdk": "Built from CommonLibSSE-NG 0c95630c29ff98f64caeea83c29ca373cf93e58b using the accompanying upstream sources. The reference prebuilt library is unused.",
   "excludedOptionalComponents": "REX INI/JSON/TOML, Xbyak and hde64 patch safety are disabled in the pinned SDK; their independent notices are not copied as active dependencies.",
   "files": [
     {

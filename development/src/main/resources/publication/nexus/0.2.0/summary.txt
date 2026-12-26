@@ -1,0 +1,1 @@
+Your character’s shape changes with activity and rest. Train six body regions through movement and combat, add optional nutrition, and track followers or other NPCs. Supports HIMBO, CBBE, CBBE 3BA and BHUNP.

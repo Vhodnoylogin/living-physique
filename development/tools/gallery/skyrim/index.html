@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Living Physique · Skyrim SE</title>
+<link rel="stylesheet" href="compare.css">
+<script src="metrics.js" defer></script>
+<script src="compare.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">Living Physique</div>
+  <div class="eyebrow">Skyrim SE &nbsp; ◆ &nbsp; 0.2.0</div>
+  <button type="button" id="lang">English</button>
+</header>
+<div class="layout">
+ <section class="visual">
+  <div id="stage">
+    <div id="pair">
+      <img id="right" alt=""><div id="early"><img id="left" alt=""></div>
+    </div>
+    <div id="handle" aria-hidden="true"></div>
+    <input id="divider" type="range" min="0" max="100" value="50" aria-label="Сравнение">
+  </div>
+  <nav id="originals"><a id="before"></a><span aria-hidden="true">◆</span><a id="after"></a></nav>
+ </section>
+ <section class="info">
+  <div class="eyebrow" id="kind"></div>
+  <h1 id="title"></h1>
+  <p id="description"></p>
+  <div class="group"><div class="label" id="compare"></div>
+   <div class="choices" role="group" aria-labelledby="compare">
+    <button type="button" data-pair="01"></button><button type="button" data-pair="12"></button><button type="button" data-pair="02"></button>
+   </div>
+  </div>
+  <div class="group"><div class="label" id="camera"></div>
+   <div class="choices" role="group" aria-labelledby="camera">
+    <button type="button" data-view="front"></button><button type="button" data-view="angle"></button><button type="button" data-view="right"></button>
+   </div>
+  </div>
+  <p id="tip"></p>
+  <section aria-live="polite" class="measure">
+   <div id="variable" class="label"></div>
+   <div class="reading"><span id="from"></span><div class="axis"><span></span></div><b id="first"></b></div>
+   <div class="reading"><span id="to"></span><div class="axis"><span></span></div><b id="second"></b></div>
+  </section>
+  <p id="explain"></p>
+  <footer><span id="runtime"></span><a id="mcm" href="frames/mcm-choices.png">SkyUI</a></footer>
+ </section>
+</div>
+</main>
+</body>
+</html>
